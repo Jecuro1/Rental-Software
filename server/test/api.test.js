@@ -134,3 +134,21 @@ test('Dashboard und Auswertungen', async () => {
   const r = await api('GET', '/reports');
   assert.ok(r.byCategory.length > 0);
 });
+
+test('Verfügbarkeit: laufender Verleih blockiert nur bis zum Mietende', async () => {
+  const cust = await api('POST', '/customers', { last_name: 'Kurzmieter' });
+  const cats = await api('GET', '/categories');
+  const tour = cats.find((c) => c.name === 'Tourenski');
+  const [art] = await api('GET', `/articles?category_id=${tour.id}&status=available`);
+  await api('POST', '/rentals', {
+    customer_id: cust.id,
+    start_at: new Date().toISOString(),
+    end_at: new Date(Date.now() + 86400000).toISOString(),
+    persons: [{ items: [{ barcode: art.barcode }] }]
+  });
+  const now = await api('GET', '/availability');
+  assert.equal(now.find((a) => a.id === tour.id).rented, 1);
+  const later = new Date(Date.now() + 5 * 86400000).toISOString();
+  const future = await api('GET', `/availability?start=${encodeURIComponent(later)}&end=${encodeURIComponent(later)}`);
+  assert.equal(future.find((a) => a.id === tour.id).rented, 0);
+});

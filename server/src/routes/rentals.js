@@ -472,7 +472,7 @@ r.put('/:id', (req, res) => {
     applyInsurance(rental.id);
     recalcRental(rental.id);
   })();
-  audit(req.user.id, 'update', 'rental', rental.id, b);
+  audit(req.user.id, 'update', 'rental', rental.id, { ...b, signature: b.signature ? '[Unterschrift]' : undefined });
   emitChange('rentals');
   res.json(loadRental(rental.id));
 });

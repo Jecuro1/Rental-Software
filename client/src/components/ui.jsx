@@ -1,0 +1,283 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, forwardRef } from 'react';
+import { X, Loader2, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
+import JsBarcode from 'jsbarcode';
+import { STATUS } from '../lib/format.js';
+
+export function Button({ variant = 'default', size, icon: Icon, children, loading, className = '', ...p }) {
+  return (
+    <button className={`btn btn-${variant} ${size ? 'btn-' + size : ''} ${className}`} disabled={loading || p.disabled} {...p}>
+      {loading ? <Loader2 size={16} className="spin" /> : Icon ? <Icon size={size === 'lg' ? 20 : 16} /> : null}
+      {children}
+    </button>
+  );
+}
+
+export const Input = forwardRef(function Input({ className = '', ...p }, ref) {
+  return <input ref={ref} className={`input ${className}`} {...p} />;
+});
+
+export function Select({ options = [], placeholder, className = '', ...p }) {
+  return (
+    <select className={`input ${className}`} {...p}>
+      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {options.map((o) => {
+        const [v, l] = Array.isArray(o) ? o : [o.value, o.label];
+        return (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        );
+      })}
+    </select>
+  );
+}
+
+export function Field({ label, hint, children, className = '', span }) {
+  return (
+    <label className={`field ${className}`} style={span ? { gridColumn: `span ${span}` } : undefined}>
+      {label && <span className="field-label">{label}</span>}
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  );
+}
+
+export function Card({ title, actions, children, className = '', pad = true, icon: Icon }) {
+  return (
+    <section className={`card ${className}`}>
+      {(title || actions) && (
+        <header className="card-head">
+          <h3>
+            {Icon && <Icon size={17} />} {title}
+          </h3>
+          <div className="row gap-s">{actions}</div>
+        </header>
+      )}
+      <div className={pad ? 'card-body' : ''}>{children}</div>
+    </section>
+  );
+}
+
+export function Badge({ color = 'gray', children, dot }) {
+  return (
+    <span className={`badge badge-${color}`}>
+      {dot && <i className="dot" />}
+      {children}
+    </span>
+  );
+}
+
+export function StatusBadge({ status }) {
+  const [label, color] = STATUS[status] || [status, 'gray'];
+  return (
+    <Badge color={color} dot>
+      {label}
+    </Badge>
+  );
+}
+
+export function CategoryChip({ name, color }) {
+  return (
+    <span className="cat-chip" style={{ '--c': color || '#64748b' }}>
+      {name}
+    </span>
+  );
+}
+
+export function Spinner({ label }) {
+  return (
+    <div className="spinner-wrap">
+      <Loader2 className="spin" size={22} /> {label}
+    </div>
+  );
+}
+
+export function Empty({ icon: Icon = Info, title, children }) {
+  return (
+    <div className="empty">
+      <Icon size={34} strokeWidth={1.5} />
+      <strong>{title}</strong>
+      {children && <div className="muted">{children}</div>}
+    </div>
+  );
+}
+
+export function Modal({ open, onClose, title, children, footer, width = 560 }) {
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => e.key === 'Escape' && onClose?.();
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+      <div className="modal" style={{ maxWidth: width }}>
+        <header className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Schließen">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+        {footer && <footer className="modal-foot">{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+export function Tabs({ tabs, value, onChange }) {
+  return (
+    <div className="tabs">
+      {tabs.map(([v, label, count]) => (
+        <button key={v} className={`tab ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
+          {label}
+          {count != null && <span className="tab-count">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Kbd({ children }) {
+  return <kbd className="kbd">{children}</kbd>;
+}
+
+export function Barcode({ value, height = 40, width = 1.6, fontSize = 12, displayValue = true }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!ref.current || !value) return;
+    try {
+      JsBarcode(ref.current, String(value), { format: 'CODE128', height, width, fontSize, margin: 0, displayValue, background: 'transparent' });
+    } catch {
+      /* ungültiger Code */
+    }
+  }, [value, height, width, fontSize, displayValue]);
+  return <svg ref={ref} className="barcode" />;
+}
+
+/* ---------------- Toasts ---------------- */
+
+const ToastCtx = createContext(() => {});
+
+export function ToastProvider({ children }) {
+  const [toasts, setToasts] = useState([]);
+  const push = useCallback((msg, type = 'success', ms = 3500) => {
+    const id = Math.random();
+    setToasts((t) => [...t, { id, msg, type }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
+  }, []);
+  const toast = useCallback(
+    Object.assign((m, ms) => push(m, 'success', ms), {
+      error: (m) => {
+        push(m?.message || String(m), 'error', 6000);
+        beep(220);
+      },
+      info: (m) => push(m, 'info'),
+      warn: (m) => push(m, 'warn', 5000)
+    }),
+    [push]
+  );
+  const Icon = { success: CheckCircle2, error: AlertTriangle, warn: AlertTriangle, info: Info };
+  return (
+    <ToastCtx.Provider value={toast}>
+      {children}
+      <div className="toasts">
+        {toasts.map((t) => {
+          const I = Icon[t.type];
+          return (
+            <div key={t.id} className={`toast toast-${t.type}`}>
+              <I size={18} /> <span>{t.msg}</span>
+            </div>
+          );
+        })}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+export const useToast = () => useContext(ToastCtx);
+
+/* ---------------- Akustisches Feedback beim Scannen ---------------- */
+
+let audioCtx;
+export function beep(freq = 880, ms = 90) {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.frequency.value = freq;
+    g.gain.value = 0.08;
+    o.connect(g).connect(audioCtx.destination);
+    o.start();
+    o.stop(audioCtx.currentTime + ms / 1000);
+  } catch {
+    /* kein Audio */
+  }
+}
+
+/* ---------------- Bestätigungsdialog ---------------- */
+
+const ConfirmCtx = createContext(async () => false);
+
+export function ConfirmProvider({ children }) {
+  const [state, setState] = useState(null);
+  const confirm = useCallback(
+    (opts) =>
+      new Promise((resolve) => {
+        setState({ ...(typeof opts === 'string' ? { message: opts } : opts), resolve });
+      }),
+    []
+  );
+  const close = (v) => {
+    state?.resolve(v);
+    setState(null);
+  };
+  return (
+    <ConfirmCtx.Provider value={confirm}>
+      {children}
+      <Modal
+        open={!!state}
+        onClose={() => close(false)}
+        title={state?.title || 'Bitte bestätigen'}
+        width={440}
+        footer={
+          <>
+            <Button onClick={() => close(false)}>Abbrechen</Button>
+            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus>
+              {state?.ok || 'OK'}
+            </Button>
+          </>
+        }
+      >
+        <p>{state?.message}</p>
+      </Modal>
+    </ConfirmCtx.Provider>
+  );
+}
+
+export const useConfirm = () => useContext(ConfirmCtx);
+
+/* ---------------- Scan-Eingabe ---------------- */
+
+/** Eingabefeld für Barcode-Scanner (Scanner arbeitet wie eine Tastatur + Enter) */
+export const ScanInput = forwardRef(function ScanInput({ onScan, placeholder = 'Barcode scannen oder eingeben …', autoFocus = true, big }, ref) {
+  const [v, setV] = useState('');
+  return (
+    <form
+      className={`scan ${big ? 'scan-big' : ''}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const code = v.trim();
+        if (code) onScan(code);
+        setV('');
+      }}
+    >
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8" />
+      </svg>
+      <input ref={ref} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" spellCheck={false} />
+      <Kbd>Enter</Kbd>
+    </form>
+  );
+});

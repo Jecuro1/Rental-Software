@@ -273,31 +273,28 @@ r.post('/articles/status', (req, res) => {
  * Bestand - im Zeitraum noch verliehen - reserviert (überlappend)
  */
 export function availability(start, end, excludeReservationId = 0) {
+  const now = toLocal();
   const cats = db.prepare("SELECT id, name, color, group_name FROM categories WHERE active = 1 ORDER BY sort, name").all();
   const out = [];
   for (const c of cats) {
     const total = db
       .prepare("SELECT COUNT(*) n FROM articles WHERE category_id = ? AND status NOT IN ('retired','sold','defect')")
       .get(c.id).n;
+    // Unterwegs im Zeitraum: Rückgabe erst nach Beginn ODER bereits überfällig (noch nicht zurück)
     const rented = db
       .prepare(
         `SELECT COUNT(*) n FROM rental_items ri JOIN rentals r ON r.id = ri.rental_id
-         WHERE ri.category_id = ? AND ri.returned_at IS NULL AND r.status IN ('active','partial') AND r.end_at >= ?`
+         WHERE ri.category_id = ? AND ri.returned_at IS NULL AND r.status IN ('active','partial')
+           AND (r.end_at >= ? OR r.end_at < ?)`
       )
-      .get(c.id, start).n;
-    const overdue = db
-      .prepare(
-        `SELECT COUNT(*) n FROM rental_items ri JOIN rentals r ON r.id = ri.rental_id
-         WHERE ri.category_id = ? AND ri.returned_at IS NULL AND r.status IN ('active','partial') AND r.end_at < ?`
-      )
-      .get(c.id, start).n;
+      .get(c.id, start, now).n;
     const reserved = db
       .prepare(
         `SELECT COALESCE(SUM(l.quantity),0) n FROM reservation_lines l JOIN reservations s ON s.id = l.reservation_id
          WHERE l.category_id = ? AND s.status IN ('open','confirmed') AND s.start_at <= ? AND s.end_at >= ? AND s.id != ?`
       )
       .get(c.id, end, start, excludeReservationId).n;
-    out.push({ ...c, total, rented: rented + overdue, reserved, free: total - rented - overdue - reserved });
+    out.push({ ...c, total, rented, reserved, free: total - rented - reserved });
   }
   return out;
 }

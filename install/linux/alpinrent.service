@@ -1,0 +1,20 @@
+# systemd-Dienst für AlpinRent
+# Installation:
+#   sudo cp install/linux/alpinrent.service /etc/systemd/system/
+#   (Pfade unten anpassen)  sudo systemctl daemon-reload && sudo systemctl enable --now alpinrent
+[Unit]
+Description=AlpinRent Verleih-Server
+After=network.target
+
+[Service]
+Type=simple
+User=alpinrent
+WorkingDirectory=/opt/alpinrent/server
+Environment=PORT=8080
+Environment=ALPINRENT_DATA=/var/lib/alpinrent
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
