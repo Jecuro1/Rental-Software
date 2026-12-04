@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, forwardRef } from 'react';
-import { X, Loader2, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
+import { X, Loader2, CheckCircle2, AlertTriangle, Info, CreditCard, Banknote, FileText, Clock } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS } from '../lib/format.js';
 
@@ -307,6 +307,70 @@ export function Menu({ label = 'Weitere Aktionen', icon: Icon, items }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------------- Einheitliche Seitenbausteine ---------------- */
+
+export function PageHeader({ title, sub, children, back }) {
+  return (
+    <div className="page-head">
+      <div>
+        {back}
+        <h1>{title}</h1>
+        {sub && <p>{sub}</p>}
+      </div>
+      {children && <div className="row gap wrap" style={{ alignItems: 'flex-end' }}>{children}</div>}
+    </div>
+  );
+}
+
+export const SearchBox = forwardRef(function SearchBox({ value, onChange, placeholder, autoFocus, onKeyDown }, ref) {
+  return (
+    <div className="searchbox">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+      <input ref={ref} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} onKeyDown={onKeyDown} spellCheck={false} />
+      {value && <button className="icon-btn" onClick={() => onChange('')} title="Leeren"><X size={16} /></button>}
+    </div>
+  );
+});
+
+/** Filter als große Chips mit Anzahl */
+export function FilterChips({ items, value, onChange }) {
+  return (
+    <div className="chips">
+      {items.map(([v, label, count, tone]) => (
+        <button key={v} className={`chip ${value === v ? 'active' : ''} ${tone ? 'tone-' + tone : ''}`} onClick={() => onChange(v)}>
+          {label}
+          {count != null && <span className="chip-count">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Avatar({ name = '', color, size = 40 }) {
+  const parts = String(name).trim().split(/\s+/);
+  const ini = ((parts[0]?.[0] || '') + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase();
+  const hue = [...String(name)].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
+  return (
+    <span className="avatar-c" style={{ width: size, height: size, fontSize: size * 0.38, background: color || `hsl(${hue} 70% 94%)`, color: color ? 'white' : `hsl(${hue} 55% 38%)` }}>
+      {ini || '?'}
+    </span>
+  );
+}
+
+/** Große Zahlart-Knöpfe */
+export function PayMethodPicker({ value, onChange, withLater }) {
+  const opts = [['karte', 'Karte', CreditCard], ['bar', 'Bar', Banknote], ['rechnung', 'Rechnung', FileText], ...(withLater ? [['later', 'Später', Clock]] : [])];
+  return (
+    <div className="pay-methods" style={{ gridTemplateColumns: `repeat(${opts.length}, 1fr)` }}>
+      {opts.map(([v, l, I]) => (
+        <button key={v} type="button" className={`pay-method ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
+          <I size={22} /> {l}
+        </button>
+      ))}
     </div>
   );
 }

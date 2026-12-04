@@ -4,7 +4,7 @@ import { Plus, Trash2, Clock, Flame } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { fmtMoney, fmtDateTime, customerName, toInput, addDays } from '../lib/format.js';
-import { Button, Card, Field, Input, Select, Modal, Badge, Tabs, useToast } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Select, Modal, Badge, Tabs, useToast, PageHeader, FilterChips } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 
@@ -35,15 +35,11 @@ export default function Workshop() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Werkstatt</h1>
-          <p>Kundenservice (Ski-Service, Bindung, Schuhanpassung) und interne Wartung der Mietflotte. Karten per Drag & Drop verschieben.</p>
-        </div>
-        <div className="row gap">
-          <Tabs tabs={[['', 'Alle'], ['customer', 'Kunden'], ['internal', 'Intern / Mietflotte']]} value={kind} onChange={setKind} />
-          <Button variant="primary" icon={Plus} onClick={() => setEdit({})}>Neuer Auftrag</Button>
-        </div>
+      <PageHeader title="Werkstatt" sub="Karten per Drag & Drop in die nächste Spalte ziehen.">
+        <Button variant="primary" size="lg" icon={Plus} onClick={() => setEdit({})}>Neuer Auftrag</Button>
+      </PageHeader>
+      <div className="toolbar">
+        <FilterChips items={[['', 'Alle Aufträge'], ['customer', 'Kunden-Service'], ['internal', 'Mietflotte intern']]} value={kind} onChange={setKind} />
       </div>
       <div className="kanban">
         {COLS.map(([status, label]) => {

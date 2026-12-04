@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarPlus, Search, Plus, Trash2, PlayCircle } from 'lucide-react';
+import { CalendarPlus, Plus, Trash2, PlayCircle, BarChart3, Pencil, UserX, XCircle, MoreHorizontal } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
-import { fmtMoney, fmtDateTime, customerName, toInput, addDays, daysBetween, toDateInput, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
+import { fmtMoney, fmtDateTime, fmtTime, customerName, toInput, addDays, daysBetween, toDateInput, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { useAuth } from '../lib/auth.jsx';
-import { Button, Card, Field, Input, Select, Modal, Tabs, StatusBadge, Spinner, Empty, Badge, useToast, useConfirm } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Select, Modal, StatusBadge, Spinner, Empty, Badge, useToast, useConfirm, PageHeader, SearchBox, FilterChips, Menu } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 
 export default function Reservations() {
@@ -14,6 +14,7 @@ export default function Reservations() {
   const confirm = useConfirm();
   const [tab, setTab] = useState('upcoming');
   const [q, setQ] = useState('');
+  const [showAvail, setShowAvail] = useState(false);
   const dq = useDebounced(q);
   const params = tab === 'upcoming' ? { q: dq } : tab === 'today' ? { q: dq, from: toDateInput(new Date()), to: toDateInput(new Date()) } : { q: dq, all: 1 };
   const { data, loading, reload } = useApi('/reservations', params, ['reservations']);
@@ -30,73 +31,85 @@ export default function Reservations() {
     }
   };
 
+  // nach Abholtag gruppieren
+  const groups = [];
+  for (const r of data || []) {
+    const key = r.start_at.slice(0, 10);
+    let g = groups.at(-1);
+    if (!g || g.key !== key) groups.push((g = { key, rows: [] }));
+    g.rows.push(r);
+  }
+  const todayKey = toDateInput(new Date());
+  const tomorrowKey = toDateInput(addDays(new Date(), 1));
+  const dayLabel = (k) => {
+    const d = new Date(k + 'T12:00');
+    const base = d.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
+    if (k === todayKey) return `Heute · ${base}`;
+    if (k === tomorrowKey) return `Morgen · ${base}`;
+    if (k < todayKey) return `Vergangen · ${base}`;
+    return base;
+  };
+
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Reservierungen</h1>
-          <p>Vorreservierungen mit Verfügbarkeitsprüfung je Kategorie – bei Abholung mit einem Klick zum Vertrag.</p>
-        </div>
-        <Button variant="primary" icon={CalendarPlus} onClick={() => setEdit({})}>Neue Reservierung</Button>
+      <PageHeader title="Reservierungen" sub="Bei Abholung: „Ausgeben“ – alles wird in den Verleih übernommen.">
+        <Button icon={BarChart3} onClick={() => setShowAvail(!showAvail)}>{showAvail ? 'Verfügbarkeit ausblenden' : 'Verfügbarkeit'}</Button>
+        <Button variant="primary" size="lg" icon={CalendarPlus} onClick={() => setEdit({})}>Neue Reservierung</Button>
+      </PageHeader>
+
+      {showAvail && <div className="mb-l"><AvailabilityStrip /></div>}
+
+      <div className="toolbar">
+        <SearchBox value={q} onChange={setQ} placeholder="Name, Nr., Hotel …" />
+        <FilterChips items={[['upcoming', 'Offen & bestätigt'], ['today', 'Heute'], ['all', 'Alle']]} value={tab} onChange={setTab} />
       </div>
 
-      <AvailabilityStrip />
-
-      <div className="row gap mb mt-l wrap">
-        <Tabs tabs={[['upcoming', 'Offen & bestätigt'], ['today', 'Heute'], ['all', 'Alle']]} value={tab} onChange={setTab} />
-        <div className="scan grow" style={{ height: 38, maxWidth: 380 }}>
-          <Search size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, Nr., Hotel …" />
-        </div>
-      </div>
-
-      <Card pad={false}>
-        {loading && !data ? (
-          <Spinner />
-        ) : !data?.length ? (
-          <Empty title="Keine Reservierungen" />
-        ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th>Nr.</th><th>Kunde</th><th>Zeitraum</th><th>Ausrüstung</th><th>Quelle</th><th>Status</th><th className="right">Wert</th><th /></tr>
-              </thead>
-              <tbody>
-                {data.map((r) => (
-                  <tr key={r.id} className={['cancelled', 'no_show', 'picked_up'].includes(r.status) ? 'row-muted' : ''}>
-                    <td className="mono">{r.reservation_no}</td>
-                    <td>
-                      <div className="strong">{customerName(r)}</div>
-                      <div className="muted small">{[r.phone, r.hotel].filter(Boolean).join(' · ')}</div>
-                    </td>
-                    <td className="nowrap">{fmtDateTime(r.start_at)}<div className="muted small">bis {fmtDateTime(r.end_at)}</div></td>
-                    <td className="small">{r.summary}</td>
-                    <td><Badge>{r.source}</Badge></td>
-                    <td><StatusBadge status={r.status} /></td>
-                    <td className="right">{fmtMoney(r.estimated_total)}{r.prepaid > 0 && <div className="green small">Anz. {fmtMoney(r.prepaid)}</div>}</td>
-                    <td className="right nowrap">
-                      {['open', 'confirmed'].includes(r.status) && (
-                        <div className="row gap-s end">
-                          <Button size="sm" variant="primary" icon={PlayCircle} onClick={() => nav(`/verleih/neu?reservation=${r.id}`)}>Ausgeben</Button>
-                          <Button size="sm" onClick={async () => setEdit(await api.get(`/reservations/${r.id}`))}>Bearbeiten</Button>
-                          <Select
-                            value=""
-                            onChange={(e) => e.target.value && setStatus(r, e.target.value, e.target.value === 'cancelled' ? 'Reservierung stornieren?' : 'Als „nicht erschienen“ markieren?')}
-                            options={[['cancelled', 'Stornieren'], ['no_show', 'Nicht erschienen']]}
-                            placeholder="…"
-                            style={{ width: 60, height: 30 }}
-                          />
-                        </div>
-                      )}
-                      {r.rental_id && <Button size="sm" variant="ghost" onClick={() => nav(`/vertraege/${r.rental_id}`)}>Vertrag</Button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {loading && !data ? (
+        <Spinner />
+      ) : !data?.length ? (
+        <Card><Empty icon={CalendarPlus} title="Keine Reservierungen">
+          <Button variant="primary" icon={CalendarPlus} className="mt" onClick={() => setEdit({})}>Neue Reservierung</Button>
+        </Empty></Card>
+      ) : (
+        groups.map((g, gi) => (
+          <div key={g.key} style={gi ? { marginTop: 24 } : null}>
+            <div className={`group-label ${g.key === todayKey ? 'blue' : ''}`}>{dayLabel(g.key)} <span className="chip-count">{g.rows.length}</span></div>
+            <div className="rows">
+              {g.rows.map((r) => {
+                const active = ['open', 'confirmed'].includes(r.status);
+                return (
+                  <div key={r.id} className={`row-card ${active ? '' : 'muted-row'}`} onClick={async () => active ? setEdit(await api.get(`/reservations/${r.id}`)) : r.rental_id && nav(`/vertraege/${r.rental_id}`)}>
+                    <div className="time-box">{fmtTime(r.start_at)}</div>
+                    <div className="row-main">
+                      <div className="row-title">{customerName(r)} <StatusBadge status={r.status} /> <Badge>{r.source}</Badge></div>
+                      <div className="row-sub">{r.summary || '–'}</div>
+                      <div className="row-sub">
+                        <span className="mono">{r.reservation_no}</span> · bis {fmtDateTime(r.end_at)}
+                        {r.hotel ? ' · ' + r.hotel : ''}{r.phone ? ' · ' + r.phone : ''}
+                      </div>
+                    </div>
+                    <div className="row-meta">
+                      <b>{fmtMoney(r.estimated_total)}</b>
+                      {r.prepaid > 0 && <span className="green small">Anzahlung {fmtMoney(r.prepaid)}</span>}
+                    </div>
+                    {active && (
+                      <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+                        <Menu label="" icon={MoreHorizontal} items={[
+                          ['Bearbeiten', Pencil, async () => setEdit(await api.get(`/reservations/${r.id}`))],
+                          ['Nicht erschienen', UserX, () => setStatus(r, 'no_show', 'Als „nicht erschienen“ markieren?'), true],
+                          ['Stornieren', XCircle, () => setStatus(r, 'cancelled', 'Reservierung stornieren?'), true]
+                        ]} />
+                        <Button variant="primary" size="lg" icon={PlayCircle} onClick={() => nav(`/verleih/neu?reservation=${r.id}`)}>Ausgeben</Button>
+                      </div>
+                    )}
+                    {r.rental_id && <Button variant="ghost" onClick={(e) => { e.stopPropagation(); nav(`/vertraege/${r.rental_id}`); }}>Vertrag</Button>}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        )}
-      </Card>
+        ))
+      )}
       <ReservationModal value={edit} onClose={() => setEdit(null)} onSaved={reload} />
     </>
   );

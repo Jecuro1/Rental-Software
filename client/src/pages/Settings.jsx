@@ -4,37 +4,50 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtDateTime, fmtMoney, ROLE_LABEL } from '../lib/format.js';
-import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, useToast } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, useToast, PageHeader } from '../components/ui.jsx';
+
+const SECTIONS = [
+  { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['station', 'Arbeitsplatz', 'Name dieses PCs, Ansicht']] },
+  { group: 'Verleih', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Schuhe, Helme …'], ['services', 'Werkstatt-Leistungen', 'Service-Preisliste'], ['products', 'Shop-Produkte', 'Zubehör & Bestand']] },
+  { group: 'Team', role: 'manager', items: [['users', 'Benutzer', 'Mitarbeiter, Rollen, PIN']] },
+  { group: 'System', role: 'admin', items: [['company', 'Firma & Regeln', 'Adresse, Vertragstext, Gebühren'], ['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Protokoll', 'Wer hat was geändert']] }
+];
 
 export default function SettingsPage() {
   const { can } = useAuth();
-  const tabs = [
-    ['account', 'Mein Konto'],
-    ['station', 'Arbeitsplatz'],
-    ...(can('manager') ? [['prices', 'Preise'], ['categories', 'Kategorien'], ['services', 'Service-Leistungen'], ['products', 'Shop-Produkte'], ['users', 'Benutzer']] : []),
-    ...(can('admin') ? [['company', 'Firma & Regeln'], ['backup', 'Datensicherung'], ['audit', 'Protokoll']] : [])
-  ];
+  const sections = SECTIONS.filter((s) => !s.role || can(s.role));
   const [tab, setTab] = useState(can('manager') ? 'prices' : 'account');
+  const current = sections.flatMap((s) => s.items).find(([k]) => k === tab);
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Einstellungen</h1>
-          <p>Preise, Stammdaten, Benutzer und Sicherung – alles lokal auf Ihrem Server.</p>
+      <PageHeader title="Einstellungen" sub="Alles lokal auf Ihrem Server gespeichert." />
+      <div className="settings-layout">
+        <nav className="settings-nav card" style={{ padding: 8 }}>
+          {sections.map((s) => (
+            <div key={s.group} className="col">
+              <div className="nav-group">{s.group}</div>
+              {s.items.map(([k, label, desc]) => (
+                <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
+                  <b>{label}</b>
+                  <span>{desc}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div style={{ minWidth: 0 }}>
+          <h2 style={{ margin: '0 0 14px' }}>{current?.[1]}</h2>
+          {tab === 'account' && <Account />}
+          {tab === 'station' && <Station />}
+          {tab === 'company' && <Company />}
+          {tab === 'prices' && <Prices />}
+          {tab === 'categories' && <Categories />}
+          {tab === 'services' && <SimpleTable url="/service-types" title="Service-Leistungen" fields={[['name', 'Bezeichnung'], ['price', 'Preis €', 'number'], ['duration_min', 'Dauer min', 'number']]} />}
+          {tab === 'products' && <SimpleTable url="/products" title="Shop-Produkte" fields={[['barcode', 'Barcode'], ['name', 'Bezeichnung'], ['price', 'Preis €', 'number'], ['tax_rate', 'USt %', 'number'], ['stock', 'Bestand', 'number']]} />}
+          {tab === 'users' && <Users />}
+          {tab === 'backup' && <Backup />}
+          {tab === 'audit' && <Audit />}
         </div>
-      </div>
-      <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      <div className="mt-l">
-        {tab === 'account' && <Account />}
-        {tab === 'station' && <Station />}
-        {tab === 'company' && <Company />}
-        {tab === 'prices' && <Prices />}
-        {tab === 'categories' && <Categories />}
-        {tab === 'services' && <SimpleTable url="/service-types" title="Service-Leistungen" fields={[['name', 'Bezeichnung'], ['price', 'Preis €', 'number'], ['duration_min', 'Dauer min', 'number']]} />}
-        {tab === 'products' && <SimpleTable url="/products" title="Shop-Produkte" fields={[['barcode', 'Barcode'], ['name', 'Bezeichnung'], ['price', 'Preis €', 'number'], ['tax_rate', 'USt %', 'number'], ['stock', 'Bestand', 'number']]} />}
-        {tab === 'users' && <Users />}
-        {tab === 'backup' && <Backup />}
-        {tab === 'audit' && <Audit />}
       </div>
     </>
   );

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Download, Tags, ScanLine, Layers, Printer } from 'lucide-react';
+import { Plus, Download, Tags, ScanLine, Layers, Printer } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { articleLabel, fmtMoney, fmtDate, fmtDateTime, STATUS } from '../lib/format.js';
-import { Button, Card, Field, Input, Select, Modal, StatusBadge, CategoryChip, Spinner, Empty, ScanInput, Barcode, Tabs, useToast, beep } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Select, Modal, StatusBadge, CategoryChip, Spinner, Empty, ScanInput, Barcode, Tabs, useToast, beep, PageHeader, SearchBox, FilterChips, Menu } from '../components/ui.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 const ART_STATUS = Object.entries(STATUS).filter(([k]) => ['available', 'rented', 'service', 'defect', 'retired', 'sold'].includes(k)).map(([k, [l]]) => [k, l]);
@@ -34,38 +34,35 @@ export default function Inventory() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Inventar</h1>
-          <p>Mietartikel mit Barcode, Zustand, Einsatzstatistik und Werkstatt-Historie.</p>
-        </div>
-        <div className="row gap wrap">
-          <Button icon={ScanLine} onClick={() => setScanMode(true)}>Lager-Scan</Button>
-          {selected.size > 0 && <Button icon={Printer} onClick={printLabels}>{selected.size} Etiketten drucken</Button>}
-          {can('manager') && <Button icon={Download} onClick={() => api.download('/articles/export.csv')}>CSV</Button>}
-          {can('manager') && <Button icon={Layers} onClick={() => setBulk(true)}>Serienanlage</Button>}
-          {can('manager') && <Button variant="primary" icon={Plus} onClick={() => setEdit({ status: 'available', condition: 'gut', category_id: cat || '' })}>Neuer Artikel</Button>}
-        </div>
-      </div>
+      <PageHeader title="Inventar" sub={`${data?.length ?? '…'} Artikel${cat ? ' in ' + (cats || []).find((c) => c.id == cat)?.name : ''}`}>
+        {selected.size > 0 && <Button icon={Printer} onClick={printLabels}>{selected.size} Etiketten drucken</Button>}
+        <Button icon={ScanLine} onClick={() => setScanMode(true)}>Lager-Scan</Button>
+        {can('manager') && (
+          <Menu items={[
+            ['Serienanlage (viele Artikel)', Layers, () => setBulk(true)],
+            ['CSV-Export', Download, () => api.download('/articles/export.csv')]
+          ]} />
+        )}
+        {can('manager') && <Button variant="primary" size="lg" icon={Plus} onClick={() => setEdit({ status: 'available', condition: 'gut', category_id: cat || '' })}>Neuer Artikel</Button>}
+      </PageHeader>
 
-      <div className="grid g6 mb" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+      <div className="cat-tiles mb">
+        <button className={`cat-tile ${!cat ? 'active' : ''}`} onClick={() => setCat('')}>
+          <span className="cat-tile-name">Alle Kategorien</span>
+          <span className="cat-tile-n">{(cats || []).reduce((s, c) => s + c.available, 0)} <small>frei</small></span>
+        </button>
         {(cats || []).map((c) => (
-          <div key={c.id} className={`card kpi clickable`} style={cat == c.id ? { borderColor: c.color, boxShadow: `0 0 0 2px ${c.color}40` } : null} onClick={() => setCat(cat == c.id ? '' : c.id)}>
-            <CategoryChip name={c.name} color={c.color} />
-            <div className="row between">
-              <span className="kpi-value" style={{ fontSize: 22 }}>{c.available}</span>
-              <span className="muted small">/ {c.total} · {c.rented} weg</span>
-            </div>
-          </div>
+          <button key={c.id} className={`cat-tile ${cat == c.id ? 'active' : ''}`} style={{ '--c': c.color }} onClick={() => setCat(cat == c.id ? '' : c.id)}>
+            <span className="cat-tile-name"><i style={{ background: c.color }} />{c.name}</span>
+            <span className="cat-tile-n">{c.available} <small>von {c.total} frei</small></span>
+            <span className="bar"><i style={{ width: `${c.total ? (c.rented / c.total) * 100 : 0}%`, background: c.color }} /></span>
+          </button>
         ))}
       </div>
 
-      <div className="row gap mb wrap">
-        <div className="scan grow" style={{ height: 38, maxWidth: 380 }}>
-          <Search size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Barcode, Marke, Modell, Größe …" />
-        </div>
-        <Tabs tabs={[['', 'Aktiv'], ...ART_STATUS]} value={status} onChange={setStatus} />
+      <div className="toolbar">
+        <SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe …" />
+        <FilterChips items={[['', 'Aktiv'], ...ART_STATUS]} value={status} onChange={setStatus} />
       </div>
 
       <Card pad={false}>
@@ -105,7 +102,6 @@ export default function Inventory() {
           </div>
         )}
       </Card>
-      <div className="muted small mt">{data?.length || 0} Artikel</div>
 
       <ArticleModal value={edit} cats={cats} onClose={() => { setEdit(null); if (params.get('id')) setParams({}); }} />
       <BulkModal open={bulk} cats={cats} onClose={() => setBulk(false)} />

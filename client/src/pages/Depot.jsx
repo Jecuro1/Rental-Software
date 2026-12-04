@@ -4,7 +4,7 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, fmtDate, customerName, toDateInput } from '../lib/format.js';
-import { Button, Card, Field, Input, Modal, Badge, Spinner, useToast } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Modal, Badge, Spinner, useToast, PageHeader, SearchBox } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 
@@ -50,15 +50,11 @@ export default function Depot() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Skidepot</h1>
-          <p>{used} von {data.length} Fächern belegt</p>
-        </div>
-        <div className="row gap">
-          <Input placeholder="Fach oder Name suchen …" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
-          {can('manager') && <Button icon={Plus} onClick={() => setCreate({ prefix: 'D', from: data.length + 1, to: data.length + 10, season_price: 120, day_price: 6 })}>Fächer anlegen</Button>}
-        </div>
+      <PageHeader title="Skidepot" sub={`${used} von ${data.length} Fächern belegt · ${data.length - used} frei`}>
+        {can('manager') && <Button icon={Plus} onClick={() => setCreate({ prefix: 'D', from: data.length + 1, to: data.length + 10, season_price: 120, day_price: 6 })}>Fächer anlegen</Button>}
+      </PageHeader>
+      <div className="toolbar">
+        <SearchBox value={q} onChange={setQ} placeholder="Fach oder Kundenname suchen …" />
       </div>
       <div className="depot-grid">
         {visible.map((s) => (
