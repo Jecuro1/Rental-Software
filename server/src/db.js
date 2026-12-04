@@ -1,0 +1,507 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import { config } from './config.js';
+
+fs.mkdirSync(path.dirname(config.dbFile), { recursive: true });
+
+export const db = new Database(config.dbFile);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+/**
+ * Migrationen: jede Migration läuft genau einmal (user_version).
+ * Neue Änderungen IMMER als neue Migration anhängen, nie bestehende ändern.
+ */
+const migrations = [
+  // 1 – Grundschema
+  `
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+  );
+
+  CREATE TABLE branches (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    address TEXT,
+    phone TEXT,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    pin_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','manager','staff')),
+    branch_id INTEGER REFERENCES branches(id),
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+
+  CREATE TABLE customers (
+    id INTEGER PRIMARY KEY,
+    customer_no TEXT UNIQUE,
+    first_name TEXT,
+    last_name TEXT NOT NULL,
+    company TEXT,
+    email TEXT,
+    phone TEXT,
+    street TEXT,
+    zip TEXT,
+    city TEXT,
+    country TEXT DEFAULT 'AT',
+    birth_date TEXT,
+    id_document TEXT,
+    hotel TEXT,
+    language TEXT DEFAULT 'de',
+    discount_percent REAL NOT NULL DEFAULT 0,
+    height_cm INTEGER,
+    weight_kg INTEGER,
+    shoe_size REAL,
+    sole_length_mm INTEGER,
+    skier_type TEXT,
+    notes TEXT,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    gdpr_consent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX idx_customers_name ON customers(last_name, first_name);
+  CREATE INDEX idx_customers_phone ON customers(phone);
+
+  CREATE TABLE categories (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    group_name TEXT NOT NULL DEFAULT 'Ski',
+    color TEXT DEFAULT '#3b82f6',
+    needs_din INTEGER NOT NULL DEFAULT 0,
+    deposit REAL NOT NULL DEFAULT 0,
+    sort INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  -- Preislisten: tiers = JSON { "1": 30, "2": 55, ... }, extra_day = Preis je weiterem Tag
+  CREATE TABLE price_lists (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    valid_from TEXT,
+    valid_to TEXT,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE prices (
+    id INTEGER PRIMARY KEY,
+    price_list_id INTEGER NOT NULL REFERENCES price_lists(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    tiers TEXT NOT NULL DEFAULT '{}',
+    extra_day REAL NOT NULL DEFAULT 0,
+    UNIQUE (price_list_id, category_id)
+  );
+
+  CREATE TABLE articles (
+    id INTEGER PRIMARY KEY,
+    barcode TEXT NOT NULL UNIQUE,
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    branch_id INTEGER REFERENCES branches(id),
+    brand TEXT,
+    model TEXT,
+    size TEXT,
+    length_cm INTEGER,
+    serial_no TEXT,
+    season TEXT,
+    purchase_date TEXT,
+    purchase_price REAL,
+    status TEXT NOT NULL DEFAULT 'available'
+      CHECK (status IN ('available','rented','reserved','service','defect','retired','sold')),
+    condition TEXT NOT NULL DEFAULT 'gut',
+    rental_count INTEGER NOT NULL DEFAULT 0,
+    rental_days INTEGER NOT NULL DEFAULT 0,
+    revenue REAL NOT NULL DEFAULT 0,
+    last_service_at TEXT,
+    location TEXT,
+    notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX idx_articles_cat ON articles(category_id, status);
+
+  CREATE TABLE rentals (
+    id INTEGER PRIMARY KEY,
+    contract_no TEXT NOT NULL UNIQUE,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    branch_id INTEGER REFERENCES branches(id),
+    user_id INTEGER REFERENCES users(id),
+    reservation_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','partial','closed','cancelled')),
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    days INTEGER NOT NULL DEFAULT 1,
+    subtotal REAL NOT NULL DEFAULT 0,
+    discount_percent REAL NOT NULL DEFAULT 0,
+    discount_amount REAL NOT NULL DEFAULT 0,
+    late_fee REAL NOT NULL DEFAULT 0,
+    damage_fee REAL NOT NULL DEFAULT 0,
+    total REAL NOT NULL DEFAULT 0,
+    paid REAL NOT NULL DEFAULT 0,
+    deposit REAL NOT NULL DEFAULT 0,
+    deposit_type TEXT,
+    deposit_returned INTEGER NOT NULL DEFAULT 0,
+    insurance INTEGER NOT NULL DEFAULT 0,
+    insurance_fee REAL NOT NULL DEFAULT 0,
+    notes TEXT,
+    signature TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    closed_at TEXT
+  );
+  CREATE INDEX idx_rentals_status ON rentals(status, end_at);
+  CREATE INDEX idx_rentals_customer ON rentals(customer_id);
+
+  CREATE TABLE rental_persons (
+    id INTEGER PRIMARY KEY,
+    rental_id INTEGER NOT NULL REFERENCES rentals(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    birth_year INTEGER,
+    height_cm INTEGER,
+    weight_kg INTEGER,
+    shoe_size REAL,
+    sole_length_mm INTEGER,
+    skier_type TEXT,
+    din REAL,
+    skier_code TEXT
+  );
+
+  CREATE TABLE rental_items (
+    id INTEGER PRIMARY KEY,
+    rental_id INTEGER NOT NULL REFERENCES rentals(id) ON DELETE CASCADE,
+    person_id INTEGER REFERENCES rental_persons(id) ON DELETE SET NULL,
+    article_id INTEGER NOT NULL REFERENCES articles(id),
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    price REAL NOT NULL DEFAULT 0,
+    din REAL,
+    issued_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    returned_at TEXT,
+    returned_by INTEGER REFERENCES users(id),
+    damage_note TEXT,
+    damage_fee REAL NOT NULL DEFAULT 0,
+    swapped_from INTEGER REFERENCES rental_items(id)
+  );
+  CREATE INDEX idx_rental_items_article ON rental_items(article_id, returned_at);
+
+  CREATE TABLE reservations (
+    id INTEGER PRIMARY KEY,
+    reservation_no TEXT NOT NULL UNIQUE,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    branch_id INTEGER REFERENCES branches(id),
+    user_id INTEGER REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','confirmed','picked_up','cancelled','no_show')),
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'Theke',
+    prepaid REAL NOT NULL DEFAULT 0,
+    estimated_total REAL NOT NULL DEFAULT 0,
+    notes TEXT,
+    rental_id INTEGER REFERENCES rentals(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX idx_reservations_dates ON reservations(status, start_at, end_at);
+
+  CREATE TABLE reservation_lines (
+    id INTEGER PRIMARY KEY,
+    reservation_id INTEGER NOT NULL REFERENCES reservations(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    person_name TEXT,
+    height_cm INTEGER,
+    weight_kg INTEGER,
+    shoe_size REAL,
+    skier_type TEXT,
+    quantity INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE service_types (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    price REAL NOT NULL DEFAULT 0,
+    duration_min INTEGER NOT NULL DEFAULT 30,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE service_orders (
+    id INTEGER PRIMARY KEY,
+    order_no TEXT NOT NULL UNIQUE,
+    customer_id INTEGER REFERENCES customers(id),
+    article_id INTEGER REFERENCES articles(id),
+    branch_id INTEGER REFERENCES branches(id),
+    user_id INTEGER REFERENCES users(id),
+    kind TEXT NOT NULL DEFAULT 'customer' CHECK (kind IN ('customer','internal')),
+    equipment TEXT,
+    status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('received','in_progress','ready','picked_up','cancelled')),
+    priority INTEGER NOT NULL DEFAULT 0,
+    due_at TEXT,
+    total REAL NOT NULL DEFAULT 0,
+    paid REAL NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    done_at TEXT
+  );
+
+  CREATE TABLE service_order_lines (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES service_orders(id) ON DELETE CASCADE,
+    service_type_id INTEGER REFERENCES service_types(id),
+    description TEXT NOT NULL,
+    price REAL NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE depot_slots (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    branch_id INTEGER REFERENCES branches(id),
+    size TEXT DEFAULT 'Standard',
+    season_price REAL NOT NULL DEFAULT 0,
+    day_price REAL NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE depot_bookings (
+    id INTEGER PRIMARY KEY,
+    slot_id INTEGER NOT NULL REFERENCES depot_slots(id),
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    start_at TEXT NOT NULL,
+    end_at TEXT,
+    price REAL NOT NULL DEFAULT 0,
+    paid REAL NOT NULL DEFAULT 0,
+    items TEXT,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','ended')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+
+  CREATE TABLE products (
+    id INTEGER PRIMARY KEY,
+    barcode TEXT UNIQUE,
+    name TEXT NOT NULL,
+    price REAL NOT NULL DEFAULT 0,
+    tax_rate REAL NOT NULL DEFAULT 20,
+    stock INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  -- Kassenbuch: jede Zahlung (Miete, Service, Depot, Verkauf, Kaution, Einlage/Entnahme)
+  CREATE TABLE payments (
+    id INTEGER PRIMARY KEY,
+    ref_type TEXT NOT NULL,
+    ref_id INTEGER,
+    customer_id INTEGER REFERENCES customers(id),
+    branch_id INTEGER REFERENCES branches(id),
+    user_id INTEGER REFERENCES users(id),
+    amount REAL NOT NULL,
+    method TEXT NOT NULL DEFAULT 'bar' CHECK (method IN ('bar','karte','rechnung','gutschein','online')),
+    tax_rate REAL NOT NULL DEFAULT 20,
+    text TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX idx_payments_date ON payments(created_at);
+
+  CREATE TABLE counters (
+    name TEXT PRIMARY KEY,
+    value INTEGER NOT NULL
+  );
+
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER,
+    action TEXT NOT NULL,
+    entity TEXT,
+    entity_id INTEGER,
+    details TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  `
+];
+
+function migrate() {
+  const current = db.pragma('user_version', { simple: true });
+  for (let i = current; i < migrations.length; i++) {
+    db.transaction(() => {
+      db.exec(migrations[i]);
+      db.pragma(`user_version = ${i + 1}`);
+    })();
+    console.log(`[db] Migration ${i + 1} angewendet`);
+  }
+}
+
+/** Fortlaufende Nummern, z.B. Vertragsnummern: V-2026-000123 */
+export function nextNumber(name, prefix) {
+  const row = db
+    .prepare(
+      `INSERT INTO counters(name, value) VALUES (?, 1)
+       ON CONFLICT(name) DO UPDATE SET value = value + 1
+       RETURNING value`
+    )
+    .get(name);
+  const year = new Date().getFullYear();
+  return `${prefix}-${year}-${String(row.value).padStart(6, '0')}`;
+}
+
+export function getSettings() {
+  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const out = {};
+  for (const r of rows) {
+    try {
+      out[r.key] = JSON.parse(r.value);
+    } catch {
+      out[r.key] = r.value;
+    }
+  }
+  return out;
+}
+
+export function setSetting(key, value) {
+  db.prepare(
+    'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(key, JSON.stringify(value));
+}
+
+export function audit(userId, action, entity, entityId, details) {
+  db.prepare(
+    'INSERT INTO audit_log(user_id, action, entity, entity_id, details) VALUES (?,?,?,?,?)'
+  ).run(userId ?? null, action, entity ?? null, entityId ?? null, details ? JSON.stringify(details) : null);
+}
+
+function seed() {
+  const hasUsers = db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0;
+  if (hasUsers) return;
+  console.log('[db] Erstinstallation – lege Grunddaten an');
+
+  const defaults = {
+    company_name: 'Mein Sportverleih',
+    company_address: 'Dorfstraße 1, 6580 St. Anton am Arlberg',
+    company_phone: '+43 5446 0000',
+    company_email: 'info@example.com',
+    company_uid: 'ATU00000000',
+    currency: 'EUR',
+    tax_rate: 20,
+    late_fee_mode: 'extra_day',
+    grace_minutes: 60,
+    insurance_percent: 10,
+    contract_terms:
+      'Der Mieter übernimmt die Ausrüstung in einwandfreiem Zustand und haftet für Verlust und Beschädigung. ' +
+      'Die Bindungseinstellung erfolgte nach ISO 11088 auf Basis der Angaben des Mieters. ' +
+      'Bei verspäteter Rückgabe wird jeder angefangene Tag zusätzlich verrechnet.',
+    return_hour: 17
+  };
+  for (const [k, v] of Object.entries(defaults)) setSetting(k, v);
+
+  const branchId = db
+    .prepare('INSERT INTO branches(name, address) VALUES (?, ?)')
+    .run('Hauptfiliale', defaults.company_address).lastInsertRowid;
+
+  db.prepare(
+    'INSERT INTO users(username, display_name, password_hash, role, branch_id) VALUES (?,?,?,?,?)'
+  ).run('admin', 'Administrator', bcrypt.hashSync('admin', 10), 'admin', branchId);
+
+  const cats = [
+    ['Ski Premium', 'Ski', '#2563eb', 1, 100],
+    ['Ski Standard', 'Ski', '#3b82f6', 1, 50],
+    ['Ski Kinder', 'Ski', '#06b6d4', 1, 30],
+    ['Snowboard', 'Snowboard', '#8b5cf6', 0, 50],
+    ['Skischuhe', 'Schuhe', '#f59e0b', 0, 0],
+    ['Snowboardboots', 'Schuhe', '#f97316', 0, 0],
+    ['Helm', 'Zubehör', '#10b981', 0, 0],
+    ['Tourenski', 'Touren', '#ef4444', 1, 100],
+    ['Langlaufski', 'Langlauf', '#14b8a6', 0, 30]
+  ];
+  const insCat = db.prepare(
+    'INSERT INTO categories(name, group_name, color, needs_din, deposit, sort) VALUES (?,?,?,?,?,?)'
+  );
+  const catIds = cats.map((c, i) => insCat.run(...c, i).lastInsertRowid);
+
+  const plId = db
+    .prepare('INSERT INTO price_lists(name, is_default) VALUES (?, 1)')
+    .run('Hauptsaison').lastInsertRowid;
+  const base = [42, 32, 18, 32, 18, 16, 8, 45, 20];
+  const insPrice = db.prepare('INSERT INTO prices(price_list_id, category_id, tiers, extra_day) VALUES (?,?,?,?)');
+  catIds.forEach((cid, i) => {
+    const b = base[i];
+    const tiers = {};
+    // degressive Staffel: jeder Folgetag günstiger
+    let sum = 0;
+    for (let d = 1; d <= 7; d++) {
+      sum += d === 1 ? b : Math.round(b * (d <= 3 ? 0.9 : 0.75));
+      tiers[d] = sum;
+    }
+    insPrice.run(plId, cid, JSON.stringify(tiers), Math.round(b * 0.7));
+  });
+
+  // Demo-Artikel
+  const brands = {
+    0: [['Atomic', 'Redster X9'], ['Head', 'Supershape e-Rally'], ['Völkl', 'Deacon 84']],
+    1: [['Fischer', 'RC One 78'], ['Rossignol', 'Experience 80'], ['Salomon', 'S/Max 8']],
+    2: [['Atomic', 'Redster J4'], ['Head', 'Supershape Team']],
+    3: [['Burton', 'Custom'], ['Nitro', 'Team']],
+    4: [['Atomic', 'Hawx Prime'], ['Lange', 'LX 90'], ['Head', 'Edge LYT']],
+    5: [['Burton', 'Moto'], ['Salomon', 'Launch']],
+    6: [['Uvex', 'Wanted'], ['Salomon', 'Pioneer']],
+    7: [['Dynafit', 'Blacklight 88'], ['Black Diamond', 'Helio 95']],
+    8: [['Fischer', 'Twin Skin'], ['Madshus', 'Active']]
+  };
+  const insArt = db.prepare(
+    `INSERT INTO articles(barcode, category_id, branch_id, brand, model, size, length_cm, season, condition)
+     VALUES (?,?,?,?,?,?,?,?,?)`
+  );
+  let n = 1000;
+  catIds.forEach((cid, i) => {
+    const list = brands[i];
+    for (let k = 0; k < 8; k++) {
+      const [brand, model] = list[k % list.length];
+      let size = null;
+      let len = null;
+      if ([0, 1, 7].includes(i)) len = 150 + (k % 5) * 7;
+      if (i === 2) len = 100 + (k % 5) * 10;
+      if (i === 3) len = 145 + (k % 4) * 5;
+      if (i === 8) len = 180 + (k % 4) * 10;
+      if (i === 4 || i === 5) size = String(24 + (k % 7) * 0.5 + 0.5).replace('.', ',') + ' MP';
+      if (i === 6) size = ['S', 'M', 'L', 'XL'][k % 4];
+      insArt.run(String(++n), cid, branchId, brand, model, size, len, '2026/27', 'gut');
+    }
+  });
+
+  const insSt = db.prepare('INSERT INTO service_types(name, price, duration_min) VALUES (?,?,?)');
+  [
+    ['Wachsen', 15, 10],
+    ['Kanten schleifen + Wachsen', 35, 25],
+    ['Komplettservice (Belag, Kanten, Wachs)', 49, 40],
+    ['Bindung einstellen + Prüfprotokoll', 20, 15],
+    ['Belagsreparatur (P-Tex)', 25, 20],
+    ['Schuhanpassung / Ausweiten', 30, 30]
+  ].forEach((s) => insSt.run(...s));
+
+  const insSlot = db.prepare('INSERT INTO depot_slots(code, branch_id, season_price, day_price) VALUES (?,?,?,?)');
+  for (let i = 1; i <= 40; i++) insSlot.run(`D${String(i).padStart(3, '0')}`, branchId, 120, 6);
+
+  const insProd = db.prepare('INSERT INTO products(barcode, name, price, stock) VALUES (?,?,?,?)');
+  [
+    ['9000001', 'Skisocken', 19.9, 40],
+    ['9000002', 'Handschuhe', 49.9, 20],
+    ['9000003', 'Skibrille', 89, 12],
+    ['9000004', 'Sonnencreme LSF 50', 12.5, 30]
+  ].forEach((p) => insProd.run(...p));
+
+  const insCust = db.prepare(
+    `INSERT INTO customers(customer_no, first_name, last_name, email, phone, city, country, height_cm, weight_kg, shoe_size, sole_length_mm, skier_type, birth_date)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+  );
+  [
+    ['Anna', 'Huber', 'anna.huber@example.com', '+43 660 1234567', 'Innsbruck', 'AT', 168, 62, 39, 275, '2', '1988-03-12'],
+    ['Max', 'Müller', 'max.mueller@example.com', '+49 171 2345678', 'München', 'DE', 182, 84, 44, 305, '3', '1979-11-02'],
+    ['Sophie', 'Dubois', 'sophie@example.com', '+33 6 12 34 56 78', 'Lyon', 'FR', 160, 55, 38, 265, '1', '1995-07-21']
+  ].forEach((c) => insCust.run(nextNumber('customer', 'K'), ...c));
+}
+
+migrate();
+seed();
