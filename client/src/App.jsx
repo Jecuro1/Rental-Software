@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, PlusCircle, Undo2, FileText, CalendarDays, Users, Package, Wrench, Warehouse, ShoppingBag,
+  LayoutDashboard, PlusCircle, Undo2, FileText, CalendarDays, Users, Package, Wrench, Warehouse,
   Wallet, BarChart3, Settings, LogOut, Moon, Sun, Search
 } from 'lucide-react';
 import { useAuth } from './lib/auth.jsx';
@@ -81,20 +81,21 @@ function Shell() {
             <small>{settings.company_name || 'Verleih'}</small>
           </div>
         </div>
-        <Link to="/" icon={LayoutDashboard} end>Übersicht</Link>
+        <Link to="/" icon={LayoutDashboard} end>Start</Link>
         <div className="nav-section">Theke</div>
         <Link to="/verleih/neu" icon={PlusCircle} hotkey="F2">Neuer Verleih</Link>
-        <Link to="/rueckgabe" icon={Undo2} hotkey="F3" badge={k.overdue} >Rückgabe</Link>
-        <Link to="/vertraege" icon={FileText} badge={k.open_rentals} badgeColor="blue">Verträge</Link>
+        <Link to="/rueckgabe" icon={Undo2} hotkey="F3" badge={k.overdue}>Rückgabe</Link>
         <Link to="/reservierungen" icon={CalendarDays} badge={k.pickups_today} badgeColor="blue">Reservierungen</Link>
+        <Link to="/vertraege" icon={FileText}>Verträge</Link>
         <Link to="/kunden" icon={Users} hotkey="F4">Kunden</Link>
-        <div className="nav-section">Betrieb</div>
+        <div className="nav-section">Lager & Service</div>
         <Link to="/inventar" icon={Package}>Inventar</Link>
-        <Link to="/werkstatt" icon={Wrench} badge={k.service_ready} badgeColor="blue">Werkstatt</Link>
+        <Link to="/werkstatt" icon={Wrench}>Werkstatt</Link>
         <Link to="/depot" icon={Warehouse}>Skidepot</Link>
-        <Link to="/shop" icon={ShoppingBag}>Shop</Link>
-        <Link to="/kasse" icon={Wallet}>Kasse</Link>
+        <div className="nav-section">Abrechnung</div>
+        <Link to="/kasse" icon={Wallet}>Kasse & Shop</Link>
         {can('manager') && <Link to="/auswertungen" icon={BarChart3}>Auswertungen</Link>}
+        <div style={{ flex: 1 }} />
         <Link to="/einstellungen" icon={Settings}>Einstellungen</Link>
         <div className="sidebar-foot">
           <div className="user-chip">

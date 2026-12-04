@@ -281,3 +281,32 @@ export const ScanInput = forwardRef(function ScanInput({ onScan, placeholder = '
     </form>
   );
 });
+
+/* ---------------- Aktionsmenü ("Weitere …") ---------------- */
+
+export function Menu({ label = 'Weitere Aktionen', icon: Icon, items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    window.addEventListener('mousedown', h);
+    return () => window.removeEventListener('mousedown', h);
+  }, [open]);
+  const visible = items.filter(Boolean);
+  if (!visible.length) return null;
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <Button icon={Icon} onClick={() => setOpen(!open)}>{label} ▾</Button>
+      {open && (
+        <div className="menu">
+          {visible.map(([text, ItemIcon, fn, danger], i) => (
+            <button key={i} className={danger ? 'danger' : ''} onClick={() => { setOpen(false); fn(); }}>
+              {ItemIcon && <ItemIcon size={17} />} {text}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtDateTime, customerName, articleLabel, SKIER_TYPES } from '../lib/format.js';
+import { fmtMoney, fmtDin, fmtDateTime, customerName, articleLabel, SKIER_TYPES } from '../lib/format.js';
 import { Barcode, Button, Spinner } from '../components/ui.jsx';
 
 /** Mietvertrag (A4) – inkl. Bindungseinstellungen je Person */
@@ -66,13 +66,13 @@ export default function ContractPrint() {
               <b>{p.name}</b>{' '}
               <span style={{ color: '#555' }}>
                 {[p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${p.weight_kg} kg`, p.birth_year && `Jg. ${p.birth_year}`, p.shoe_size && `Schuh ${p.shoe_size}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, p.skier_type && typeLabel[p.skier_type]].filter(Boolean).join(' · ')}
-                {p.din != null && <> · <b style={{ color: '#000' }}>Z-Wert {p.din}</b> {p.skier_code && `(Code ${p.skier_code})`}</>}
+                {p.din != null && <> · <b style={{ color: '#000' }}>Z-Wert {fmtDin(p.din)}</b> {p.skier_code && `(Code ${p.skier_code})`}</>}
               </span>
               <table>
                 <thead><tr><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th>Z-Wert</th><th style={{ textAlign: 'right' }}>Preis</th></tr></thead>
                 <tbody>
                   {its.map((i) => (
-                    <tr key={i.id}><td>{i.barcode}</td><td>{i.category_name}</td><td>{articleLabel(i)}</td><td>{i.din ?? ''}</td><td style={{ textAlign: 'right' }}>{fmtMoney(i.price)}</td></tr>
+                    <tr key={i.id}><td>{i.barcode}</td><td>{i.category_name}</td><td>{articleLabel(i)}</td><td>{i.din != null ? fmtDin(i.din) : ''}</td><td style={{ textAlign: 'right' }}>{fmtMoney(i.price)}</td></tr>
                   ))}
                 </tbody>
               </table>

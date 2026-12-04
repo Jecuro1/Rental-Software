@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { Printer, Download, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react';
+import { Printer, Download, ArrowDownToLine, ArrowUpFromLine, ShoppingBag } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, fmtDateTime, fmtDate, toDateInput, PAY_METHODS } from '../lib/format.js';
-import { Button, Card, Field, Input, Modal, Badge, Spinner, useToast } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Modal, Badge, Spinner, Menu, useToast } from '../components/ui.jsx';
 
 export const TYPE_LABEL = { rental: 'Miete', service: 'Service', depot: 'Depot', sale: 'Verkauf', reservation: 'Anzahlung', deposit: 'Kaution', deposit_return: 'Kaution zurück', cash_in: 'Einlage', cash_out: 'Entnahme' };
 const METHOD = Object.fromEntries(PAY_METHODS);
 
 export default function Cash() {
   const toast = useToast();
+  const nav = useNavigate();
   const { can, settings, user } = useAuth();
   const [from, setFrom] = useState(toDateInput(new Date()));
   const [to, setTo] = useState(toDateInput(new Date()));
@@ -36,13 +38,16 @@ export default function Cash() {
           <h1>Kasse</h1>
           <p>Kassenbuch, Tagesabschluss (Z-Bericht) und Umsatzsteuer-Aufteilung.</p>
         </div>
-        <div className="row gap wrap">
+        <div className="row gap wrap" style={{ alignItems: 'flex-end' }}>
+          <Button variant="primary" icon={ShoppingBag} onClick={() => nav('/shop')}>Verkauf (Shop)</Button>
           <Field label="Von"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Bis"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-          {can('manager') && <Button icon={ArrowDownToLine} onClick={() => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' })} style={{ alignSelf: 'flex-end' }}>Einlage</Button>}
-          {can('manager') && <Button icon={ArrowUpFromLine} onClick={() => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })} style={{ alignSelf: 'flex-end' }}>Entnahme</Button>}
-          {can('manager') && <Button icon={Download} onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)} style={{ alignSelf: 'flex-end' }}>CSV</Button>}
-          <Button variant="primary" icon={Printer} onClick={() => window.print()} style={{ alignSelf: 'flex-end' }}>Tagesabschluss drucken</Button>
+          <Menu items={[
+            can('manager') && ['Bargeld-Einlage', ArrowDownToLine, () => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' })],
+            can('manager') && ['Bargeld-Entnahme', ArrowUpFromLine, () => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })],
+            can('manager') && ['Kassenbuch als CSV', Download, () => api.download(`/payments/export.csv?from=${from}&to=${to}`)]
+          ]} />
+          <Button icon={Printer} onClick={() => window.print()}>Tagesabschluss drucken</Button>
         </div>
       </div>
 

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, Coins, ArrowLeft, User, ShieldCheck } from 'lucide-react';
+import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, Coins, ArrowLeft, User, ShieldCheck, Settings2 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtDateTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS } from '../lib/format.js';
-import { Button, Card, Field, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm } from '../components/ui.jsx';
+import { fmtMoney, fmtDin, fmtDateTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS } from '../lib/format.js';
+import { Button, Card, Field, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, Menu, useToast, useConfirm } from '../components/ui.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 
@@ -63,27 +63,25 @@ export default function RentalDetail() {
         </div>
         <div className="row gap wrap">
           <Button icon={Printer} onClick={() => openPrint(`/print/contract/${r.id}`)}>Drucken</Button>
-          <Button icon={PenLine} onClick={() => setModal('sign')}>{r.signature ? 'Neu unterschreiben' : 'Unterschrift'}</Button>
+          {isOpen && <Button icon={CalendarPlus} onClick={() => { setExtendTo(toInput(addDays(r.end_at, 1))); setModal('extend'); }}>Verlängern</Button>}
           {isOpen && (
-            <>
-              <Button icon={CalendarPlus} onClick={() => { setExtendTo(toInput(addDays(r.end_at, 1))); setModal('extend'); }}>Verlängern</Button>
-              <Button icon={PlusCircle} onClick={() => setModal('add')}>Artikel hinzufügen</Button>
-              <Button variant="primary" icon={Undo2} onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
-                Alles zurück
-              </Button>
-            </>
-          )}
-          {can('manager') && r.status !== 'cancelled' && (
-            <Button variant="danger" icon={Ban} onClick={async () => (await confirm({ message: 'Vertrag wirklich stornieren? Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert')}>
-              Storno
+            <Button variant="primary" icon={Undo2} onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
+              Alles zurücknehmen
             </Button>
           )}
+          <Menu items={[
+            isOpen && ['Artikel hinzufügen', PlusCircle, () => setModal('add')],
+            [r.signature ? 'Neu unterschreiben' : 'Unterschrift erfassen', PenLine, () => setModal('sign')],
+            isOpen && ['Rabatt, Versicherung, Notiz', Settings2, () => setModal('adjust')],
+            ['Kundenakte öffnen', User, () => nav(`/kunden/${r.customer.id}`)],
+            can('manager') && r.status !== 'cancelled' && ['Vertrag stornieren', Ban, async () => (await confirm({ message: 'Vertrag wirklich stornieren? Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert'), true]
+          ]} />
         </div>
       </div>
 
       <div className="pos">
         <div>
-          <Card title="Kunde" icon={User} actions={<Button size="sm" variant="ghost" onClick={() => nav(`/kunden/${r.customer.id}`)}>Kundenakte</Button>}>
+          <Card title="Kunde" icon={User}>
             <div className="row gap-l wrap">
               <div><div className="strong" style={{ fontSize: 16 }}>{customerName(r.customer)}</div><div className="muted small">{r.customer.customer_no}</div></div>
               <div><div className="muted small">Telefon</div>{r.customer.phone || '–'}</div>
@@ -104,7 +102,7 @@ export default function RentalDetail() {
                     {[p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${p.weight_kg} kg`, p.birth_year && `Jg. ${p.birth_year}`, p.shoe_size && `Schuh ${p.shoe_size}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, p.skier_type && `Typ ${p.skier_type}`].filter(Boolean).join(' · ')}
                   </span>
                   <div className="grow" />
-                  {p.din != null && <Badge color="blue">Z-Wert {p.din} {p.skier_code ? `(${p.skier_code})` : ''}</Badge>}
+                  {p.din != null && <Badge color="blue">Z-Wert {fmtDin(p.din)} {p.skier_code ? `(${p.skier_code})` : ''}</Badge>}
                 </div>
                 {its.map((i) => (
                   <div key={i.id} className="item-row" style={i.returned_at ? { opacity: 0.55 } : null}>
@@ -167,9 +165,12 @@ export default function RentalDetail() {
           {r.deposit > 0 && !r.deposit_returned && (
             <Button onClick={() => act(() => api.post(`/rentals/${r.id}/deposit-return`), 'Kaution zurückgegeben')}>Kaution zurückgeben</Button>
           )}
-          {isOpen && <DiscountEdit r={r} onSave={(body) => act(() => api.put(`/rentals/${r.id}`, body), 'Gespeichert')} settings={settings} />}
         </div>
       </div>
+
+      <Modal open={modal === 'adjust'} onClose={() => setModal(null)} title="Vertrag anpassen" width={460}>
+        <DiscountEdit r={r} onSave={(body) => act(() => api.put(`/rentals/${r.id}`, body), 'Gespeichert')} />
+      </Modal>
 
       <Modal open={modal === 'extend'} onClose={() => setModal(null)} title="Mietdauer verlängern" width={420}
         footer={<><Button onClick={() => setModal(null)}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={() => act(() => api.post(`/rentals/${r.id}/extend`, { end_at: extendTo }), 'Verlängert')}>Verlängern</Button></>}>
@@ -201,13 +202,13 @@ function DiscountEdit({ r, onSave }) {
   const [notes, setNotes] = useState(r.notes || '');
   useEffect(() => { setD(r.discount_percent); setIns(!!r.insurance); setNotes(r.notes || ''); }, [r]);
   return (
-    <Card title="Anpassen">
+    <div>
       <div className="col gap">
         <Field label="Rabatt %"><Input type="number" value={d} onChange={(e) => setD(e.target.value)} /></Field>
         <label className="check"><input type="checkbox" checked={ins} onChange={(e) => setIns(e.target.checked)} /> Versicherung</label>
         <Field label="Notiz"><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-        <Button onClick={() => onSave({ discount_percent: Number(d), insurance: ins, notes })}>Speichern</Button>
+        <Button variant="primary" onClick={() => onSave({ discount_percent: Number(d), insurance: ins, notes })}>Speichern</Button>
       </div>
-    </Card>
+    </div>
   );
 }

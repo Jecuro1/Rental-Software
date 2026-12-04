@@ -74,3 +74,6 @@ export const PAY_METHODS = [
 ];
 
 export const ROLE_LABEL = { admin: 'Administrator', manager: 'Leitung', staff: 'Mitarbeiter' };
+
+/** Z-Wert deutsch formatiert (9,5) */
+export const fmtDin = (d) => (d == null || d === '' ? '–' : String(d).replace('.', ','));
