@@ -39,7 +39,6 @@ export default function Cash() {
           <p>Kassenbuch, Tagesabschluss (Z-Bericht) und Umsatzsteuer-Aufteilung.</p>
         </div>
         <div className="row gap wrap" style={{ alignItems: 'flex-end' }}>
-          <Button variant="primary" icon={ShoppingBag} onClick={() => nav('/shop')}>Verkauf (Shop)</Button>
           <Field label="Von"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Bis"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
           <Menu items={[

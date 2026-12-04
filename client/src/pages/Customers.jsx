@@ -62,7 +62,7 @@ export default function Customers() {
                 <span>{[c.city, c.country].filter(Boolean).join(', ')}</span>
               </div>
               {!c.blocked && (
-                <Button variant="primary" icon={PlusCircle} onClick={(e) => { e.stopPropagation(); nav(`/verleih/neu?customer=${c.id}`); }}>Verleih</Button>
+                <Button variant="primary" icon={PlusCircle} onClick={(e) => { e.stopPropagation(); nav(`/?customer=${c.id}`); }}>Verleih</Button>
               )}
             </div>
           ))}

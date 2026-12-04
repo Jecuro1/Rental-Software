@@ -28,7 +28,7 @@ export default function Rentals() {
   return (
     <>
       <PageHeader title="Verträge" sub="Alle Verleihvorgänge – live über alle Kassen.">
-        <Button variant="primary" size="lg" icon={PlusCircle} onClick={() => nav('/verleih/neu')}>Neuer Verleih</Button>
+        <Button variant="primary" size="lg" icon={PlusCircle} onClick={() => nav('/')}>Neuer Verleih</Button>
       </PageHeader>
       <div className="toolbar">
         <SearchBox value={q} onChange={setQ} placeholder="Name, Vertragsnr., Telefon, Hotel …" autoFocus />

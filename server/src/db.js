@@ -505,3 +505,45 @@ function seed() {
 
 migrate();
 seed();
+seedBikes();
+
+/** Bike-Verleih: Kategorien, Preise und Demo-Artikel (einmalig, nur bei Demo-Daten oder Neuinstallation) */
+function seedBikes() {
+  if (getSettings().demo_bikes) return;
+  const isDemo = db.prepare("SELECT COUNT(*) n FROM articles WHERE barcode = '1001'").get().n > 0;
+  const hasBike = db.prepare("SELECT COUNT(*) n FROM categories WHERE group_name = 'Bike'").get().n > 0;
+  setSetting('demo_bikes', 1);
+  if (!isDemo || hasBike) return;
+  const branchId = db.prepare('SELECT id FROM branches ORDER BY id LIMIT 1').get()?.id ?? null;
+  const pl = db.prepare('SELECT id FROM price_lists WHERE is_default = 1 ORDER BY id LIMIT 1').get();
+  const maxSort = db.prepare('SELECT COALESCE(MAX(sort),0) m FROM categories').get().m;
+  const cats = [
+    ['E-Bike', '#16a34a', 150, 45, [['KTM', 'Macina Kapoho'], ['Cube', 'Stereo Hybrid'], ['Haibike', 'AllMtn 3']]],
+    ['Mountainbike', '#65a30d', 100, 29, [['Scott', 'Spark 960'], ['Specialized', 'Rockhopper'], ['Trek', 'Marlin 7']]],
+    ['Kinderbike', '#84cc16', 50, 15, [['Woom', 'OFF 5'], ['Cube', 'Acid 240']]],
+    ['Fahrradhelm', '#0d9488', 0, 5, [['Uvex', 'Quatro'], ['Giro', 'Fixture']]]
+  ];
+  const insCat = db.prepare('INSERT INTO categories(name, group_name, color, needs_din, deposit, sort) VALUES (?,?,?,?,?,?)');
+  const insPrice = db.prepare('INSERT INTO prices(price_list_id, category_id, tiers, extra_day) VALUES (?,?,?,?)');
+  const insArt = db.prepare(
+    `INSERT OR IGNORE INTO articles(barcode, category_id, branch_id, brand, model, size, season, condition) VALUES (?,?,?,?,?,?,?,?)`
+  );
+  let n = 2000;
+  cats.forEach(([name, color, deposit, base, brands], i) => {
+    const cid = insCat.run(name, 'Bike', color, 0, deposit, maxSort + 1 + i).lastInsertRowid;
+    if (pl) {
+      const tiers = {};
+      let sum = 0;
+      for (let d = 1; d <= 7; d++) {
+        sum += d === 1 ? base : Math.round(base * (d <= 3 ? 0.85 : 0.7));
+        tiers[d] = sum;
+      }
+      insPrice.run(pl.id, cid, JSON.stringify(tiers), Math.round(base * 0.65));
+    }
+    for (let k = 0; k < 8; k++) {
+      const [brand, model] = brands[k % brands.length];
+      const size = name === 'Kinderbike' ? ['20"', '24"'][k % 2] : ['S', 'M', 'L', 'XL'][k % 4];
+      insArt.run(String(++n), cid, branchId, brand, model, size, '2026', 'gut');
+    }
+  });
+}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Pencil, PlusCircle, CalendarPlus, Trash2, Wrench, Phone, Mail, Hotel, MapPin } from 'lucide-react';
+import { ArrowLeft, Pencil, PlusCircle, CalendarPlus, Trash2, Phone, Mail, Hotel, MapPin } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -40,8 +40,6 @@ export default function CustomerDetail() {
     ['overview', 'Übersicht'],
     ['rentals', 'Verträge', c.rentals.length],
     ['reservations', 'Reservierungen', c.reservations.length],
-    ['service', 'Service', c.service_orders.length],
-    ['depot', 'Skidepot', c.depot.length]
   ];
 
   const rentalRow = (r) => (
@@ -81,11 +79,10 @@ export default function CustomerDetail() {
             <Menu
               items={[
                 ['Reservieren', CalendarPlus, () => setResv({ customer: c })],
-                ['Serviceauftrag', Wrench, () => nav(`/werkstatt?customer=${c.id}`)],
                 can('manager') && ['Kunde löschen', Trash2, del, true]
               ]}
             />
-            {!c.blocked && <Button variant="primary" size="lg" icon={PlusCircle} onClick={() => nav(`/verleih/neu?customer=${c.id}`)}>Verleih starten</Button>}
+            {!c.blocked && <Button variant="primary" size="lg" icon={PlusCircle} onClick={() => nav(`/?customer=${c.id}`)}>Verleih starten</Button>}
           </div>
         </div>
         <div className="stat-row mt-l">
@@ -139,7 +136,7 @@ export default function CustomerDetail() {
         c.reservations.length ? (
           <div className="rows">
             {c.reservations.map((r) => (
-              <div key={r.id} className="row-card" onClick={() => ['open', 'confirmed'].includes(r.status) && nav(`/verleih/neu?reservation=${r.id}`)}>
+              <div key={r.id} className="row-card" onClick={() => ['open', 'confirmed'].includes(r.status) && nav(`/?reservation=${r.id}`)}>
                 <div className="row-main">
                   <div className="row-title">{fmtDateTime(r.start_at)} – {fmtDate(r.end_at)} <StatusBadge status={r.status} /></div>
                   <div className="row-sub mono">{r.reservation_no}</div>
@@ -149,38 +146,6 @@ export default function CustomerDetail() {
             ))}
           </div>
         ) : <Card><Empty title="Keine Reservierungen" /></Card>
-      )}
-
-      {tab === 'service' && (
-        c.service_orders.length ? (
-          <div className="rows">
-            {c.service_orders.map((o) => (
-              <div key={o.id} className="row-card" onClick={() => nav('/werkstatt')}>
-                <div className="row-main">
-                  <div className="row-title">{o.equipment || 'Serviceauftrag'} <StatusBadge status={o.status} /></div>
-                  <div className="row-sub"><span className="mono">{o.order_no}</span> · {fmtDate(o.created_at)}</div>
-                </div>
-                {o.total != null && <div className="row-meta"><b>{fmtMoney(o.total)}</b></div>}
-              </div>
-            ))}
-          </div>
-        ) : <Card><Empty title="Keine Serviceaufträge" /></Card>
-      )}
-
-      {tab === 'depot' && (
-        c.depot.length ? (
-          <div className="rows">
-            {c.depot.map((d) => (
-              <div key={d.id} className="row-card" onClick={() => nav('/depot')}>
-                <div className="avatar-c" style={{ width: 46, height: 46, background: 'var(--primary-soft)', color: 'var(--primary)', borderRadius: 12 }}>{d.code}</div>
-                <div className="row-main">
-                  <div className="row-title">Fach {d.code} <Badge color={d.status === 'active' ? 'blue' : 'gray'}>{d.status === 'active' ? 'belegt' : 'beendet'}</Badge></div>
-                  <div className="row-sub">seit {fmtDate(d.start_at)} · {d.items}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : <Card><Empty title="Kein Skidepot" /></Card>
       )}
 
       <CustomerModal open={edit} customer={c} onClose={() => setEdit(false)} onSaved={reload} />

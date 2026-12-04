@@ -1,9 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom';
-import {
-  LayoutDashboard, PlusCircle, Undo2, FileText, CalendarDays, Users, Package, Wrench, Warehouse,
-  Wallet, BarChart3, Settings, LogOut, Moon, Sun, Search
-} from 'lucide-react';
+import { Routes, Route, NavLink, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Store, FileText, CalendarDays, Users, Package, Wallet, BarChart3, Settings, LogOut, Moon, Sun, Search } from 'lucide-react';
 import { useAuth } from './lib/auth.jsx';
 import { LiveProvider, useLiveStatus } from './lib/live.jsx';
 import { useApi, useHotkey } from './lib/hooks.js';
@@ -11,7 +8,6 @@ import { ROLE_LABEL } from './lib/format.js';
 import { Spinner, Kbd } from './components/ui.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
 import NewRental from './pages/NewRental.jsx';
 import Returns from './pages/Returns.jsx';
 import Rentals from './pages/Rentals.jsx';
@@ -20,9 +16,6 @@ import Reservations from './pages/Reservations.jsx';
 import Customers from './pages/Customers.jsx';
 import CustomerDetail from './pages/CustomerDetail.jsx';
 import Inventory from './pages/Inventory.jsx';
-import Workshop from './pages/Workshop.jsx';
-import Depot from './pages/Depot.jsx';
-import Shop from './pages/Shop.jsx';
 import Cash from './pages/Cash.jsx';
 import Reports from './pages/Reports.jsx';
 import SettingsPage from './pages/Settings.jsx';
@@ -48,6 +41,7 @@ function Shell() {
   const { user, logout, can, settings } = useAuth();
   const { connected, online } = useLiveStatus();
   const nav = useNavigate();
+  const location = useLocation();
   const [palette, setPalette] = useState(false);
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'reservations', 'service']);
@@ -58,60 +52,45 @@ function Shell() {
   }, [theme]);
 
   useHotkey('ctrl+k', () => setPalette(true));
-  useHotkey('f2', () => nav('/verleih/neu'), [nav]);
+  useHotkey('f2', () => nav('/'), [nav]);
   useHotkey('f3', () => nav('/rueckgabe'), [nav]);
   useHotkey('f4', () => nav('/kunden'), [nav]);
 
   const k = dash?.kpi || {};
-  const Link = ({ to, icon: Icon, children, badge, badgeColor, hotkey, end }) => (
-    <NavLink to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-      <Icon size={18} strokeWidth={1.9} />
-      {children}
-      {badge ? <span className={`nav-badge ${badgeColor || ''}`}>{badge}</span> : hotkey ? <kbd className="kbd">{hotkey}</kbd> : null}
+  const Link = ({ to, icon: Icon, children, badge, badgeColor, end }) => (
+    <NavLink to={to} end={end} className={({ isActive }) => `rail-link ${isActive ? 'active' : ''}`}>
+      <Icon size={22} strokeWidth={1.9} />
+      <span>{children}</span>
+      {badge ? <i className={`rail-badge ${badgeColor || ''}`}>{badge}</i> : null}
     </NavLink>
   );
+  const thekeActive = location.pathname === '/' || location.pathname.startsWith('/rueckgabe') || location.pathname.startsWith('/verleih');
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-logo">⛷</div>
-          <div>
-            <b>AlpinRent</b>
-            <small>{settings.company_name || 'Verleih'}</small>
-          </div>
-        </div>
-        <Link to="/" icon={LayoutDashboard} end>Start</Link>
-        <div className="nav-section">Theke</div>
-        <Link to="/verleih/neu" icon={PlusCircle} hotkey="F2">Neuer Verleih</Link>
-        <Link to="/rueckgabe" icon={Undo2} hotkey="F3" badge={k.overdue}>Rückgabe</Link>
-        <Link to="/reservierungen" icon={CalendarDays} badge={k.pickups_today} badgeColor="blue">Reservierungen</Link>
+      <aside className="sidebar rail">
+        <div className="brand-logo" title={settings.company_name}>⛷</div>
+        <NavLink to="/" className={`rail-link ${thekeActive ? 'active' : ''}`}>
+          <Store size={22} strokeWidth={1.9} />
+          <span>Theke</span>
+          {k.overdue ? <i className="rail-badge">{k.overdue}</i> : null}
+        </NavLink>
+        <Link to="/reservierungen" icon={CalendarDays} badge={k.pickups_today} badgeColor="blue">Reservie&shy;rungen</Link>
         <Link to="/vertraege" icon={FileText}>Verträge</Link>
-        <Link to="/kunden" icon={Users} hotkey="F4">Kunden</Link>
-        <div className="nav-section">Lager & Service</div>
-        <Link to="/inventar" icon={Package}>Inventar</Link>
-        <Link to="/werkstatt" icon={Wrench}>Werkstatt</Link>
-        <Link to="/depot" icon={Warehouse}>Skidepot</Link>
-        <div className="nav-section">Abrechnung</div>
-        <Link to="/kasse" icon={Wallet}>Kasse & Shop</Link>
-        {can('manager') && <Link to="/auswertungen" icon={BarChart3}>Auswertungen</Link>}
+        <Link to="/kunden" icon={Users}>Kunden</Link>
+        <Link to="/inventar" icon={Package}>Artikel</Link>
+        <Link to="/kasse" icon={Wallet}>Kasse</Link>
+        {can('manager') && <Link to="/auswertungen" icon={BarChart3}>Statistik</Link>}
         <div style={{ flex: 1 }} />
-        <Link to="/einstellungen" icon={Settings}>Einstellungen</Link>
-        <div className="sidebar-foot">
-          <div className="user-chip">
-            <div className="avatar">{user.display_name.slice(0, 2).toUpperCase()}</div>
-            <div className="grow">
-              <div style={{ color: 'white', fontWeight: 600 }}>{user.display_name}</div>
-              <div className="small" style={{ color: '#7f8ba3' }}>{ROLE_LABEL[user.role]}</div>
-            </div>
-            <button className="icon-btn" title="Abmelden" onClick={logout}>
-              <LogOut size={17} />
-            </button>
-          </div>
-        </div>
+        <Link to="/einstellungen" icon={Settings}>Einstel&shy;lungen</Link>
+        <button className="rail-user" title={`${user.display_name} (${ROLE_LABEL[user.role]}) – abmelden`} onClick={logout}>
+          <span className="avatar">{user.display_name.slice(0, 2).toUpperCase()}</span>
+          <LogOut size={15} />
+        </button>
       </aside>
       <div className="main">
         <header className="topbar no-print">
+          <b className="topbar-company">{settings.company_name || 'AlpinRent'}</b>
           <button className="search-trigger" onClick={() => setPalette(true)}>
             <Search size={17} /> Suchen: Kunde, Vertrag, Barcode, Funktion … <Kbd>Strg K</Kbd>
           </button>
@@ -125,8 +104,8 @@ function Shell() {
         </header>
         <main className="content">
           <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/verleih/neu" element={<NewRental />} />
+            <Route path="/" element={<NewRental />} />
+            <Route path="/verleih/neu" element={<Navigate to="/" />} />
             <Route path="/rueckgabe" element={<Returns />} />
             <Route path="/vertraege" element={<Rentals />} />
             <Route path="/vertraege/:id" element={<RentalDetail />} />
@@ -134,9 +113,6 @@ function Shell() {
             <Route path="/kunden" element={<Customers />} />
             <Route path="/kunden/:id" element={<CustomerDetail />} />
             <Route path="/inventar" element={<Inventory />} />
-            <Route path="/werkstatt" element={<Workshop />} />
-            <Route path="/depot" element={<Depot />} />
-            <Route path="/shop" element={<Shop />} />
             <Route path="/kasse" element={<Cash />} />
             <Route path="/auswertungen" element={<Reports />} />
             <Route path="/einstellungen" element={<SettingsPage />} />

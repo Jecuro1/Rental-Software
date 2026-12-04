@@ -99,7 +99,7 @@ export default function Reservations() {
                           ['Nicht erschienen', UserX, () => setStatus(r, 'no_show', 'Als „nicht erschienen“ markieren?'), true],
                           ['Stornieren', XCircle, () => setStatus(r, 'cancelled', 'Reservierung stornieren?'), true]
                         ]} />
-                        <Button variant="primary" size="lg" icon={PlayCircle} onClick={() => nav(`/verleih/neu?reservation=${r.id}`)}>Ausgeben</Button>
+                        <Button variant="primary" size="lg" icon={PlayCircle} onClick={() => nav(`/?reservation=${r.id}`)}>Ausgeben</Button>
                       </div>
                     )}
                     {r.rental_id && <Button variant="ghost" onClick={(e) => { e.stopPropagation(); nav(`/vertraege/${r.rental_id}`); }}>Vertrag</Button>}

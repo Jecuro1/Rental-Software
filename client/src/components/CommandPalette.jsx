@@ -6,15 +6,12 @@ import { useDebounced } from '../lib/hooks.js';
 import { customerName, articleLabel, fmtDate } from '../lib/format.js';
 
 const ACTIONS = [
-  ['Neuer Verleih', '/verleih/neu', 'F2'],
+  ['Ausgabe / Neuer Verleih', '/', 'F2'],
   ['Rückgabe', '/rueckgabe', 'F3'],
   ['Kunden', '/kunden', 'F4'],
   ['Verträge', '/vertraege'],
   ['Reservierungen', '/reservierungen'],
   ['Inventar', '/inventar'],
-  ['Werkstatt', '/werkstatt'],
-  ['Skidepot', '/depot'],
-  ['Shop / Verkauf', '/shop'],
   ['Kasse / Tagesabschluss', '/kasse'],
   ['Auswertungen', '/auswertungen'],
   ['Einstellungen & Preise', '/einstellungen']

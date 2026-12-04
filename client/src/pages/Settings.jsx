@@ -8,7 +8,7 @@ import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, Catego
 
 const SECTIONS = [
   { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['station', 'Arbeitsplatz', 'Name dieses PCs, Ansicht']] },
-  { group: 'Verleih', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Schuhe, Helme …'], ['services', 'Werkstatt-Leistungen', 'Service-Preisliste'], ['products', 'Shop-Produkte', 'Zubehör & Bestand']] },
+  { group: 'Verleih', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe, Helme …']] },
   { group: 'Team', role: 'manager', items: [['users', 'Benutzer', 'Mitarbeiter, Rollen, PIN']] },
   { group: 'System', role: 'admin', items: [['company', 'Firma & Regeln', 'Adresse, Vertragstext, Gebühren'], ['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Protokoll', 'Wer hat was geändert']] }
 ];

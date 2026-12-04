@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Undo2, AlertTriangle, CheckCircle2, ExternalLink, Check, Wrench, Phone, Hotel, PartyPopper } from 'lucide-react';
 import { api } from '../lib/api.js';
+import ThekeSwitch from '../components/ThekeSwitch.jsx';
 import { useApi } from '../lib/hooks.js';
 import { fmtMoney, fmtDateTime, customerName, articleLabel, fmtTime } from '../lib/format.js';
 import { Button, Card, Input, ScanInput, CategoryChip, Badge, Empty, beep, useToast, PageHeader, Avatar, PayMethodPicker, Spinner } from '../components/ui.jsx';
@@ -120,9 +121,11 @@ export default function Returns() {
 
   return (
     <>
-      <PageHeader title="Rückgabe" sub="Artikel scannen – oder Name / Vertragsnummer eingeben.">
+      <div className="theke-head">
+        <ThekeSwitch />
+        <div className="grow" />
         {rental && <Button size="lg" icon={Undo2} onClick={reset}>Nächster Kunde</Button>}
-      </PageHeader>
+      </div>
 
       <ScanInput ref={scanRef} big onScan={onScan} placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Zurückgegebenen Artikel scannen oder Name / Vertrag suchen …'} />
       <div className="row gap mt wrap">
