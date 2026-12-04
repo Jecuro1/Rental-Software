@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, Coins, ArrowLeft, User, ShieldCheck, Settings2 } from 'lucide-react';
+import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, ArrowLeft, User, Settings2, FileText, Users, ListChecks, Receipt, Coins, Wrench } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtDin, fmtDateTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS } from '../lib/format.js';
-import { Button, Card, Field, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, Menu, useToast, useConfirm } from '../components/ui.jsx';
+import { useFKeys } from '../lib/fkeys.jsx';
+import { fmtMoney, fmtDin, fmtDateTime, fmtTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS, SKIER_TYPES } from '../lib/format.js';
+import { Button, Card, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm, TB } from '../components/ui.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 
 export const openPrint = (url) => window.open(url, '_blank', 'width=900,height=1000');
+
+const typeLabel = Object.fromEntries(SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1]]));
 
 export default function RentalDetail() {
   const { id } = useParams();
@@ -30,6 +33,28 @@ export default function RentalDetail() {
     }
   }, [params, r, setParams]);
 
+  const isOpen = !!r && ['active', 'partial'].includes(r.status);
+  const print = () => openPrint(`/print/contract/${r.id}`);
+  const extend = () => {
+    setExtendTo(toInput(addDays(r.end_at, 1)));
+    setModal('extend');
+  };
+
+  useFKeys(r ? {
+    F9: { label: 'Drucken', fn: print, go: true },
+    F10: { label: 'Verlängern', fn: extend, disabled: !isOpen },
+    F11: { label: 'Rückgabe', fn: () => nav(`/rueckgabe?vertrag=${r.id}`), disabled: !isOpen },
+    F12: { label: 'Artikel +', fn: () => setModal('add'), disabled: !isOpen },
+  } : {});
+
+  useEffect(() => {
+    const h = (e) => {
+      if (e.key === 'Escape' && !document.querySelector('.modal-backdrop, .palette')) nav(-1);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [nav]);
+
   if (loading && !r) return <Spinner />;
   if (!r) return null;
 
@@ -46,124 +71,161 @@ export default function RentalDetail() {
     }
   };
 
-  const isOpen = ['active', 'partial'].includes(r.status);
   const methodLabel = Object.fromEntries(PAY_METHODS);
+  const personName = (pid) => r.persons.find((p) => p.id === pid)?.name || '–';
+  const back = r.items.filter((i) => i.returned_at).length;
 
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => nav(-1)}>Zurück</Button>
-          <h1 className="row gap" style={{ marginTop: 6 }}>
-            Vertrag {r.contract_no} <StatusBadge status={r.status} /> {r.overdue && <Badge color="red">überfällig</Badge>}
-          </h1>
-          <p>
-            Erstellt {fmtDateTime(r.created_at)} von {r.user_name} · {r.branch_name}
-          </p>
-        </div>
-        <div className="row gap wrap">
-          <Button icon={Printer} onClick={() => openPrint(`/print/contract/${r.id}`)}>Drucken</Button>
-          {isOpen && <Button icon={CalendarPlus} onClick={() => { setExtendTo(toInput(addDays(r.end_at, 1))); setModal('extend'); }}>Verlängern</Button>}
-          {isOpen && (
-            <Button variant="primary" icon={Undo2} onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
-              Alles zurücknehmen
-            </Button>
-          )}
-          <Menu items={[
-            isOpen && ['Artikel hinzufügen', PlusCircle, () => setModal('add')],
-            [r.signature ? 'Neu unterschreiben' : 'Unterschrift erfassen', PenLine, () => setModal('sign')],
-            isOpen && ['Rabatt, Versicherung, Notiz', Settings2, () => setModal('adjust')],
-            ['Kundenakte öffnen', User, () => nav(`/kunden/${r.customer.id}`)],
-            can('manager') && r.status !== 'cancelled' && ['Vertrag stornieren', Ban, async () => (await confirm({ message: 'Vertrag wirklich stornieren? Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert'), true]
-          ]} />
-        </div>
+    <div className="page fill">
+      <div className="toolbar">
+        <TB icon={ArrowLeft} onClick={() => nav(-1)} fk="Esc">Zurück</TB>
+        <div className="vsep" />
+        <span className="title"><FileText size={18} /> Vertrag <span className="mono">{r.contract_no}</span></span>
+        <StatusBadge status={r.status} />
+        {r.overdue && <Badge color="red" dot>überfällig</Badge>}
+        <div className="vsep" />
+        <TB icon={Printer} fk="F9" onClick={print}>Drucken</TB>
+        <TB icon={CalendarPlus} fk="F10" disabled={!isOpen} onClick={extend}>Verlängern</TB>
+        <TB icon={Undo2} fk="F11" disabled={!isOpen} onClick={() => nav(`/rueckgabe?vertrag=${r.id}`)}>Rückgabe</TB>
+        <TB icon={PlusCircle} fk="F12" disabled={!isOpen} onClick={() => setModal('add')}>Artikel +</TB>
+        <TB icon={PenLine} onClick={() => setModal('sign')}>Unterschrift</TB>
+        <TB icon={Settings2} disabled={!isOpen} onClick={() => setModal('adjust')}>Anpassen</TB>
+        <TB icon={User} onClick={() => nav(`/kunden/${r.customer.id}`)}>Kundenakte</TB>
+        {isOpen && (
+          <TB icon={Undo2} onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
+            Alles zurück
+          </TB>
+        )}
+        {can('manager') && r.status !== 'cancelled' && (
+          <TB icon={Ban} tone="danger" onClick={async () => (await confirm({ message: 'Vertrag wirklich stornieren? Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert')}>
+            Storno
+          </TB>
+        )}
       </div>
 
-      <div className="pos">
-        <div>
-          <Card title="Kunde" icon={User}>
-            <div className="row gap-l wrap">
-              <div><div className="strong" style={{ fontSize: 16 }}>{customerName(r.customer)}</div><div className="muted small">{r.customer.customer_no}</div></div>
-              <div><div className="muted small">Telefon</div>{r.customer.phone || '–'}</div>
-              <div><div className="muted small">Unterkunft</div>{r.customer.hotel || '–'}</div>
-              <div><div className="muted small">Zeitraum</div>{fmtDateTime(r.start_at)} – <b className={r.overdue ? 'red' : ''}>{fmtDateTime(r.end_at)}</b> ({r.days} T.)</div>
-            </div>
-            {r.notes && <div className="alert blue mt">{r.notes}</div>}
-          </Card>
+      <div className="rd-grid">
+        <Card title="Vertragskopf" icon={User} className="rd-a">
+          <div className="frm frm-6">
+            <label>Kunde</label><div className="val" style={{ fontSize: 15 }}>{customerName(r.customer)}</div>
+            <label>Kd.-Nr.</label><div className="val mono">{r.customer.customer_no || '–'}</div>
+            <label>Ausgabe</label><div className="val">{fmtDateTime(r.start_at)}</div>
+            <label>Telefon</label><div className="val">{r.customer.phone || '–'}</div>
+            <label>Hotel</label><div className="val">{r.customer.hotel || '–'}</div>
+            <label>Rückgabe bis</label><div className={`val ${r.overdue ? 'red' : ''}`}>{fmtDateTime(r.end_at)} <span className="muted small">({r.days} Tg.)</span></div>
+            <label>E-Mail</label><div className="val ellipsis">{r.customer.email || '–'}</div>
+            <label>Erstellt</label><div className="val">{fmtDateTime(r.created_at)}</div>
+            <label>Von</label><div className="val">{r.user_name || '–'} · {r.branch_name || '–'}</div>
+            {r.notes && <><label>Notiz</label><div className="val amber" style={{ gridColumn: 'span 5' }}>{r.notes}</div></>}
+          </div>
+        </Card>
 
-          {r.persons.map((p) => {
-            const its = r.items.filter((i) => i.person_id === p.id);
-            if (!its.length) return null;
-            return (
-              <div key={p.id} className="person-card mt">
-                <div className="person-head" style={{ cursor: 'default' }}>
-                  <b>{p.name}</b>
-                  <span className="muted small">
-                    {[p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${p.weight_kg} kg`, p.birth_year && `Jg. ${p.birth_year}`, p.shoe_size && `Schuh ${p.shoe_size}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, p.skier_type && `Typ ${p.skier_type}`].filter(Boolean).join(' · ')}
-                  </span>
-                  <div className="grow" />
-                  {p.din != null && <Badge color="blue">Z-Wert {fmtDin(p.din)} {p.skier_code ? `(${p.skier_code})` : ''}</Badge>}
-                </div>
-                {its.map((i) => (
-                  <div key={i.id} className="item-row" style={i.returned_at ? { opacity: 0.55 } : null}>
-                    <CategoryChip name={i.category_name} color={i.category_color} />
-                    <span className="mono muted">{i.barcode}</span>
-                    <span className="grow">
-                      {articleLabel(i)}
-                      {i.damage_note && <Badge color="amber">{i.damage_note}</Badge>}
-                    </span>
-                    <span className="muted small nowrap">{i.returned_at ? `zurück ${fmtDateTime(i.returned_at)}` : 'unterwegs'}</span>
-                    <b className="nowrap" style={{ width: 80, textAlign: 'right' }}>{fmtMoney(i.price)}</b>
+        <Card title={`Personen · ${r.persons.length}`} icon={Users} className="rd-b" pad={false}>
+          <div className="table-wrap" style={{ maxHeight: 150 }}>
+            <table className="table">
+              <thead>
+                <tr><th>Name</th><th className="num">Jg.</th><th className="num">Größe</th><th className="num">Gewicht</th><th className="num">Schuh</th><th className="num">Sohle</th><th>Typ</th><th>Code</th><th className="num">Z-Wert</th><th className="num">Art.</th></tr>
+              </thead>
+              <tbody>
+                {r.persons.map((p) => (
+                  <tr key={p.id}>
+                    <td className="strong">{p.name}</td>
+                    <td className="num">{p.birth_year || ''}</td>
+                    <td className="num">{p.height_cm ? `${p.height_cm} cm` : ''}</td>
+                    <td className="num">{p.weight_kg ? `${p.weight_kg} kg` : ''}</td>
+                    <td className="num">{p.shoe_size || ''}</td>
+                    <td className="num">{p.sole_length_mm ? `${p.sole_length_mm} mm` : ''}</td>
+                    <td>{typeLabel[p.skier_type] || ''}</td>
+                    <td className="mono">{p.skier_code || ''}</td>
+                    <td className="num strong blue">{p.din != null ? fmtDin(p.din) : ''}</td>
+                    <td className="num">{r.items.filter((i) => i.person_id === p.id).length}</td>
+                  </tr>
+                ))}
+                {!r.persons.length && <tr className="empty-row"><td colSpan={10}>Keine Personen</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <Card title={`Artikel · ${back} von ${r.items.length} zurück`} icon={ListChecks} className="fill rd-c" pad={false}>
+          <table className="table">
+            <thead>
+              <tr><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th>Status</th><th>Schaden</th><th className="num">Preis</th><th style={{ width: 120 }} /></tr>
+            </thead>
+            <tbody>
+              {r.items.map((i) => (
+                <tr key={i.id} className={i.returned_at ? 'row-done' : ''}>
+                  <td>{personName(i.person_id)}</td>
+                  <td className="mono">{i.barcode}</td>
+                  <td><CategoryChip name={i.category_name} color={i.category_color} /></td>
+                  <td className="strong">{articleLabel(i)}</td>
+                  <td className="nowrap">{i.returned_at ? <span className="green">zurück {fmtDateTime(i.returned_at)}</span> : <span className="amber strong">verliehen</span>}</td>
+                  <td>{i.damage_note ? <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge> : ''}</td>
+                  <td className="num strong">{fmtMoney(i.price)}</td>
+                  <td className="nowrap">
                     {!i.returned_at && isOpen && (
                       <>
-                        <Button size="sm" icon={Repeat} title="Tauschen" onClick={() => setModal({ swap: i })}>Tausch</Button>
+                        <Button size="sm" icon={Repeat} onClick={() => setModal({ swap: i })}>Tausch</Button>{' '}
                         <Button size="sm" icon={Undo2} title="Zurücknehmen" onClick={() => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`)} />
                       </>
                     )}
-                  </div>
-                ))}
-              </div>
-            );
-          })}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr><td colSpan={6}>{r.items.length} Artikel</td><td className="num">{fmtMoney(r.items.reduce((s, i) => s + i.price, 0))}</td><td /></tr>
+            </tfoot>
+          </table>
+        </Card>
 
-          <Card title="Zahlungen" className="mt" pad={false}>
-            {!r.payments.length && <div className="card-body muted">Noch keine Zahlungen</div>}
-            {r.payments.map((p) => (
-              <div key={p.id} className="list-item">
-                <span className="grow">{p.text}</span>
-                <span className="muted small">{fmtDateTime(p.created_at)} · {p.user_name}</span>
-                <Badge>{methodLabel[p.method]}</Badge>
-                <b className={p.amount < 0 ? 'red' : ''}>{fmtMoney(p.amount)}</b>
-              </div>
-            ))}
-          </Card>
-        </div>
-
-        <div className="summary col gap">
-          <Card title="Abrechnung">
-            <div className="sum-line"><span>Mietpreis</span><span>{fmtMoney(r.subtotal)}</span></div>
-            {r.discount_amount > 0 && <div className="sum-line"><span>Rabatt {r.discount_percent}%</span><span>−{fmtMoney(r.discount_amount)}</span></div>}
-            {r.insurance ? <div className="sum-line"><span><ShieldCheck size={14} /> Versicherung</span><span>{fmtMoney(r.insurance_fee)}</span></div> : null}
-            {r.late_fee > 0 && <div className="sum-line red"><span>Verspätung</span><span>{fmtMoney(r.late_fee)}</span></div>}
-            {r.damage_fee > 0 && <div className="sum-line red"><span>Schäden</span><span>{fmtMoney(r.damage_fee)}</span></div>}
-            <div className="sum-total"><span>Gesamt</span><b>{fmtMoney(r.total)}</b></div>
-            <div className="sum-line"><span>Bezahlt</span><span>{fmtMoney(r.paid)}</span></div>
-            <div className="sum-line strong"><span>Saldo</span><span className={r.balance > 0.009 ? 'red' : 'green'}>{fmtMoney(r.balance)}</span></div>
-            {r.deposit > 0 && (
-              <div className="sum-line">
-                <span>Kaution ({r.deposit_type || '–'})</span>
-                <span>{fmtMoney(r.deposit)} {r.deposit_returned ? <Badge color="green">zurück</Badge> : <Badge color="amber">hinterlegt</Badge>}</span>
+        <div className="rd-side">
+          <Card title="Abrechnung" icon={Receipt}>
+            <table className="sum-tab">
+              <tbody>
+                <tr><td>Miete</td><td>{fmtMoney(r.subtotal)}</td></tr>
+                {r.discount_amount > 0 && <tr><td>Rabatt {r.discount_percent} %</td><td>− {fmtMoney(r.discount_amount)}</td></tr>}
+                {r.insurance ? <tr><td>Bruchschutz</td><td>{fmtMoney(r.insurance_fee)}</td></tr> : null}
+                {r.late_fee > 0 && <tr className="amber"><td>Verspätung</td><td>{fmtMoney(r.late_fee)}</td></tr>}
+                {r.damage_fee > 0 && <tr className="amber"><td>Schäden</td><td>{fmtMoney(r.damage_fee)}</td></tr>}
+                <tr className="total"><td>Gesamt</td><td>{fmtMoney(r.total)}</td></tr>
+                <tr><td>Bezahlt</td><td className="green">{fmtMoney(r.paid)}</td></tr>
+                {r.deposit > 0 && (
+                  <tr><td>Kaution ({r.deposit_type || '–'})</td><td>{fmtMoney(r.deposit)} {r.deposit_returned ? <Badge color="green">zurück</Badge> : <Badge color="amber">hinterlegt</Badge>}</td></tr>
+                )}
+              </tbody>
+            </table>
+            <div className={`lcd mt ${r.balance > 0.009 ? 'red' : ''}`}>
+              <small>{r.balance < -0.009 ? 'Guthaben Kunde' : 'Saldo offen'}</small>
+              <b>{fmtMoney(Math.abs(r.balance))}</b>
+            </div>
+            {Math.abs(r.balance) > 0.009 && r.status !== 'cancelled' && (
+              <div className="mt">
+                <PaymentBox due={r.balance} busy={busy} onPay={(p) => act(() => api.post(`/rentals/${r.id}/pay`, p), 'Zahlung gebucht')} />
               </div>
             )}
-            {r.signature && <img src={r.signature} alt="Unterschrift" style={{ width: '100%', marginTop: 10, background: 'white', borderRadius: 8, border: '1px solid var(--border)' }} />}
+            {r.deposit > 0 && !r.deposit_returned && (
+              <Button className="mt w100" icon={Coins} loading={busy} onClick={() => act(() => api.post(`/rentals/${r.id}/deposit-return`), 'Kaution zurückgegeben')}>Kaution zurückgeben</Button>
+            )}
           </Card>
-          {Math.abs(r.balance) > 0.009 && r.status !== 'cancelled' && (
-            <Card title={r.balance > 0 ? 'Kassieren' : 'Guthaben erstatten'} icon={Coins}>
-              <PaymentBox due={r.balance} busy={busy} onPay={(p) => act(() => api.post(`/rentals/${r.id}/pay`, p), 'Zahlung gebucht')} />
+          <Card title="Zahlungen" icon={Coins} pad={false} className="fill">
+            <table className="table">
+              <thead><tr><th>Zeit</th><th>Art</th><th className="num">Betrag</th></tr></thead>
+              <tbody>
+                {r.payments.map((p) => (
+                  <tr key={p.id} title={`${p.text || ''} · ${p.user_name || ''}`}>
+                    <td className="nowrap">{fmtDateTime(p.created_at).slice(0, 6)} {fmtTime(p.created_at)}</td>
+                    <td>{methodLabel[p.method] || p.method}{p.ref_type !== 'rental' ? <span className="muted small"> · {p.ref_type === 'deposit' ? 'Kaution' : 'Kaution zurück'}</span> : null}</td>
+                    <td className={`num strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
+                  </tr>
+                ))}
+                {!r.payments.length && <tr className="empty-row"><td colSpan={3}>Noch keine Zahlungen</td></tr>}
+              </tbody>
+            </table>
+          </Card>
+          {r.signature && (
+            <Card title="Unterschrift" icon={PenLine}>
+              <img src={r.signature} alt="Unterschrift" style={{ width: '100%', maxHeight: 90, objectFit: 'contain', background: 'white', border: '1px solid var(--border)' }} />
             </Card>
-          )}
-          {r.deposit > 0 && !r.deposit_returned && (
-            <Button onClick={() => act(() => api.post(`/rentals/${r.id}/deposit-return`), 'Kaution zurückgegeben')}>Kaution zurückgeben</Button>
           )}
         </div>
       </div>
@@ -174,8 +236,11 @@ export default function RentalDetail() {
 
       <Modal open={modal === 'extend'} onClose={() => setModal(null)} title="Mietdauer verlängern" width={420}
         footer={<><Button onClick={() => setModal(null)}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={() => act(() => api.post(`/rentals/${r.id}/extend`, { end_at: extendTo }), 'Verlängert')}>Verlängern</Button></>}>
-        <Field label="Neues Mietende"><Input type="datetime-local" value={extendTo} onChange={(e) => setExtendTo(e.target.value)} /></Field>
-        <div className="muted small mt">Neue Dauer: {extendTo ? daysBetween(r.start_at, extendTo) : '–'} Tage – Preise werden nach Staffel neu berechnet.</div>
+        <div className="frm one">
+          <label>Neues Mietende</label><Input type="datetime-local" value={extendTo} onChange={(e) => setExtendTo(e.target.value)} />
+          <label>Neue Dauer</label><div className="val">{extendTo ? daysBetween(r.start_at, extendTo) : '–'} Tage</div>
+        </div>
+        <div className="muted small mt">Preise werden nach Staffel neu berechnet.</div>
       </Modal>
 
       <Modal open={modal === 'add'} onClose={() => setModal(null)} title="Artikel zum Vertrag hinzufügen">
@@ -192,7 +257,7 @@ export default function RentalDetail() {
         <p className="muted small">{settings.contract_terms}</p>
         <SignaturePad onCancel={() => setModal(null)} onSave={(sig) => sig && act(() => api.put(`/rentals/${r.id}`, { signature: sig }), 'Unterschrift gespeichert')} />
       </Modal>
-    </>
+    </div>
   );
 }
 
@@ -202,13 +267,11 @@ function DiscountEdit({ r, onSave }) {
   const [notes, setNotes] = useState(r.notes || '');
   useEffect(() => { setD(r.discount_percent); setIns(!!r.insurance); setNotes(r.notes || ''); }, [r]);
   return (
-    <div>
-      <div className="col gap">
-        <Field label="Rabatt %"><Input type="number" value={d} onChange={(e) => setD(e.target.value)} /></Field>
-        <label className="check"><input type="checkbox" checked={ins} onChange={(e) => setIns(e.target.checked)} /> Versicherung</label>
-        <Field label="Notiz"><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-        <Button variant="primary" onClick={() => onSave({ discount_percent: Number(d), insurance: ins, notes })}>Speichern</Button>
-      </div>
+    <div className="frm one">
+      <label>Rabatt %</label><Input type="number" value={d} onChange={(e) => setD(e.target.value)} />
+      <label>Bruchschutz</label><label className="check"><input type="checkbox" checked={ins} onChange={(e) => setIns(e.target.checked)} /> Versicherung</label>
+      <label>Notiz</label><Input value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <span /><Button variant="primary" onClick={() => onSave({ discount_percent: Number(d), insurance: ins, notes })}>Speichern</Button>
     </div>
   );
 }

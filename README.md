@@ -1,7 +1,8 @@
 # ⛷ AlpinRent – lokale Verleih-Software
 
-Moderne Software für Ski-, Snowboard- und Sportverleih mit Werkstatt, Skidepot, Shop und Kasse.
-**Keine Cloud:** Der Server läuft auf einem PC/Server in Ihrem Geschäft, alle Kassen- und Werkstatt-PCs
+Verleih-Software für Ski, Snowboard, Schuhe, Helme, E-Bikes, Mountainbikes und alles, was man ausleihen kann –
+aufgebaut wie ein klassisches Kassen-/Verleihprogramm: eine Maske pro Aufgabe, alles auf einem Bildschirm, Bedienung per Scanner und Funktionstasten.
+**Keine Cloud:** Der Server läuft auf einem PC/Server in Ihrem Geschäft, alle Kassen-PCs
 verbinden sich über das lokale Netzwerk. Ihre Daten verlassen nie das Haus.
 
 ```
@@ -12,30 +13,28 @@ verbinden sich über das lokale Netzwerk. Ihre Daten verlassen nie das Haus.
    │  Kasse 2 PC  │──────┤  http://   │  Live-Abgleich (WebSocket)     │
    └──────────────┘      │  server:   └────────────────────────────────┘
    ┌──────────────┐      │  8080
-   │ Werkstatt PC │──────┘
+   │ Lager PC     │──────┘
    └──────────────┘
 ```
 
 ## Funktionen
 
-| Bereich | Was es kann |
-|---|---|
-| **Verleih (F2)** | Kunde suchen/anlegen, mehrere Personen pro Vertrag (Familien/Gruppen), Körperdaten, **automatische Z-Wert-Berechnung nach ISO 11088**, Artikel per Barcode scannen, Preisstaffel nach Tagen, Rabatt, Bruch-/Diebstahlschutz, Kaution, Teil- und Vorauszahlung, Unterschrift am Bildschirm/Signaturpad, Vertrag drucken |
-| **Rückgabe (F3)** | Einfach scannen – Vertrag wird automatisch gefunden, auch mehrere Kunden durcheinander. Verspätungsgebühr automatisch, Schaden melden → Artikel geht direkt in die Werkstatt, Restbetrag kassieren mit Wechselgeldrechner, Kaution zurück |
-| **Verträge** | Filter: offen, heute fällig, überfällig, unbezahlt. Verlängern (Preis wird neu berechnet), Artikel tauschen (Schuh passt nicht / Upgrade), Artikel nachträglich hinzufügen, Storno |
-| **Reservierungen** | Telefon-/Hotel-/Online-Reservierungen mit **Verfügbarkeitsprüfung je Kategorie**, 10-Tage-Verfügbarkeitsübersicht, Anzahlung, „Ausgeben“ übernimmt alles in den Verleih |
-| **Kunden** | Kundenakte mit Historie, Körperdaten werden fürs nächste Mal gemerkt, Stammrabatt, Sperre, DSGVO-Löschung (Anonymisierung), CSV-Export |
-| **Inventar** | Artikel mit Barcode, Länge/Größe, Saison, Einkaufspreis, Zustand, Einsatz- und Umsatzstatistik, Amortisation, Serienanlage, Barcode-Etiketten drucken, Lager-Scan (Status per Scanner setzen) |
-| **Werkstatt** | Kanban-Board (Drag & Drop) für Kunden-Service und interne Wartung der Mietflotte, Service-Preisliste, Express-Aufträge, Bezahlung |
-| **Skidepot** | Fächerübersicht, Vergabe, Bezahlung, Auschecken |
-| **Shop** | Zubehörverkauf per Barcode oder Kachel |
-| **Kasse** | Kassenbuch, Tagesabschluss drucken, Aufteilung nach Zahlart/Bereich/Steuersatz, Einlage/Entnahme, CSV-Export für Steuerberater |
-| **Auswertungen** | Umsatz pro Tag, Kategorie, Mitarbeiter, Herkunftsland, Top-Artikel, Ladenhüter |
-| **Verwaltung** | Preislisten mit Saisonzeiträumen, Kategorien, Benutzer & Rollen (Mitarbeiter/Leitung/Admin), Schnell-PIN, Firmendaten & Vertragstext, Datensicherung, Änderungsprotokoll |
+| Maske | Taste | Was es kann |
+|---|---|---|
+| **Verleih** | `F2` | Eine Maske für alles: Kunde (suchen/anlegen/Abholung übernehmen), Mietzeitraum mit Tage-Schnellwahl, Personen-Tabelle mit Körperdaten und **automatischem Z-Wert nach ISO 11088**, Artikel scannen oder per Kategorie-Knopf, Preise je Position änderbar, Rabatt, Bruchschutz, Kaution, Zahlart, Wechselgeld – `F9` schließt ab und druckt den Vertrag. Ein angefangener Verleih bleibt erhalten, wenn man kurz in eine andere Maske wechselt |
+| **Rückgabe** | `F3` | Links die offenen Verträge (heute fällig / überfällig / alle), rechts der Vertrag. Einfach scannen – der Vertrag öffnet sich selbst. Verspätung automatisch, Schaden erfassen, `F9` kassieren, `F10` alle zurück, `F11` Kaution zurück |
+| **Kunden** | `F4` | Liste links, Kundenstamm rechts direkt bearbeitbar (inkl. Körperdaten), Verträge und Reservierungen des Kunden, `F11` Verleih starten, `F12` Reservierung |
+| **Reservierung** | `F5` | Abholungen heute / morgen / 7 Tage, Detail rechts, **Verfügbarkeitsraster 14 Tage je Kategorie**, Anzahlung, `F9` Ausgeben übernimmt alles in den Verleih |
+| **Verträge** | `F6` | Dichte Vertragsliste mit Filter und Summen, Detailmaske mit Verlängern (Preis neu nach Staffel), Tauschen, Artikel hinzufügen, Unterschrift, Storno |
+| **Artikel** | `F7` | Kategorien links (Ski, Schuhe, Bike …), Artikelliste mit Status-Filter, Bestandszahlen, Serienanlage, Barcode-Etiketten, Lager-Scan |
+| **Kasse** | `F8` | Kassenbuch, Tagesabschluss drucken, Zahlart/Bereich/Steuer, Einlage/Entnahme, CSV-Export |
+| **Statistik** | | Umsatz pro Tag, Kategorie, Mitarbeiter, Herkunftsland, Top-Artikel, Ladenhüter |
+| **Stammdaten** | | Preislisten mit Saisonzeiträumen, Kategorien, Benutzer & Rollen, Schnell-PIN, Firmendaten & Vertragstext, Datensicherung, Protokoll |
 
-**Bedienung:** `F2` Neuer Verleih · `F3` Rückgabe · `F4` Kunden · `Strg + K` globale Suche (Kunde, Vertrag, Barcode, Funktion).
+**Bedienung:** `F2`–`F8` wechseln die Maske, `F9`–`F12` sind die Aktionen der jeweiligen Maske (immer unten in der Funktionstastenleiste angezeigt),
+`F1` Hilfe, `↑ ↓` + `Enter` in allen Listen, `Esc` schließt, `Strg + K` globale Suche (Kunde, Vertrag, Barcode).
 Alle Arbeitsplätze sind **live** verbunden – Änderungen an einer Kasse erscheinen sofort an allen anderen.
-Hell- und Dunkelmodus, Scanner-Piepton, für Touchscreens geeignet.
+Hell- und Dunkelmodus, Scanner-Piepton.
 
 ## Installation
 

@@ -374,3 +374,30 @@ export function PayMethodPicker({ value, onChange, withLater }) {
     </div>
   );
 }
+
+/* ---------------- Desktop-Bausteine ---------------- */
+
+/** Werkzeugleisten-Knopf: Symbol über Beschriftung, optional Funktionstaste */
+export function TB({ icon: Icon, children, fk, tone, className = '', ...p }) {
+  return (
+    <button type="button" className={`tbtn ${tone || ''} ${className}`} {...p}>
+      <Icon size={20} strokeWidth={1.8} />
+      <span>{children}</span>
+      {fk && <small>{fk}</small>}
+    </button>
+  );
+}
+
+/** Segment-Umschalter: items = [[wert, text, anzahl, 'red']] */
+export function Segmented({ items, value, onChange }) {
+  return (
+    <div className="segmented">
+      {items.map(([v, label, n, tone]) => (
+        <button key={v} type="button" className={value === v ? 'active' : ''} onClick={() => onChange(v)}>
+          {label}
+          {n != null && <span className={`n ${tone && n ? tone : ''}`}>{n}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}

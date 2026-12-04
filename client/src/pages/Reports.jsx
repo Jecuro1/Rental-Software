@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { fmtMoney, fmtDate, toDateInput, addDays, articleLabel } from '../lib/format.js';
-import { Card, Field, Input, Spinner, Button, CategoryChip } from '../components/ui.jsx';
+import { Card, Input, Spinner, CategoryChip, TB } from '../components/ui.jsx';
+import { BarChart3, Download } from 'lucide-react';
 import { BarChart, BarLabels, HBars } from '../components/Charts.jsx';
 import { TYPE_LABEL } from './Cash.jsx';
 
@@ -13,49 +14,60 @@ export default function Reports() {
   const preset = (days) => { setFrom(toDateInput(addDays(new Date(), -days))); setTo(toDateInput(new Date())); };
   if (!data) return <Spinner />;
   const t = data.totals;
+  // alle Tage des Zeitraums anzeigen (auch umsatzlose)
+  const byDay = [];
+  const amounts = Object.fromEntries(data.byDay.map((d) => [d.day, d.amount]));
+  for (let d = new Date(data.from + 'T12:00'), end = new Date(data.to + 'T12:00'); d <= end && byDay.length < 400; d.setDate(d.getDate() + 1)) {
+    const k = toDateInput(d);
+    byDay.push({ day: k, amount: amounts[k] || 0 });
+  }
 
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1>Auswertungen</h1>
-          <p>{fmtDate(data.from)} – {fmtDate(data.to)}</p>
+    <div className="page">
+      <div className="toolbar">
+        <span className="title"><BarChart3 size={18} /> Statistik</span>
+        <span className="muted">{fmtDate(data.from)} – {fmtDate(data.to)}</span>
+        <div className="vsep" />
+        <span className="muted small">Von</span>
+        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
+        <span className="muted small">bis</span>
+        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
+        <div className="segmented">
+          <button onClick={() => preset(0)}>Heute</button>
+          <button onClick={() => preset(7)}>7 Tage</button>
+          <button onClick={() => preset(30)}>30 Tage</button>
+          <button onClick={() => preset(180)}>Saison</button>
         </div>
-        <div className="row gap" style={{ alignItems: 'flex-end' }}>
-          <Button size="sm" onClick={() => preset(7)}>7 Tage</Button>
-          <Button size="sm" onClick={() => preset(30)}>30 Tage</Button>
-          <Button size="sm" onClick={() => preset(180)}>Saison</Button>
-          <Field label="Von"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="Bis"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-        </div>
+        <div className="grow" />
+        <TB icon={Download} onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}>Kassenbuch CSV</TB>
       </div>
-      <div className="grid g4">
-        <Card><div className="kpi-label">Mietumsatz (Verträge)</div><div className="big-num">{fmtMoney(t.revenue)}</div></Card>
-        <Card><div className="kpi-label">Verträge</div><div className="big-num">{t.rentals}</div></Card>
-        <Card><div className="kpi-label">Ø Vertragswert</div><div className="big-num">{fmtMoney(t.avg_value)}</div></Card>
-        <Card><div className="kpi-label">Ø Mietdauer</div><div className="big-num">{t.avg_days} Tage</div></Card>
+      <div className="stat-row">
+        <div className="stat-box"><span>Mietumsatz (Verträge)</span><b>{fmtMoney(t.revenue)}</b></div>
+        <div className="stat-box"><span>Verträge</span><b>{t.rentals}</b></div>
+        <div className="stat-box"><span>Ø Vertragswert</span><b>{fmtMoney(t.avg_value)}</b></div>
+        <div className="stat-box"><span>Ø Mietdauer</span><b>{t.avg_days} Tage</b></div>
       </div>
-      <div className="grid mt-l" style={{ gridTemplateColumns: '2fr 1fr' }}>
+      <div className="grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
         <Card title="Einnahmen pro Tag (alle Bereiche)">
-          <BarChart data={data.byDay} labelFn={(d) => d.slice(8, 10) + '.' + d.slice(5, 7)} />
-          <BarLabels data={data.byDay} labelFn={(d) => d.slice(8, 10) + '.' + d.slice(5, 7)} />
+          <BarChart data={byDay} height={200} labelFn={(d) => d.slice(8, 10) + '.' + d.slice(5, 7)} />
+          <BarLabels data={byDay} labelFn={(d) => d.slice(8, 10) + '.' + d.slice(5, 7)} />
         </Card>
         <Card title="Einnahmen nach Bereich">
           <HBars data={data.byType.map((x) => ({ name: TYPE_LABEL[x.ref_type] || x.ref_type, revenue: x.amount }))} />
         </Card>
       </div>
-      <div className="grid g3 mt-l">
+      <div className="grid g3">
         <Card title="Umsatz je Kategorie"><HBars data={data.byCategory} /></Card>
         <Card title="Nach Mitarbeiter"><HBars data={data.byUser} /></Card>
         <Card title="Nach Herkunftsland"><HBars data={data.byCountry} label="country" /></Card>
       </div>
-      <div className="grid g2 mt-l">
+      <div className="grid g2">
         <Card title="Top-Artikel (Umsatz gesamt)" pad={false}>
           <table className="table">
-            <thead><tr><th>Artikel</th><th className="right">Einsätze</th><th className="right">Umsatz</th><th className="right">Amort.</th></tr></thead>
+            <thead><tr><th>Artikel</th><th className="num">Einsätze</th><th className="num">Umsatz</th><th className="num">Amort.</th></tr></thead>
             <tbody>
               {data.topArticles.map((a) => (
-                <tr key={a.id}><td><span className="mono muted">{a.barcode}</span> {articleLabel(a)}<div><CategoryChip name={a.category} /></div></td><td className="right">{a.rental_count}</td><td className="right">{fmtMoney(a.revenue)}</td><td className="right">{a.roi != null ? `${a.roi} %` : '–'}</td></tr>
+                <tr key={a.id}><td><span className="mono muted">{a.barcode}</span> {articleLabel(a)}<div><CategoryChip name={a.category} /></div></td><td className="num">{a.rental_count}</td><td className="num">{fmtMoney(a.revenue)}</td><td className="num">{a.roi != null ? `${a.roi} %` : '–'}</td></tr>
               ))}
             </tbody>
           </table>
@@ -71,7 +83,6 @@ export default function Reports() {
           </table>
         </Card>
       </div>
-      <div className="muted small mt">Tipp: Rohdaten als CSV unter Kasse, Kunden und Inventar exportierbar. <a href="#" onClick={(e) => { e.preventDefault(); api.download(`/payments/export.csv?from=${from}&to=${to}`); }}>Kassenbuch exportieren</a></div>
-    </>
+    </div>
   );
 }

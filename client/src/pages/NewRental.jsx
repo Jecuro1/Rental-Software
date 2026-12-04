@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { UserPlus, Trash2, ShieldCheck, X, CheckCircle2, CalendarClock, RotateCcw, Pencil, AlertTriangle } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { User, CalendarClock, Users, ScanLine, Calculator, UserPlus, Trash2, Pencil, RefreshCw, FolderOpen, Search, CheckCircle2, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useApi, useDebounced, useHotkey } from '../lib/hooks.js';
+import { useApi, useDebounced } from '../lib/hooks.js';
+import { useFKeys } from '../lib/fkeys.jsx';
 import { calculateDin, ageFrom } from '../lib/din.js';
-import { fmtMoney, fmtDin, fmtTime, toInput, addDays, daysBetween, articleLabel, customerName, SKIER_TYPES } from '../lib/format.js';
-import { Button, Input, Select, ScanInput, Badge, beep, useToast, PayMethodPicker, Avatar, useConfirm } from '../components/ui.jsx';
+import { fmtMoney, fmtDin, fmtTime, fmtWeekday, toInput, addDays, daysBetween, customerName, SKIER_TYPES } from '../lib/format.js';
+import { Button, Card, Input, Select, ScanInput, Badge, beep, useToast, PayMethodPicker, useConfirm } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
+import CustomerModal from '../components/CustomerModal.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
-import ThekeSwitch from '../components/ThekeSwitch.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 let keySeq = 1;
+/** angefangener Verleih bleibt erhalten, wenn kurz in eine andere Maske gewechselt wird */
+let draft = null;
 const newPerson = (data = {}) => ({ key: keySeq++, name: '', items: [], wanted: [], skier_type: '2', ...data });
 
 function personFromCustomer(c) {
@@ -28,7 +31,7 @@ function personFromCustomer(c) {
   });
 }
 
-/** Z-Wert einer Person (manuell oder automatisch nach ISO 11088) */
+/** Z-Wert einer Person (von Hand oder automatisch nach ISO 11088) */
 function dinOf(p) {
   if (p.din_manual) return { din: p.din === '' || p.din == null ? null : Number(p.din), code: null };
   if (!p.weight_kg || !p.sole_length_mm) return { din: null, code: null };
@@ -43,9 +46,10 @@ function dinOf(p) {
 }
 
 const DAY_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14];
-const WD = (d) => new Date(String(d).replace(' ', 'T')).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' });
+const TYPES = SKIER_TYPES.map(([v, l]) => [v, l.replace(/ \(.*\)/, '')]);
 
 export default function NewRental() {
+  const nav = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
   const { settings } = useAuth();
@@ -63,23 +67,24 @@ export default function NewRental() {
     discount: 0,
     insurance: false,
     deposit: { amount: '', type: '' },
-    pay: { method: 'karte', amount: null },
+    pay: { method: 'karte', amount: null, given: '' },
     notes: '',
     reservation: null
   });
-  const [s, setS] = useState(blank);
+  const fromLink = params.get('reservation') || params.get('customer');
+  const [s, setS] = useState(() => (!fromLink && draft ? draft.s : blank()));
   const set = (patch) => setS((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
   const { customer, start, end, persons, active, discount, insurance, deposit, pay, notes, reservation } = s;
-  const [prices, setPrices] = useState({});
+  const [prices, setPrices] = useState(() => (!fromLink && draft ? draft.prices : {}));
   const [picker, setPicker] = useState(null);
   const [busy, setBusy] = useState(false);
   const [lastScan, setLastScan] = useState(null);
-  const [showDates, setShowDates] = useState(false);
+  const [editCustomer, setEditCustomer] = useState(null);
   const days = daysBetween(start, end);
 
   const focusScan = () => setTimeout(() => scanRef.current?.focus(), 60);
 
-  // Reservierung übernehmen
+  /* ---------- Reservierung / Kunde übernehmen ---------- */
   const loadReservation = async (rid) => {
     const r = await api.get(`/reservations/${rid}`);
     const groups = {};
@@ -105,6 +110,7 @@ export default function NewRental() {
 
   const pickCustomer = (c) => {
     if (!c) return set({ customer: null });
+    if (c.blocked) toast.warn('Achtung: Kunde ist gesperrt!');
     set((x) => ({
       customer: c,
       discount: c.discount_percent || 0,
@@ -124,7 +130,7 @@ export default function NewRental() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
-  // Preise für den Zeitraum holen
+  /* ---------- Preise ---------- */
   const catIds = useMemo(() => [...new Set(persons.flatMap((p) => p.items.map((i) => i.category_id)))], [persons]);
   const qKey = useDebounced(`${start}|${end}|${catIds.join(',')}`, 150);
   useEffect(() => {
@@ -133,20 +139,19 @@ export default function NewRental() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qKey]);
 
+  /* ---------- Personen & Artikel ---------- */
   const updatePerson = (idx, patch) => set((x) => ({ persons: x.persons.map((p, i) => (i === idx ? { ...p, ...patch } : p)) }));
   const allIds = persons.flatMap((p) => p.items.map((i) => i.id));
 
   const addArticle = (a, idx = active) => {
     if (allIds.includes(a.id)) {
-      toast.warn(`${a.barcode} ist bereits erfasst`);
       beep(300);
-      return;
+      return toast.warn(`${a.barcode} ist bereits erfasst`);
     }
     if (a.status !== 'available') {
       const who = a.current ? ` an ${a.current.first_name || ''} ${a.current.last_name} (${a.current.contract_no})` : '';
       beep(220, 200);
-      toast.error(`${a.barcode} ist nicht verfügbar: ${a.status === 'rented' ? 'verliehen' + who : a.status}`);
-      return;
+      return toast.error(`${a.barcode} ist nicht verfügbar: ${a.status === 'rented' ? 'verliehen' + who : a.status}`);
     }
     set((x) => {
       let ps = x.persons;
@@ -180,12 +185,13 @@ export default function NewRental() {
 
   const removeItem = (pi, id) => updatePerson(pi, { items: persons[pi].items.filter((x) => x.id !== id) });
   const addPerson = () => {
-    set((x) => ({ persons: [...x.persons, newPerson({ name: `Person ${x.persons.length + 1}` })], active: x.persons.length }));
-    focusScan();
+    if (!customer) return toast.error('Zuerst einen Kunden wählen');
+    set((x) => ({ persons: [...x.persons, newPerson({ name: '' })], active: x.persons.length }));
+    setTimeout(() => document.querySelector('.persons-table tbody tr:last-child input')?.focus(), 60);
   };
   const removePerson = (idx) => set((x) => ({ persons: x.persons.filter((_, i) => i !== idx), active: 0 }));
 
-  // Summen
+  /* ---------- Summen ---------- */
   const items = persons.flatMap((p) => p.items);
   const priceOf = (it) => (it.price_override != null && it.price_override !== '' ? Number(it.price_override) : prices[it.category_id] ?? 0);
   const subtotal = items.reduce((t, it) => t + priceOf(it), 0);
@@ -195,12 +201,16 @@ export default function NewRental() {
   const prepaid = reservation?.prepaid || 0;
   const toPay = Math.max(0, Math.round((total - prepaid) * 100) / 100);
   const payAmount = pay.method === 'later' ? 0 : pay.amount == null ? toPay : Number(pay.amount) || 0;
+  const change = pay.method === 'bar' && pay.given ? Number(pay.given) - payAmount : null;
   const depositSuggestion = items.reduce((t, it) => t + (categories?.find((c) => c.id === it.category_id)?.deposit || 0), 0);
   const dinMissing = persons.filter((p) => p.items.some((i) => i.needs_din) && dinOf(p).din == null);
   const dirty = !!customer || items.length > 0;
+  useEffect(() => {
+    draft = dirty ? { s, prices } : null;
+  }, [dirty, s, prices]);
 
   const reset = async (ask = true) => {
-    if (ask && dirty && !(await confirm({ message: 'Aktuellen Verleih verwerfen und neu beginnen?', ok: 'Verwerfen', danger: true }))) return;
+    if (ask && dirty && !(await confirm({ message: 'Aktuellen Verleih verwerfen?', ok: 'Verwerfen', danger: true }))) return;
     setS(blank());
     setPrices({});
   };
@@ -209,7 +219,7 @@ export default function NewRental() {
     if (busy) return;
     if (!customer) return toast.error('Bitte zuerst einen Kunden wählen');
     if (!items.length) return toast.error('Noch keine Artikel erfasst');
-    if (dinMissing.length && !(await confirm({ message: `Z-Wert fehlt für: ${dinMissing.map((p) => p.name).join(', ')}. Trotzdem abschließen?`, ok: 'Trotzdem' }))) return;
+    if (dinMissing.length && !(await confirm({ message: `Z-Wert fehlt für: ${dinMissing.map((p) => p.name || 'Person').join(', ')}. Trotzdem abschließen?`, ok: 'Trotzdem' }))) return;
     setBusy(true);
     try {
       const r = await api.post('/rentals', {
@@ -223,13 +233,13 @@ export default function NewRental() {
         notes,
         reservation_id: reservation?.id,
         payment: payAmount > 0 ? { amount: payAmount, method: pay.method } : null,
-        persons: persons.map((p) => {
+        persons: persons.map((p, i) => {
           const d = dinOf(p);
-          return { ...p, din: d.din, skier_code: d.code, items: p.items.map((i) => ({ article_id: i.id, price: i.price_override ?? undefined })) };
+          return { ...p, name: p.name || `Person ${i + 1}`, din: d.din, skier_code: d.code, items: p.items.map((it) => ({ article_id: it.id, price: it.price_override ?? undefined })) };
         })
       });
       openPrint(`/print/contract/${r.id}`);
-      toast(`Vertrag ${r.contract_no} erstellt – bereit für den nächsten Kunden`);
+      toast(`Vertrag ${r.contract_no} gespeichert und gedruckt`);
       reset(false);
     } catch (e) {
       toast.error(e);
@@ -237,191 +247,294 @@ export default function NewRental() {
       setBusy(false);
     }
   };
-  useHotkey('ctrl+enter', submit, [s, prices, busy]);
 
-  const setDays = (n) => set({ end: toInput(addDays(start, n - 1, returnHour)) });
-  const p = persons[active];
+  useFKeys({
+    F9: { label: 'Abschließen', fn: submit, disabled: !customer || !items.length || busy, go: true },
+    F10: { label: 'Neue Person', fn: addPerson, disabled: !customer },
+    F11: { label: 'Artikel suchen', fn: () => setPicker({ idx: active, cat: '' }) },
+    F12: { label: 'Verwerfen', fn: () => reset(), disabled: !dirty }
+  });
+
+  const setDays = (n) => set({ end: toInput(addDays(start, Math.max(1, n) - 1, returnHour)) });
+  const startDate = start.slice(0, 10);
+  const today = new Date().toLocaleDateString('sv-SE');
 
   return (
-    <div className="theke">
-      <div className="theke-head">
-        <ThekeSwitch />
-        {reservation && <Badge color="violet">aus Reservierung {reservation.reservation_no}</Badge>}
-        <div className="grow" />
-        {dirty && <Button icon={RotateCcw} onClick={() => reset()}>Neu beginnen</Button>}
+    <div className="verleih">
+      {/* ================= KOPF: Kunde + Zeitraum ================= */}
+      <div className="head-row">
+        <Card
+          title="Kunde"
+          icon={User}
+          actions={customer && (
+            <>
+              <Button size="sm" icon={Pencil} onClick={() => setEditCustomer(customer)}>Ändern</Button>
+              <Button size="sm" icon={FolderOpen} onClick={() => nav(`/kunden/${customer.id}`)}>Akte</Button>
+              <Button size="sm" icon={RefreshCw} onClick={() => set({ customer: null })}>Wechseln</Button>
+            </>
+          )}
+        >
+          {!customer ? (
+            <>
+              <CustomerPicker value={null} onChange={pickCustomer} autoFocus />
+              <TodayPickups onPick={(id) => loadReservation(id).catch(toast.error)} />
+            </>
+          ) : (
+            <div className="frm">
+              <label>Kunde</label>
+              <div className="val span3">
+                <span style={{ fontSize: 16 }}>{customerName(customer)}</span>
+                <span className="mono muted">{customer.customer_no}</span>
+                {customer.blocked ? <Badge color="red">GESPERRT</Badge> : null}
+                {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
+                {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
+              </div>
+              <label>Telefon</label>
+              <div className="val">{customer.phone || '–'}</div>
+              <label>Unterkunft</label>
+              <div className="val">{customer.hotel || '–'}</div>
+              <label>Ort</label>
+              <div className="val">{[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</div>
+              <label>E-Mail</label>
+              <div className="val">{customer.email || '–'}</div>
+              {customer.notes && <><label>Hinweis</label><div className="span3 cust-hint">{customer.notes}</div></>}
+            </div>
+          )}
+        </Card>
+
+        <Card title="Mietzeitraum" icon={CalendarClock}>
+          <div className="frm zeit-frm">
+            <label>Ausgabe</label>
+            <Input type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} />
+            <label>Tage</label>
+            <Input type="number" min="1" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} style={{ width: 70, fontWeight: 700 }} />
+            <label>Rückgabe</label>
+            <Input type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} />
+            <label />
+            <div className="val muted small">{fmtWeekday(end)}, {fmtTime(end)} Uhr</div>
+            <label>Schnellwahl</label>
+            <div className="days-row span3">
+              {DAY_BUTTONS.map((n) => (
+                <button key={n} type="button" className={`day-s ${days === n ? 'active' : ''}`} onClick={() => setDays(n)}>{n}</button>
+              ))}
+              <span className="muted small" style={{ alignSelf: 'center', marginLeft: 4 }}>Tage{startDate !== today ? ` · Ausgabe ${fmtWeekday(start)}` : ''}</span>
+            </div>
+          </div>
+        </Card>
       </div>
 
-      <div className="theke-grid">
-        {/* ============ 1. KUNDE & PERSONEN ============ */}
-        <section className="theke-col">
-          <div className="theke-col-head"><span className="num">1</span> Kunde</div>
-          <div className="theke-col-body">
-            <CustomerPicker value={customer} onChange={pickCustomer} autoFocus />
-            {!customer && <TodayPickups onPick={(id) => loadReservation(id).catch(toast.error)} />}
-
-            {customer && (
-              <>
-                <div className="theke-sub">Personen</div>
-                <div className="col gap-s">
-                  {persons.map((x, idx) => {
-                    const d = dinOf(x);
-                    return (
-                      <button key={x.key} className={`pers ${idx === active ? 'active' : ''}`} onClick={() => { set({ active: idx }); focusScan(); }}>
-                        <Avatar name={x.name || `P ${idx + 1}`} size={34} />
-                        <span className="grow" style={{ minWidth: 0 }}>
-                          <b>{x.name || `Person ${idx + 1}`}</b>
-                          <small>{x.items.length} Artikel{d.din != null ? ` · Z ${fmtDin(d.din)}` : ''}{x.wanted.length ? ` · ${x.wanted.length} reserviert` : ''}</small>
-                        </span>
+      {/* ================= PERSONEN ================= */}
+      <Card
+        title={`Personen (${persons.length})`}
+        icon={Users}
+        pad={false}
+        actions={<Button size="sm" icon={UserPlus} onClick={addPerson} disabled={!customer}>Person hinzufügen <span className="muted">F10</span></Button>}
+      >
+        <div className="table-wrap" style={{ maxHeight: 190 }}>
+          <table className="table persons-table">
+            <thead>
+              <tr>
+                <th style={{ width: 28 }} />
+                <th>Name</th>
+                <th className="num" style={{ width: 70 }}>Jahrg.</th>
+                <th className="num" style={{ width: 66 }}>Größe</th>
+                <th className="num" style={{ width: 66 }}>Gewicht</th>
+                <th className="num" style={{ width: 60 }}>Schuh</th>
+                <th className="num" style={{ width: 66 }}>Sohle</th>
+                <th style={{ width: 92 }}>Fahrkönnen</th>
+                <th style={{ width: 44 }}>Code</th>
+                <th className="num" style={{ width: 86 }}>Z-Wert</th>
+                <th className="num" style={{ width: 44 }}>Art.</th>
+                <th style={{ width: 28 }} />
+              </tr>
+            </thead>
+            <tbody>
+              {!persons.length && <tr className="empty-row"><td colSpan={12}>{customer ? 'Person hinzufügen (F10) oder Artikel scannen' : 'Zuerst Kunde suchen oder neu anlegen'}</td></tr>}
+              {persons.map((p, idx) => {
+                const d = dinOf(p);
+                const needs = p.items.some((i) => i.needs_din);
+                const f = (k) => ({ value: p[k] ?? '', onChange: (e) => updatePerson(idx, { [k]: e.target.value }), onFocus: () => set({ active: idx }) });
+                return (
+                  <tr key={p.key} className={idx === active ? 'sel' : ''} onClick={() => set({ active: idx })}>
+                    <td className="center"><input type="radio" className="person-radio" checked={idx === active} onChange={() => set({ active: idx })} title="Gescannte Artikel gehen an diese Person" /></td>
+                    <td className="cell-in"><Input {...f('name')} placeholder={`Person ${idx + 1}`} style={{ fontWeight: 600 }} /></td>
+                    <td className="cell-in"><Input type="number" {...f('birth_year')} className="right" /></td>
+                    <td className="cell-in"><Input type="number" {...f('height_cm')} className="right" /></td>
+                    <td className="cell-in"><Input type="number" {...f('weight_kg')} className="right" /></td>
+                    <td className="cell-in"><Input type="number" step="0.5" {...f('shoe_size')} className="right" /></td>
+                    <td className="cell-in"><Input type="number" {...f('sole_length_mm')} className="right" /></td>
+                    <td className="cell-in"><Select options={TYPES} {...f('skier_type')} /></td>
+                    <td className="center mono">{d.code || '–'}</td>
+                    <td className="num">
+                      {p.din_manual ? (
+                        <Input type="number" step="0.25" value={p.din ?? ''} onChange={(e) => updatePerson(idx, { din: e.target.value })} className="mini-input" style={{ width: 56 }} />
+                      ) : (
+                        <span className={`din-cell ${d.din == null && needs ? 'missing' : ''}`}>{d.din == null ? (needs ? 'fehlt' : '–') : fmtDin(d.din)}</span>
+                      )}
+                      <button className="icon-btn" title={p.din_manual ? 'Wieder automatisch berechnen' : 'Z-Wert von Hand eingeben'} onClick={(e) => { e.stopPropagation(); updatePerson(idx, { din_manual: !p.din_manual, din: d.din }); }}>
+                        <Pencil size={11} />
                       </button>
-                    );
-                  })}
-                  <button className="pers add" onClick={addPerson}><UserPlus size={18} /> Person hinzufügen</button>
-                </div>
+                    </td>
+                    <td className="num">{p.items.length}{p.wanted.length ? <span className="amber"> +{p.wanted.length}</span> : ''}</td>
+                    <td>{persons.length > 1 && <button className="icon-btn" title="Person entfernen" onClick={(e) => { e.stopPropagation(); removePerson(idx); }}><X size={14} /></button>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
-                {p && (
-                  <>
-                    <div className="theke-sub row between">
-                      <span>Daten {p.name ? `· ${p.name}` : ''}</span>
-                      {persons.length > 1 && <button className="link-btn small red" onClick={() => removePerson(active)}><X size={13} /> entfernen</button>}
-                    </div>
-                    <PersonData p={p} idx={active} onChange={(patch) => updatePerson(active, patch)} />
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        </section>
-
-        {/* ============ 2. ZEITRAUM & AUSRÜSTUNG ============ */}
-        <section className="theke-col">
-          <div className="theke-col-head"><span className="num">2</span> Zeitraum & Ausrüstung</div>
-          <div className="theke-col-body">
-            <div className="days-row">
-              {DAY_BUTTONS.map((n) => (
-                <button key={n} className={`day-s ${days === n ? 'active' : ''}`} onClick={() => setDays(n)}>
-                  <b>{n}</b><span>{n === 1 ? 'Tag' : 'Tage'}</span>
-                </button>
-              ))}
+      {/* ================= POSITIONEN ================= */}
+      <Card
+        title="Mietartikel"
+        icon={ScanLine}
+        className="fill"
+        pad={false}
+        actions={<span className="muted small">{items.length} Artikel · {days} {days === 1 ? 'Tag' : 'Tage'}</span>}
+      >
+        <div className="col" style={{ height: '100%' }}>
+          <div className="col gap-s" style={{ padding: '6px 8px', borderBottom: '1px solid var(--border)', flex: 'none' }}>
+            <div className="row gap">
+              <div className="grow"><ScanInput ref={scanRef} big onScan={onScan} autoFocus={false} placeholder="Barcode scannen oder eingeben + Enter" /></div>
+              <span className="muted small nowrap">für</span>
+              <Select value={active} onChange={(e) => set({ active: Number(e.target.value) })} options={persons.map((p, i) => [i, p.name || `Person ${i + 1}`])} style={{ width: 170, height: 38 }} disabled={!persons.length} />
+              <Button icon={Search} onClick={() => setPicker({ idx: active, cat: '' })} style={{ height: 38 }}>Artikel suchen <span className="muted">F11</span></Button>
             </div>
-            <div className="period-s">
-              <CalendarClock size={17} />
-              <span><b>{WD(start)}</b> {fmtTime(start)} → <b>{WD(end)}</b> {fmtTime(end)} Uhr</span>
-              <button className="link-btn small" onClick={() => setShowDates(!showDates)}><Pencil size={13} /> {showDates ? 'fertig' : 'genau einstellen'}</button>
-            </div>
-            {showDates && (
-              <div className="row gap mt-s">
-                <Input type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} />
-                <Input type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} />
-              </div>
-            )}
-
-            <div className="mt">
-              <ScanInput ref={scanRef} onScan={onScan} big autoFocus={false} placeholder={p ? `Artikel für ${p.name || 'Person ' + (active + 1)} scannen …` : 'Artikel scannen …'} />
-            </div>
-
             <div className="cat-quick">
+              <span className="muted small" style={{ alignSelf: 'center' }}>Ohne Barcode:</span>
               {(categories || []).filter((c) => c.active).map((c) => (
-                <button key={c.id} className="cat-q" onClick={() => setPicker({ idx: active, cat: c.id })} title="Artikel ohne Scanner auswählen">
+                <button key={c.id} type="button" className="cat-q" onClick={() => setPicker({ idx: active, cat: c.id })}>
                   <i style={{ background: c.color }} />{c.name}<span className={c.available ? '' : 'red'}>{c.available}</span>
                 </button>
               ))}
             </div>
-
-            <div className="lines">
-              {!items.length && !persons.some((x) => x.wanted.length) && (
-                <div className="lines-empty">Barcode scannen – oder oben eine Kategorie antippen, um einen Artikel auszuwählen.</div>
-              )}
-              {persons.map((x, idx) =>
-                x.items.length || x.wanted.length ? (
-                  <div key={x.key} className={`lines-group ${idx === active && persons.length > 1 ? 'active' : ''}`}>
-                    {persons.length > 1 && (
-                      <button className="lines-person" onClick={() => set({ active: idx })}>
-                        {x.name || `Person ${idx + 1}`} {dinOf(x).din != null && <span className="muted">· Z-Wert {fmtDin(dinOf(x).din)}</span>}
-                      </button>
-                    )}
-                    {x.items.map((it) => {
-                      const d = dinOf(x);
-                      return (
-                        <div key={it.id} className={`line ${lastScan === it.id ? 'flash-ok' : ''}`}>
-                          <span className="line-color" style={{ background: it.category_color }} />
-                          <div className="grow" style={{ minWidth: 0 }}>
-                            <div className="line-title">{it.category_name}</div>
-                            <div className="line-sub">{articleLabel(it)} · <span className="mono">{it.barcode}</span></div>
-                          </div>
-                          {!!it.needs_din && <Badge color={d.din != null ? 'blue' : 'amber'}>{d.din != null ? `Z ${fmtDin(d.din)}` : 'Z-Wert fehlt'}</Badge>}
-                          <PriceEdit
-                            value={priceOf(it)}
-                            overridden={it.price_override != null && it.price_override !== ''}
-                            onChange={(v) => updatePerson(idx, { items: x.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) })}
-                          />
-                          <button className="icon-btn" onClick={() => removeItem(idx, it.id)} title="Entfernen"><Trash2 size={17} /></button>
-                        </div>
-                      );
-                    })}
-                    {x.wanted.map((w, i) => (
-                      <div key={'w' + i} className="line wanted" onClick={() => setPicker({ idx, cat: w.category_id })}>
-                        <span className="line-color" style={{ background: w.color }} />
-                        <div className="grow"><div className="line-title">{w.category_name}</div><div className="line-sub">reserviert – scannen oder antippen</div></div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null
-              )}
-            </div>
           </div>
-        </section>
-
-        {/* ============ 3. ABRECHNUNG ============ */}
-        <section className="theke-col">
-          <div className="theke-col-head"><span className="num">3</span> Bezahlen</div>
-          <div className="theke-col-body">
-            <div className="sum-rows">
-              <div><span>{items.length} Artikel · {days} {days === 1 ? 'Tag' : 'Tage'}</span><b>{fmtMoney(subtotal)}</b></div>
-              <div>
-                <span>Rabatt</span>
-                <span className="row gap-s">{discountAmt > 0 && <b className="green">−{fmtMoney(discountAmt)}</b>}<Input type="number" min="0" max="100" value={discount} onChange={(e) => set({ discount: e.target.value })} className="mini-input" /> %</span>
-              </div>
-              <label className="check">
-                <input type="checkbox" checked={insurance} onChange={(e) => set({ insurance: e.target.checked })} />
-                <ShieldCheck size={16} /> <span className="grow">Bruchschutz {settings.insurance_percent || 0} %</span>
-                <b>{insurance ? fmtMoney(insuranceFee) : ''}</b>
-              </label>
-              {prepaid > 0 && <div className="green"><span>Anzahlung</span><b>−{fmtMoney(prepaid)}</b></div>}
-            </div>
-
-            <div className="total-box">
-              <span>Zu bezahlen</span>
-              <b>{fmtMoney(toPay)}</b>
-            </div>
-
-            <PayMethodPicker value={pay.method} onChange={(m) => set({ pay: { method: m, amount: null } })} withLater />
-            {pay.method !== 'later' && (
-              <div className="sum-rows mt-s">
-                <div><span>Betrag jetzt</span><Input type="number" step="0.01" value={pay.amount ?? toPay} onChange={(e) => set({ pay: { ...pay, amount: e.target.value } })} className="mini-input" style={{ width: 110, textAlign: 'right', fontWeight: 700 }} /></div>
-              </div>
-            )}
-
-            <div className="sum-rows mt">
-              <div>
-                <span>Kaution {depositSuggestion > 0 && !deposit.amount && <button className="link-btn small" onClick={() => set({ deposit: { amount: depositSuggestion, type: deposit.type || 'ausweis' } })}>{fmtMoney(depositSuggestion)}?</button>}</span>
-                <span className="row gap-s">
-                  <Input type="number" value={deposit.amount} placeholder="0" onChange={(e) => set({ deposit: { ...deposit, amount: e.target.value } })} className="mini-input" />
-                  <Select placeholder="als" value={deposit.type} onChange={(e) => set({ deposit: { ...deposit, type: e.target.value } })} options={[['bar', 'Bar'], ['ausweis', 'Ausweis'], ['kreditkarte', 'Kreditk.']]} style={{ width: 96, height: 34 }} />
-                </span>
-              </div>
-              <div><Input value={notes} placeholder="Notiz zum Vertrag …" onChange={(e) => set({ notes: e.target.value })} /></div>
-            </div>
-
-            {dinMissing.length > 0 && <div className="alert mt small"><AlertTriangle size={15} /> Z-Wert fehlt: {dinMissing.map((x) => x.name).join(', ')}</div>}
-
-            <div className="grow" />
-            <Button size="lg" variant="success" icon={CheckCircle2} loading={busy} disabled={!customer || !items.length} onClick={submit} className="theke-submit">
-              {payAmount > 0 ? `${fmtMoney(payAmount)} kassieren & drucken` : 'Abschließen & drucken'}
-            </Button>
-            <div className="muted small center mt-s">Strg + Enter</div>
+          <div className="table-wrap grow">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th style={{ width: 36 }} className="num">Pos</th>
+                  <th>Person</th>
+                  <th>Barcode</th>
+                  <th>Kategorie</th>
+                  <th>Artikel</th>
+                  <th>Länge / Größe</th>
+                  <th className="num">Z-Wert</th>
+                  <th className="num" style={{ width: 110 }}>Preis</th>
+                  <th style={{ width: 30 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {!items.length && !persons.some((p) => p.wanted.length) && (
+                  <tr className="empty-row"><td colSpan={9}>Noch keine Artikel – Barcode scannen, „Artikel suchen“ (F11) oder Kategorie oben anklicken</td></tr>
+                )}
+                {(() => {
+                  let pos = 0;
+                  return persons.flatMap((p, idx) => {
+                    const d = dinOf(p);
+                    return [
+                      ...p.items.map((it) => (
+                        <tr key={it.id} className={lastScan === it.id ? 'flash-ok' : ''} onClick={() => set({ active: idx })}>
+                          <td className="num muted">{++pos}</td>
+                          <td className="strong">{p.name || `Person ${idx + 1}`}</td>
+                          <td className="mono">{it.barcode}</td>
+                          <td><span className="color-bar" style={{ background: it.category_color }} />{it.category_name}</td>
+                          <td>{[it.brand, it.model].filter(Boolean).join(' ')}</td>
+                          <td>{[it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ')}</td>
+                          <td className="num">{it.needs_din ? <span className={`din-cell ${d.din == null ? 'missing' : ''}`}>{d.din == null ? 'fehlt' : fmtDin(d.din)}</span> : ''}</td>
+                          <td className="num">
+                            <PriceEdit
+                              value={priceOf(it)}
+                              overridden={it.price_override != null && it.price_override !== ''}
+                              onChange={(v) => updatePerson(idx, { items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) })}
+                            />
+                          </td>
+                          <td><button className="icon-btn" title="Position entfernen" onClick={() => removeItem(idx, it.id)}><Trash2 size={14} /></button></td>
+                        </tr>
+                      )),
+                      ...p.wanted.map((w, i) => (
+                        <tr key={`w${p.key}-${i}`} className="wanted-row" onClick={() => setPicker({ idx, cat: w.category_id })}>
+                          <td />
+                          <td>{p.name}</td>
+                          <td>–</td>
+                          <td><span className="color-bar" style={{ background: w.color }} />{w.category_name}</td>
+                          <td colSpan={5}>reserviert – Artikel scannen oder hier klicken</td>
+                        </tr>
+                      ))
+                    ];
+                  });
+                })()}
+              </tbody>
+              {items.length > 0 && (
+                <tfoot>
+                  <tr><td colSpan={7}>{items.length} Positionen</td><td className="num">{fmtMoney(subtotal)}</td><td /></tr>
+                </tfoot>
+              )}
+            </table>
           </div>
-        </section>
-      </div>
+        </div>
+      </Card>
+
+      {/* ================= ABRECHNUNG ================= */}
+      <Card title="Abrechnung" icon={Calculator} className="sumcol">
+        <table className="sum-tab">
+          <tbody>
+            <tr><td>Miete ({items.length} Art. × {days} T.)</td><td>{fmtMoney(subtotal)}</td></tr>
+            <tr>
+              <td><span className="row gap-s">Rabatt <Input type="number" min="0" max="100" value={discount} onChange={(e) => set({ discount: e.target.value })} className="mini-input" style={{ width: 52 }} /> %</span></td>
+              <td>{discountAmt > 0 ? `−${fmtMoney(discountAmt)}` : '–'}</td>
+            </tr>
+            <tr>
+              <td><label className="check"><input type="checkbox" checked={insurance} onChange={(e) => set({ insurance: e.target.checked })} /> Bruchschutz {settings.insurance_percent || 0} %</label></td>
+              <td>{insurance ? fmtMoney(insuranceFee) : '–'}</td>
+            </tr>
+            {prepaid > 0 && <tr><td>Anzahlung (Reservierung)</td><td className="green">−{fmtMoney(prepaid)}</td></tr>}
+            <tr className="total"><td>Gesamt</td><td>{fmtMoney(total)}</td></tr>
+          </tbody>
+        </table>
+
+        <div className="lcd mt">
+          <small>Zu zahlen</small>
+          <b>{fmtMoney(toPay)}</b>
+        </div>
+
+        <div className="field-label mt">Zahlart</div>
+        <PayMethodPicker value={pay.method} onChange={(m) => set({ pay: { method: m, amount: null, given: '' } })} withLater />
+
+        <div className="frm one mt">
+          {pay.method !== 'later' && (
+            <>
+              <label>Betrag</label>
+              <Input type="number" step="0.01" value={pay.amount ?? toPay} onChange={(e) => set({ pay: { ...pay, amount: e.target.value } })} className="right" style={{ fontWeight: 700 }} />
+            </>
+          )}
+          {pay.method === 'bar' && (
+            <>
+              <label>Gegeben</label>
+              <Input type="number" step="0.01" value={pay.given} onChange={(e) => set({ pay: { ...pay, given: e.target.value } })} className="right" />
+              <label>Rückgeld</label>
+              <div className={`val right ${change < 0 ? 'red' : 'green'}`} style={{ justifyContent: 'flex-end', fontSize: 16 }}>{change == null ? '–' : fmtMoney(change)}</div>
+            </>
+          )}
+          <label>Kaution</label>
+          <div className="row gap-s">
+            <Input type="number" value={deposit.amount} placeholder={depositSuggestion ? String(depositSuggestion) : '0'} onChange={(e) => set({ deposit: { ...deposit, amount: e.target.value } })} className="right" />
+            <Select placeholder="als …" value={deposit.type} onChange={(e) => set({ deposit: { ...deposit, type: e.target.value } })} options={[['bar', 'Bar'], ['ausweis', 'Ausweis'], ['kreditkarte', 'Kreditkarte']]} style={{ width: 110 }} />
+          </div>
+          <label>Notiz</label>
+          <Input value={notes} onChange={(e) => set({ notes: e.target.value })} />
+        </div>
+
+        {pay.method !== 'later' && payAmount < toPay - 0.009 && <div className="alert mt small">Offen bei Rückgabe: {fmtMoney(toPay - payAmount)}</div>}
+        {dinMissing.length > 0 && <div className="alert mt small">Z-Wert fehlt: {dinMissing.map((p) => p.name || 'Person').join(', ')}</div>}
+
+        <div className="grow" style={{ minHeight: 10 }} />
+        <Button variant="success" size="lg" icon={CheckCircle2} loading={busy} disabled={!customer || !items.length} onClick={submit} style={{ width: '100%', height: 46, marginTop: 10 }}>
+          Abschließen & Drucken (F9)
+        </Button>
+        <Button icon={X} onClick={() => reset()} disabled={!dirty} style={{ width: '100%', marginTop: 6 }}>Verwerfen (F12)</Button>
+      </Card>
 
       <ArticlePicker
         open={!!picker}
@@ -430,82 +543,52 @@ export default function NewRental() {
         onClose={() => { setPicker(null); focusScan(); }}
         onPick={(a) => { addArticle(a, picker.idx); setPicker(null); focusScan(); }}
       />
+      <CustomerModal open={!!editCustomer} customer={editCustomer} onClose={() => setEditCustomer(null)} onSaved={(c) => set({ customer: c })} />
     </div>
   );
 }
 
-/** Körperdaten kompakt + Z-Wert */
-function PersonData({ p, idx, onChange }) {
-  const d = dinOf(p);
-  const f = (k) => ({ value: p[k] ?? '', onChange: (e) => onChange({ [k]: e.target.value }) });
-  return (
-    <div className="pdata">
-      <label className="span2"><span>Name</span><Input {...f('name')} placeholder={`Person ${idx + 1}`} /></label>
-      <label><span>Größe cm</span><Input type="number" {...f('height_cm')} /></label>
-      <label><span>Gewicht kg</span><Input type="number" {...f('weight_kg')} /></label>
-      <label><span>Jahrgang</span><Input type="number" placeholder="1990" {...f('birth_year')} /></label>
-      <label><span>Schuhgröße</span><Input type="number" step="0.5" {...f('shoe_size')} /></label>
-      <label><span>Sohle mm</span><Input type="number" {...f('sole_length_mm')} /></label>
-      <label><span>Fahrkönnen</span><Select options={SKIER_TYPES.map(([v, l]) => [v, l.replace(/ \(.*\)/, '')])} {...f('skier_type')} /></label>
-      <div className="span2 din-box">
-        <span>Z-Wert{d.code ? ` (Code ${d.code})` : ''}</span>
-        {p.din_manual ? (
-          <Input type="number" step="0.25" value={p.din ?? ''} onChange={(e) => onChange({ din: e.target.value })} className="mini-input" />
-        ) : (
-          <b className={d.din == null ? 'muted' : ''}>{fmtDin(d.din)}</b>
-        )}
-        <button className="link-btn small" onClick={() => onChange({ din_manual: !p.din_manual, din: d.din })}>{p.din_manual ? 'automatisch' : 'von Hand'}</button>
-      </div>
-    </div>
-  );
-}
-
-/** Abholungen heute (Reservierungen) zum schnellen Übernehmen */
+/** Abholungen heute (Reservierungen) */
 function TodayPickups({ onPick }) {
   const { data } = useApi('/dashboard', null, ['reservations', 'rentals']);
   const today = new Date().toLocaleDateString('sv-SE');
   const list = (data?.pickups || []).filter((r) => r.start_at.slice(0, 10) <= today);
   return (
-    <>
-      {data && (
-        <div className="today-mini">
-          <div><b>{data.kpi.items_out}</b><span>Artikel draußen</span></div>
-          <div className={data.kpi.due_today ? 'amber' : ''}><b>{data.kpi.due_today}</b><span>Rückgaben heute</span></div>
-          <div className={data.kpi.overdue ? 'red' : ''}><b>{data.kpi.overdue}</b><span>überfällig</span></div>
-        </div>
-      )}
-      <div className="theke-sub">Abholungen heute {list.length ? `· ${list.length}` : ''}</div>
-      {!list.length && <div className="muted small">Keine Reservierungen für heute.</div>}
-      <div className="col gap-s">
-        {list.map((r) => (
-          <button key={r.id} className="pers" onClick={() => onPick(r.id)}>
-            <span className="time-box" style={{ minWidth: 52, height: 36, fontSize: 14 }}>{fmtTime(r.start_at)}</span>
-            <span className="grow" style={{ minWidth: 0 }}>
-              <b>{customerName(r)}</b>
-              <small>{r.qty} Artikel{r.hotel ? ' · ' + r.hotel : ''}</small>
-            </span>
-          </button>
-        ))}
-      </div>
-    </>
+    <div className="mt">
+      <div className="field-label">Abholungen heute ({list.length})</div>
+      <table className="table" style={{ border: '1px solid var(--border)' }}>
+        <tbody>
+          {!list.length && <tr className="empty-row"><td style={{ height: 30 }}>Keine Reservierungen für heute</td></tr>}
+          {list.map((r) => (
+            <tr key={r.id} className="clickable" onDoubleClick={() => onPick(r.id)}>
+              <td style={{ width: 60 }}><span className="time-box">{fmtTime(r.start_at)}</span></td>
+              <td className="strong">{customerName(r)}</td>
+              <td className="muted">{r.qty} Art.{r.hotel ? ` · ${r.hotel}` : ''}</td>
+              <td className="right"><Button size="sm" variant="primary" onClick={() => onPick(r.id)}>Übernehmen</Button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-/** Preis als Betrag anzeigen, per Klick änderbar */
+/** Preis anzeigen, per Klick änderbar */
 function PriceEdit({ value, overridden, onChange }) {
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState('');
   if (edit) {
+    const done = () => { onChange(v === '' ? null : v); setEdit(false); };
     return (
-      <form onSubmit={(e) => { e.preventDefault(); onChange(v === '' ? null : v); setEdit(false); }} className="row gap-s">
-        <Input autoFocus type="number" step="0.5" value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { onChange(v === '' ? null : v); setEdit(false); }} className="price-input" />
+      <form onSubmit={(e) => { e.preventDefault(); done(); }} style={{ display: 'inline' }}>
+        <Input autoFocus type="number" step="0.5" value={v} onChange={(e) => setV(e.target.value)} onBlur={done} className="price-input" />
       </form>
     );
   }
   return (
-    <button className="price-btn" title="Preis ändern" onClick={() => { setV(overridden ? String(value) : ''); setEdit(true); }}>
+    <button className="price-btn" title="Preis ändern" onClick={(e) => { e.stopPropagation(); setV(overridden ? String(value) : ''); setEdit(true); }}>
+      {overridden && <span className="badge badge-amber">manuell</span>}
       {fmtMoney(value)}
-      {overridden && <span className="badge badge-amber">geändert</span>}
     </button>
   );
 }

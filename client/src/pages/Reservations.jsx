@@ -1,154 +1,224 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { CalendarPlus, Plus, Trash2, PlayCircle, BarChart3, Pencil, UserX, XCircle, MoreHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CalendarPlus, CalendarDays, Plus, Trash2, PlayCircle, BarChart3, Pencil, UserX, XCircle, CheckCircle2, FileText } from 'lucide-react';
+import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
+import { useLive } from '../lib/live.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
-import { fmtMoney, fmtDateTime, fmtTime, customerName, toInput, addDays, daysBetween, toDateInput, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
+import { fmtMoney, fmtDateTime, fmtTime, fmtWeekday, customerName, toInput, addDays, daysBetween, toDateInput, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { useAuth } from '../lib/auth.jsx';
-import { Button, Card, Field, Input, Select, Modal, StatusBadge, Spinner, Empty, Badge, useToast, useConfirm, PageHeader, SearchBox, FilterChips, Menu } from '../components/ui.jsx';
+import { Button, Card, Input, Select, Modal, StatusBadge, useToast, useConfirm, SearchBox, Segmented, TB } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
+
+const DAY_FILTERS = [['today', 'Heute'], ['tomorrow', 'Morgen'], ['week', '7 Tage'], ['open', 'Alle offenen'], ['all', 'Alle inkl. erledigt']];
 
 export default function Reservations() {
   const nav = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
-  const [tab, setTab] = useState('upcoming');
+  const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState('week');
   const [q, setQ] = useState('');
-  const [showAvail, setShowAvail] = useState(false);
+  const [showAvail, setShowAvail] = useState(true);
   const dq = useDebounced(q);
-  const params = tab === 'upcoming' ? { q: dq } : tab === 'today' ? { q: dq, from: toDateInput(new Date()), to: toDateInput(new Date()) } : { q: dq, all: 1 };
-  const { data, loading, reload } = useApi('/reservations', params, ['reservations']);
+  const { data, loading, reload } = useApi('/reservations', filter === 'all' ? { q: dq, all: 1 } : { q: dq }, ['reservations']);
   const [edit, setEdit] = useState(null);
+  const [sel, setSel] = useState(null);
+  const { data: cur, reload: reloadCur } = useApi(sel ? `/reservations/${sel}` : null, null, ['reservations']);
 
-  const setStatus = async (r, status, msg) => {
+  // Aufruf aus Kundenakte: ?neu=1&customer=ID  bzw. ?id=ID
+  useEffect(() => {
+    const cid = params.get('customer');
+    const id = params.get('id');
+    if (params.get('neu')) {
+      if (cid) api.get(`/customers/${cid}`).then((c) => setEdit({ customer: c }));
+      else setEdit({});
+      setParams({}, { replace: true });
+    } else if (id) {
+      setFilter('all');
+      setSel(Number(id));
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
+
+  const todayKey = toDateInput(new Date());
+  const tomorrowKey = toDateInput(addDays(new Date(), 1));
+  const weekKey = toDateInput(addDays(new Date(), 7));
+  const rows = useMemo(() => {
+    const list = data || [];
+    const d = (r) => r.start_at.slice(0, 10);
+    if (filter === 'today') return list.filter((r) => d(r) <= todayKey);
+    if (filter === 'tomorrow') return list.filter((r) => d(r) === tomorrowKey);
+    if (filter === 'week') return list.filter((r) => d(r) <= weekKey);
+    return list;
+  }, [data, filter, todayKey, tomorrowKey, weekKey]);
+  const counts = useMemo(() => {
+    const list = data || [];
+    const d = (r) => r.start_at.slice(0, 10);
+    return { today: list.filter((r) => d(r) <= todayKey && ['open', 'confirmed'].includes(r.status)).length, tomorrow: list.filter((r) => d(r) === tomorrowKey).length };
+  }, [data, todayKey, tomorrowKey]);
+
+  useEffect(() => {
+    if (rows.length && !rows.some((r) => r.id === sel) && !params.get('id')) setSel(rows[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  const active = cur && ['open', 'confirmed'].includes(cur.status);
+  const setStatus = async (status, msg) => {
     if (!(await confirm({ message: msg, danger: status !== 'confirmed' }))) return;
     try {
-      await api.put(`/reservations/${r.id}`, { status });
+      await api.put(`/reservations/${cur.id}`, { status });
       toast('Reservierung aktualisiert');
       reload();
+      reloadCur();
     } catch (e) {
       toast.error(e);
     }
   };
+  const issue = () => nav(`/?reservation=${cur.id}`);
+  const editCur = () => setEdit(cur);
 
-  // nach Abholtag gruppieren
-  const groups = [];
-  for (const r of data || []) {
-    const key = r.start_at.slice(0, 10);
-    let g = groups.at(-1);
-    if (!g || g.key !== key) groups.push((g = { key, rows: [] }));
-    g.rows.push(r);
-  }
-  const todayKey = toDateInput(new Date());
-  const tomorrowKey = toDateInput(addDays(new Date(), 1));
-  const dayLabel = (k) => {
-    const d = new Date(k + 'T12:00');
-    const base = d.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
-    if (k === todayKey) return `Heute · ${base}`;
-    if (k === tomorrowKey) return `Morgen · ${base}`;
-    if (k < todayKey) return `Vergangen · ${base}`;
-    return base;
-  };
+  useRowNav(rows, sel, setSel, (r) => ['open', 'confirmed'].includes(r.status) && nav(`/?reservation=${r.id}`));
+  useFKeys({
+    F9: { label: 'Ausgeben', fn: issue, disabled: !active, go: true },
+    F10: { label: 'Neue Reserv.', fn: () => setEdit({}) },
+    F11: { label: 'Bearbeiten', fn: editCur, disabled: !active },
+    F12: { label: showAvail ? 'Verfügb. aus' : 'Verfügbarkeit', fn: () => setShowAvail((v) => !v) },
+  });
 
   return (
-    <>
-      <PageHeader title="Reservierungen" sub="Bei Abholung: „Ausgeben“ – alles wird in den Verleih übernommen.">
-        <Button icon={BarChart3} onClick={() => setShowAvail(!showAvail)}>{showAvail ? 'Verfügbarkeit ausblenden' : 'Verfügbarkeit'}</Button>
-        <Button variant="primary" size="lg" icon={CalendarPlus} onClick={() => setEdit({})}>Neue Reservierung</Button>
-      </PageHeader>
-
-      {showAvail && <div className="mb-l"><AvailabilityStrip /></div>}
-
+    <div className="page fill">
       <div className="toolbar">
-        <SearchBox value={q} onChange={setQ} placeholder="Name, Nr., Hotel …" />
-        <FilterChips items={[['upcoming', 'Offen & bestätigt'], ['today', 'Heute'], ['all', 'Alle']]} value={tab} onChange={setTab} />
+        <span className="title"><CalendarDays size={18} /> Reservierungen</span>
+        <div className="vsep" />
+        <TB icon={CalendarPlus} fk="F10" onClick={() => setEdit({})}>Neu</TB>
+        <TB icon={PlayCircle} fk="F9" tone="go" disabled={!active} onClick={issue}>Ausgeben</TB>
+        <TB icon={Pencil} fk="F11" disabled={!active} onClick={editCur}>Bearbeiten</TB>
+        <TB icon={CheckCircle2} disabled={!cur || cur.status !== 'open'} onClick={() => setStatus('confirmed', 'Reservierung bestätigen?')}>Bestätigen</TB>
+        <TB icon={UserX} disabled={!active} onClick={() => setStatus('no_show', 'Als „nicht erschienen“ markieren?')}>Nicht ersch.</TB>
+        <TB icon={XCircle} tone="danger" disabled={!active} onClick={() => setStatus('cancelled', 'Reservierung stornieren?')}>Storno</TB>
+        <div className="vsep" />
+        <TB icon={BarChart3} fk="F12" onClick={() => setShowAvail(!showAvail)}>Verfügbarkeit</TB>
+        <div className="vsep" />
+        <Segmented value={filter} onChange={setFilter} items={DAY_FILTERS.map(([v, l]) => [v, l, v === 'today' ? counts.today : v === 'tomorrow' ? counts.tomorrow : null, v === 'today' ? 'red' : null])} />
       </div>
 
-      {loading && !data ? (
-        <Spinner />
-      ) : !data?.length ? (
-        <Card><Empty icon={CalendarPlus} title="Keine Reservierungen">
-          <Button variant="primary" icon={CalendarPlus} className="mt" onClick={() => setEdit({})}>Neue Reservierung</Button>
-        </Empty></Card>
-      ) : (
-        groups.map((g, gi) => (
-          <div key={g.key} style={gi ? { marginTop: 24 } : null}>
-            <div className={`group-label ${g.key === todayKey ? 'blue' : ''}`}>{dayLabel(g.key)} <span className="chip-count">{g.rows.length}</span></div>
-            <div className="rows">
-              {g.rows.map((r) => {
-                const active = ['open', 'confirmed'].includes(r.status);
+      <div className={`res-grid ${showAvail ? 'with-avail' : ''}`}>
+        <Card className="fill res-list" pad={false} title={`Abholungen · ${rows.length}`} icon={CalendarDays}>
+          <div className="list-filter"><SearchBox value={q} onChange={setQ} placeholder="Name, Res.-Nr., Hotel …  (↑ ↓ wählen, Enter = Ausgeben)" /></div>
+          <table className="table">
+            <thead>
+              <tr><th>Abholung</th><th>Res.-Nr.</th><th>Kunde</th><th>Hotel</th><th>Positionen</th><th className="num">Stk.</th><th>Rückgabe</th><th>Quelle</th><th>Status</th><th className="num">Betrag</th><th className="num">Anz.</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const d = r.start_at.slice(0, 10);
+                const isActive = ['open', 'confirmed'].includes(r.status);
+                const late = isActive && d < todayKey;
                 return (
-                  <div key={r.id} className={`row-card ${active ? '' : 'muted-row'}`} onClick={async () => active ? setEdit(await api.get(`/reservations/${r.id}`)) : r.rental_id && nav(`/vertraege/${r.rental_id}`)}>
-                    <div className="time-box">{fmtTime(r.start_at)}</div>
-                    <div className="row-main">
-                      <div className="row-title">{customerName(r)} <StatusBadge status={r.status} /> <Badge>{r.source}</Badge></div>
-                      <div className="row-sub">{r.summary || '–'}</div>
-                      <div className="row-sub">
-                        <span className="mono">{r.reservation_no}</span> · bis {fmtDateTime(r.end_at)}
-                        {r.hotel ? ' · ' + r.hotel : ''}{r.phone ? ' · ' + r.phone : ''}
-                      </div>
-                    </div>
-                    <div className="row-meta">
-                      <b>{fmtMoney(r.estimated_total)}</b>
-                      {r.prepaid > 0 && <span className="green small">Anzahlung {fmtMoney(r.prepaid)}</span>}
-                    </div>
-                    {active && (
-                      <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-                        <Menu label="" icon={MoreHorizontal} items={[
-                          ['Bearbeiten', Pencil, async () => setEdit(await api.get(`/reservations/${r.id}`))],
-                          ['Nicht erschienen', UserX, () => setStatus(r, 'no_show', 'Als „nicht erschienen“ markieren?'), true],
-                          ['Stornieren', XCircle, () => setStatus(r, 'cancelled', 'Reservierung stornieren?'), true]
-                        ]} />
-                        <Button variant="primary" size="lg" icon={PlayCircle} onClick={() => nav(`/?reservation=${r.id}`)}>Ausgeben</Button>
-                      </div>
-                    )}
-                    {r.rental_id && <Button variant="ghost" onClick={(e) => { e.stopPropagation(); nav(`/vertraege/${r.rental_id}`); }}>Vertrag</Button>}
-                  </div>
+                  <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${!isActive ? 'row-muted' : late ? 'row-danger' : ''}`} onClick={() => setSel(r.id)} onDoubleClick={() => isActive && nav(`/?reservation=${r.id}`)}>
+                    <td className="nowrap">{d === todayKey ? <b>heute {fmtTime(r.start_at)}</b> : d === tomorrowKey ? <>morgen {fmtTime(r.start_at)}</> : fmtWeekday(r.start_at) + ' ' + fmtTime(r.start_at)}</td>
+                    <td className="mono">{r.reservation_no}</td>
+                    <td className="strong">{customerName(r)}</td>
+                    <td className="ellipsis" style={{ maxWidth: 130 }}>{r.hotel || ''}</td>
+                    <td className="ellipsis muted" style={{ maxWidth: 260 }} title={r.summary}>{r.summary || '–'}</td>
+                    <td className="num">{r.qty}</td>
+                    <td className="nowrap">{fmtDateTime(r.end_at)}</td>
+                    <td>{r.source}</td>
+                    <td><StatusBadge status={r.status} /></td>
+                    <td className="num">{fmtMoney(r.estimated_total)}</td>
+                    <td className="num green">{r.prepaid > 0 ? fmtMoney(r.prepaid) : ''}</td>
+                  </tr>
                 );
               })}
-            </div>
-          </div>
-        ))
-      )}
-      <ReservationModal value={edit} onClose={() => setEdit(null)} onSaved={reload} />
-    </>
+              {!rows.length && <tr className="empty-row"><td colSpan={11}>{loading ? 'Lade …' : 'Keine Reservierungen in diesem Zeitraum'}</td></tr>}
+            </tbody>
+          </table>
+        </Card>
+
+        <Card className="fill res-detail" title={cur ? <>Reservierung <span className="mono">{cur.reservation_no}</span></> : 'Reservierung'} icon={CalendarPlus}
+          actions={cur && <StatusBadge status={cur.status} />}>
+          {!cur ? (
+            <div className="muted center" style={{ padding: 30 }}>Links eine Reservierung wählen oder mit <span className="kbd">F10</span> neu anlegen.</div>
+          ) : (
+            <>
+              <div className="frm one">
+                <label>Kunde</label><div className="val"><button className="link-btn" onClick={() => nav(`/kunden/${cur.customer.id}`)}>{customerName(cur.customer)}</button></div>
+                <label>Telefon</label><div className="val">{cur.customer.phone || '–'}</div>
+                <label>Hotel</label><div className="val">{cur.customer.hotel || '–'}</div>
+                <label>Abholung</label><div className="val">{fmtWeekday(cur.start_at)} {fmtTime(cur.start_at)}</div>
+                <label>Rückgabe</label><div className="val">{fmtWeekday(cur.end_at)} {fmtTime(cur.end_at)} <span className="muted small">({daysBetween(cur.start_at, cur.end_at)} Tg.)</span></div>
+                <label>Quelle</label><div className="val">{cur.source}</div>
+                {cur.notes && <><label>Notiz</label><div className="val amber">{cur.notes}</div></>}
+              </div>
+              <table className="table mt">
+                <thead><tr><th>Person</th><th>Kategorie</th><th className="num">Anz.</th><th className="num">cm/kg</th><th className="num">Schuh</th></tr></thead>
+                <tbody>
+                  {cur.lines.map((l) => (
+                    <tr key={l.id}>
+                      <td>{l.person_name || '–'}</td>
+                      <td><span className="cat-chip" style={{ '--c': l.category_color }}>{l.category_name}</span></td>
+                      <td className="num strong">{l.quantity}</td>
+                      <td className="num muted">{[l.height_cm, l.weight_kg].filter(Boolean).join('/')}</td>
+                      <td className="num muted">{l.shoe_size || ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="sum-tab mt">
+                <tbody>
+                  <tr><td>Geschätzter Preis</td><td>{fmtMoney(cur.estimated_total)}</td></tr>
+                  <tr><td>Anzahlung</td><td className="green">{fmtMoney(cur.prepaid || 0)}</td></tr>
+                </tbody>
+              </table>
+              <div className="grow" />
+              {active && <Button variant="success" size="lg" className="mt w100" icon={PlayCircle} onClick={issue}>Ausgeben (F9)</Button>}
+              {cur.rental_id && <Button size="lg" className="mt w100" icon={FileText} onClick={() => nav(`/vertraege/${cur.rental_id}`)}>Vertrag öffnen</Button>}
+            </>
+          )}
+        </Card>
+
+        {showAvail && <AvailabilityStrip />}
+      </div>
+      <ReservationModal value={edit} onClose={() => setEdit(null)} onSaved={() => { reload(); reloadCur(); }} />
+    </div>
   );
 }
 
-/** Verfügbarkeit der nächsten 10 Tage je Kategorie */
-function AvailabilityStrip() {
+/** Verfügbarkeit der nächsten 14 Tage je Kategorie */
+export function AvailabilityStrip() {
   const [rows, setRows] = useState(null);
-  const { data: cats } = useApi('/categories', null, ['categories']);
   const load = () => {
-    const days = [...Array(10)].map((_, i) => addDays(new Date(), i, 12));
+    const days = [...Array(14)].map((_, i) => addDays(new Date(), i, 12));
     Promise.all(days.map((d) => api.get('/availability', { start: toInput(d), end: toInput(d) }))).then((res) =>
       setRows(days.map((d, i) => ({ day: d, cats: res[i] })))
     );
   };
   useEffect(load, []);
-  if (!rows || !cats) return null;
+  useLive(['rentals', 'reservations', 'articles'], load);
   return (
-    <Card title="Verfügbarkeit (frei je Tag)" pad={false}>
-      <div className="table-wrap">
-        <table className="table">
+    <Card title="Verfügbarkeit – frei je Tag (rot = ausgebucht, gelb = knapp)" icon={BarChart3} pad={false} className="fill res-avail">
+      {!rows ? <div className="muted center" style={{ padding: 20 }}>Lade …</div> : (
+        <table className="table avail-table">
           <thead>
             <tr>
               <th>Kategorie</th>
-              {rows.map((r, i) => (
-                <th key={i} className="right">{r.day.toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit' })}</th>
-              ))}
+              {rows.map((r, i) => {
+                const we = [0, 6].includes(r.day.getDay());
+                return <th key={i} className={`num ${we ? 'we' : ''}`}>{r.day.toLocaleDateString('de-AT', { weekday: 'short' })} {r.day.getDate()}.</th>;
+              })}
             </tr>
           </thead>
           <tbody>
             {rows[0].cats.map((c) => (
               <tr key={c.id}>
-                <td><span className="cat-chip" style={{ '--c': c.color }}>{c.name}</span></td>
+                <td className="nowrap"><span className="cat-chip" style={{ '--c': c.color }}>{c.name}</span></td>
                 {rows.map((r, i) => {
                   const x = r.cats.find((y) => y.id === c.id);
                   const pct = x.total ? x.free / x.total : 0;
-                  const color = pct <= 0 ? 'var(--red)' : pct < 0.25 ? 'var(--amber)' : 'var(--text)';
+                  const cls = x.free <= 0 ? 'av-red' : pct < 0.25 ? 'av-amber' : '';
                   return (
-                    <td key={i} className="right" style={{ color, fontWeight: pct < 0.25 ? 700 : 400 }} title={`${x.free} frei / ${x.reserved} reserviert / ${x.rented} verliehen`}>
+                    <td key={i} className={`num ${cls}`} title={`${x.free} frei / ${x.reserved} reserviert / ${x.rented} verliehen / ${x.total} gesamt`}>
                       {x.free}
                     </td>
                   );
@@ -157,7 +227,7 @@ function AvailabilityStrip() {
             ))}
           </tbody>
         </table>
-      </div>
+      )}
     </Card>
   );
 }
@@ -220,31 +290,36 @@ export function ReservationModal({ value, onClose, onSaved }) {
       width={900}
       footer={<><Button onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={() => save()}>Speichern</Button></>}
     >
-      <Field label="Kunde"><CustomerPicker value={r.customer} onChange={(c) => setR({ ...r, customer: c })} autoFocus /></Field>
-      <div className="grid g4 mt">
-        <Field label="Abholung"><Input type="datetime-local" value={r.start_at} onChange={(e) => setR({ ...r, start_at: e.target.value })} /></Field>
-        <Field label="Rückgabe"><Input type="datetime-local" value={r.end_at} onChange={(e) => setR({ ...r, end_at: e.target.value })} /></Field>
-        <Field label="Quelle"><Select value={r.source} onChange={(e) => setR({ ...r, source: e.target.value })} options={['Theke', 'Telefon', 'E-Mail', 'Hotel', 'Skischule', 'Online'].map((x) => [x, x])} /></Field>
-        <Field label="Dauer"><div style={{ paddingTop: 8 }} className="strong">{daysBetween(r.start_at, r.end_at)} Tage</div></Field>
+      <div className="frm">
+        <label>Kunde</label><div className="span3"><CustomerPicker value={r.customer} onChange={(c) => setR({ ...r, customer: c })} autoFocus /></div>
+        <label>Abholung</label><Input type="datetime-local" value={r.start_at} onChange={(e) => setR({ ...r, start_at: e.target.value })} />
+        <label>Rückgabe</label><Input type="datetime-local" value={r.end_at} onChange={(e) => setR({ ...r, end_at: e.target.value })} />
+        <label>Quelle</label><Select value={r.source} onChange={(e) => setR({ ...r, source: e.target.value })} options={['Theke', 'Telefon', 'E-Mail', 'Hotel', 'Skischule', 'Online'].map((x) => [x, x])} />
+        <label>Dauer</label><div className="val">{daysBetween(r.start_at, r.end_at)} Tage</div>
       </div>
-      <h3 className="mt-l mb">Positionen</h3>
-      {r.lines.map((l, i) => (
-        <div key={i} className="row gap mb" style={{ alignItems: 'flex-end' }}>
-          <Field label={i ? null : 'Person'} className="grow"><Input value={l.person_name || ''} onChange={(e) => setLine(i, { person_name: e.target.value })} placeholder="Name" /></Field>
-          <Field label={i ? null : 'Kategorie'} className="grow"><Select placeholder="–" value={l.category_id || ''} onChange={(e) => setLine(i, { category_id: Number(e.target.value) })} options={(cats || []).filter((c) => c.active).map((c) => [c.id, c.name])} /></Field>
-          <Field label={i ? null : 'Anz.'}><Input type="number" min="1" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} style={{ width: 64 }} /></Field>
-          <Field label={i ? null : 'cm'}><Input type="number" value={l.height_cm || ''} onChange={(e) => setLine(i, { height_cm: e.target.value })} style={{ width: 70 }} /></Field>
-          <Field label={i ? null : 'kg'}><Input type="number" value={l.weight_kg || ''} onChange={(e) => setLine(i, { weight_kg: e.target.value })} style={{ width: 70 }} /></Field>
-          <Field label={i ? null : 'Schuh'}><Input type="number" step="0.5" value={l.shoe_size || ''} onChange={(e) => setLine(i, { shoe_size: e.target.value })} style={{ width: 70 }} /></Field>
-          <Field label={i ? null : 'Typ'}><Select value={l.skier_type || ''} placeholder="–" onChange={(e) => setLine(i, { skier_type: e.target.value })} options={SKIER_TYPES.map(([v]) => [v, v])} style={{ width: 70 }} /></Field>
-          <button className="icon-btn" onClick={() => setR({ ...r, lines: r.lines.filter((_, k) => k !== i) })}><Trash2 size={16} /></button>
-        </div>
-      ))}
-      <Button size="sm" icon={Plus} onClick={() => setR({ ...r, lines: [...r.lines, { person_name: r.lines.at(-1)?.person_name || '', category_id: '', quantity: 1 }] })}>Position</Button>
-      <div className="grid g3 mt-l">
-        <Field label="Notiz" span={1}><Input value={r.notes} onChange={(e) => setR({ ...r, notes: e.target.value })} /></Field>
-        {!r.id && <Field label="Anzahlung €"><Input type="number" value={r.prepaid} onChange={(e) => setR({ ...r, prepaid: e.target.value })} /></Field>}
-        {!r.id && <Field label="Zahlart Anzahlung"><Select value={r.prepaid_method} onChange={(e) => setR({ ...r, prepaid_method: e.target.value })} options={PAY_METHODS} /></Field>}
+      <div className="frm-sec mt">Positionen</div>
+      <table className="table">
+        <thead><tr><th>Person</th><th>Kategorie</th><th className="num">Anz.</th><th className="num">Größe cm</th><th className="num">kg</th><th className="num">Schuh</th><th>Typ</th><th /></tr></thead>
+        <tbody>
+          {r.lines.map((l, i) => (
+            <tr key={i}>
+              <td className="cell-in"><Input value={l.person_name || ''} onChange={(e) => setLine(i, { person_name: e.target.value })} placeholder="Name" /></td>
+              <td className="cell-in"><Select placeholder="–" value={l.category_id || ''} onChange={(e) => setLine(i, { category_id: Number(e.target.value) })} options={(cats || []).filter((c) => c.active).map((c) => [c.id, c.name])} /></td>
+              <td className="cell-in" style={{ width: 60 }}><Input type="number" min="1" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
+              <td className="cell-in" style={{ width: 75 }}><Input type="number" value={l.height_cm || ''} onChange={(e) => setLine(i, { height_cm: e.target.value })} /></td>
+              <td className="cell-in" style={{ width: 65 }}><Input type="number" value={l.weight_kg || ''} onChange={(e) => setLine(i, { weight_kg: e.target.value })} /></td>
+              <td className="cell-in" style={{ width: 65 }}><Input type="number" step="0.5" value={l.shoe_size || ''} onChange={(e) => setLine(i, { shoe_size: e.target.value })} /></td>
+              <td className="cell-in" style={{ width: 70 }}><Select value={l.skier_type || ''} placeholder="–" onChange={(e) => setLine(i, { skier_type: e.target.value })} options={SKIER_TYPES.map(([v]) => [v, v])} /></td>
+              <td style={{ width: 30 }}><button className="icon-btn" onClick={() => setR({ ...r, lines: r.lines.filter((_, k) => k !== i) })}><Trash2 size={15} /></button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Button size="sm" className="mt" icon={Plus} onClick={() => setR({ ...r, lines: [...r.lines, { person_name: r.lines.at(-1)?.person_name || '', category_id: '', quantity: 1 }] })}>Position hinzufügen</Button>
+      <div className="frm mt">
+        <label>Notiz</label><Input className="span3" value={r.notes} onChange={(e) => setR({ ...r, notes: e.target.value })} />
+        {!r.id && <><label>Anzahlung €</label><Input type="number" value={r.prepaid} onChange={(e) => setR({ ...r, prepaid: e.target.value })} /></>}
+        {!r.id && <><label>Zahlart</label><Select value={r.prepaid_method} onChange={(e) => setR({ ...r, prepaid_method: e.target.value })} options={PAY_METHODS} /></>}
       </div>
     </Modal>
   );

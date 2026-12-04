@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Printer, Download, ArrowDownToLine, ArrowUpFromLine, ShoppingBag } from 'lucide-react';
+import { Printer, Download, ArrowDownToLine, ArrowUpFromLine, Wallet, Receipt, CreditCard, Layers, Percent } from 'lucide-react';
+import { useFKeys } from '../lib/fkeys.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtDateTime, fmtDate, toDateInput, PAY_METHODS } from '../lib/format.js';
-import { Button, Card, Field, Input, Modal, Badge, Spinner, Menu, useToast } from '../components/ui.jsx';
+import { fmtMoney, fmtDateTime, fmtDate, toDateInput, addDays, PAY_METHODS } from '../lib/format.js';
+import { Button, Card, Input, Modal, Badge, Spinner, TB, useToast } from '../components/ui.jsx';
 
 export const TYPE_LABEL = { rental: 'Miete', service: 'Service', depot: 'Depot', sale: 'Verkauf', reservation: 'Anzahlung', deposit: 'Kaution', deposit_return: 'Kaution zurück', cash_in: 'Einlage', cash_out: 'Entnahme' };
 const METHOD = Object.fromEntries(PAY_METHODS);
@@ -18,6 +19,11 @@ export default function Cash() {
   const [to, setTo] = useState(toDateInput(new Date()));
   const { data, reload } = useApi('/payments', { date: from, to }, ['payments']);
   const [move, setMove] = useState(null);
+  useFKeys({
+    F9: { label: 'Tagesabschluss', fn: () => window.print(), go: true },
+    F10: { label: 'Einlage', fn: () => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' }), disabled: !can('manager') },
+    F11: { label: 'Entnahme', fn: () => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' }), disabled: !can('manager') },
+  });
   if (!data) return <Spinner />;
 
   const saveMove = async () => {
@@ -31,22 +37,33 @@ export default function Cash() {
     }
   };
 
+  const setRange = (a, b) => {
+    setFrom(toDateInput(a));
+    setTo(toDateInput(b));
+  };
+  const now = new Date();
+  const monday = addDays(now, -((now.getDay() + 6) % 7));
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+
   return (
-    <>
-      <div className="page-head no-print">
-        <div>
-          <h1>Kasse</h1>
-          <p>Kassenbuch, Tagesabschluss (Z-Bericht) und Umsatzsteuer-Aufteilung.</p>
-        </div>
-        <div className="row gap wrap" style={{ alignItems: 'flex-end' }}>
-          <Field label="Von"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="Bis"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-          <Menu items={[
-            can('manager') && ['Bargeld-Einlage', ArrowDownToLine, () => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' })],
-            can('manager') && ['Bargeld-Entnahme', ArrowUpFromLine, () => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })],
-            can('manager') && ['Kassenbuch als CSV', Download, () => api.download(`/payments/export.csv?from=${from}&to=${to}`)]
-          ]} />
-          <Button icon={Printer} onClick={() => window.print()}>Tagesabschluss drucken</Button>
+    <div className="page fill">
+      <div className="toolbar no-print">
+        <span className="title"><Wallet size={18} /> Kasse</span>
+        <div className="vsep" />
+        <TB icon={Printer} fk="F9" onClick={() => window.print()}>Tagesabschluss</TB>
+        {can('manager') && <TB icon={ArrowDownToLine} fk="F10" onClick={() => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' })}>Einlage</TB>}
+        {can('manager') && <TB icon={ArrowUpFromLine} fk="F11" onClick={() => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })}>Entnahme</TB>}
+        {can('manager') && <TB icon={Download} onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}>CSV-Export</TB>}
+        <div className="vsep" />
+        <span className="muted small">Zeitraum</span>
+        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
+        <span className="muted small">bis</span>
+        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
+        <div className="segmented">
+          <button onClick={() => setRange(now, now)}>Heute</button>
+          <button onClick={() => setRange(addDays(now, -1), addDays(now, -1))}>Gestern</button>
+          <button onClick={() => setRange(monday, now)}>Woche</button>
+          <button onClick={() => setRange(first, now)}>Monat</button>
         </div>
       </div>
 
@@ -55,50 +72,59 @@ export default function Cash() {
         <p>{settings.company_name} · {settings.company_address} · UID {settings.company_uid}<br />Erstellt {fmtDateTime(new Date())} von {user.display_name}</p>
       </div>
 
-      <div className="grid g4">
-        <Card><div className="kpi-label">Umsatz (ohne Kautionen)</div><div className="big-num">{fmtMoney(data.revenue)}</div></Card>
-        <Card><div className="kpi-label">Bargeld-Saldo (inkl. Kaution, Ein-/Auszahlungen)</div><div className="big-num">{fmtMoney(data.cash_total)}</div></Card>
-        <Card>
-          <div className="kpi-label">Nach Zahlart</div>
-          {Object.entries(data.by_method).map(([k, v]) => <div key={k} className="sum-line"><span>{METHOD[k]}</span><b>{fmtMoney(v)}</b></div>)}
-        </Card>
-        <Card>
-          <div className="kpi-label">Nach Bereich</div>
-          {Object.entries(data.by_type).map(([k, v]) => <div key={k} className="sum-line"><span>{TYPE_LABEL[k] || k}</span><b>{fmtMoney(v)}</b></div>)}
-        </Card>
-      </div>
-
-      <Card title="Umsatzsteuer" className="mt-l" pad={false}>
-        <table className="table">
-          <thead><tr><th>Steuersatz</th><th className="right">Brutto</th><th className="right">Netto</th><th className="right">USt.</th></tr></thead>
-          <tbody>
-            {Object.entries(data.by_tax).map(([k, v]) => (
-              <tr key={k}><td>{k} %</td><td className="right">{fmtMoney(v.gross)}</td><td className="right">{fmtMoney(v.net)}</td><td className="right">{fmtMoney(v.tax)}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-
-      <Card title={`Buchungen (${data.rows.length})`} className="mt-l" pad={false}>
-        <div className="table-wrap">
+      <div className="cash-grid">
+        <Card title={`Kassenbuch · ${data.rows.length} Buchungen`} icon={Receipt} className="fill" pad={false}>
           <table className="table">
-            <thead><tr><th>Zeit</th><th>Bereich</th><th>Text</th><th>Kunde</th><th>Mitarbeiter</th><th>Zahlart</th><th className="right">Betrag</th></tr></thead>
+            <thead><tr><th>Zeit</th><th>Bereich</th><th>Text</th><th>Kunde</th><th>Mitarbeiter</th><th>Zahlart</th><th className="num">Betrag</th></tr></thead>
             <tbody>
               {data.rows.map((p) => (
-                <tr key={p.id}>
+                <tr key={p.id} className={p.ref_type === 'rental' && p.ref_id ? 'clickable' : ''} onDoubleClick={() => p.ref_type === 'rental' && p.ref_id && nav(`/vertraege/${p.ref_id}`)}>
                   <td className="nowrap">{fmtDateTime(p.created_at)}</td>
                   <td><Badge>{TYPE_LABEL[p.ref_type] || p.ref_type}</Badge></td>
                   <td>{p.text}</td>
                   <td>{[p.first_name, p.last_name].filter(Boolean).join(' ')}</td>
                   <td className="muted">{p.user_name}</td>
                   <td>{METHOD[p.method]}</td>
-                  <td className={`right strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
+                  <td className={`num strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
                 </tr>
               ))}
+              {!data.rows.length && <tr className="empty-row"><td colSpan={7}>Keine Buchungen im Zeitraum</td></tr>}
             </tbody>
+            {data.rows.length > 0 && (
+              <tfoot><tr><td colSpan={6}>Summe aller Buchungen</td><td className="num">{fmtMoney(data.rows.reduce((s, p) => s + p.amount, 0))}</td></tr></tfoot>
+            )}
           </table>
+        </Card>
+
+        <div className="cash-side">
+          <Card title="Abschluss" icon={Wallet}>
+            <div className="lcd"><small>Umsatz (ohne Kaution)</small><b>{fmtMoney(data.revenue)}</b></div>
+            <div className="lcd mt"><small>Bargeld-Saldo</small><b>{fmtMoney(data.cash_total)}</b></div>
+          </Card>
+          <Card title="Nach Zahlart" icon={CreditCard}>
+            <table className="sum-tab"><tbody>
+              {Object.entries(data.by_method).map(([k, v]) => <tr key={k}><td>{METHOD[k] || k}</td><td>{fmtMoney(v)}</td></tr>)}
+              {!Object.keys(data.by_method).length && <tr><td className="muted">–</td><td /></tr>}
+            </tbody></table>
+          </Card>
+          <Card title="Nach Bereich" icon={Layers}>
+            <table className="sum-tab"><tbody>
+              {Object.entries(data.by_type).map(([k, v]) => <tr key={k}><td>{TYPE_LABEL[k] || k}</td><td>{fmtMoney(v)}</td></tr>)}
+              {!Object.keys(data.by_type).length && <tr><td className="muted">–</td><td /></tr>}
+            </tbody></table>
+          </Card>
+          <Card title="Umsatzsteuer" icon={Percent} pad={false}>
+            <table className="table">
+              <thead><tr><th>Satz</th><th className="num">Brutto</th><th className="num">Netto</th><th className="num">USt.</th></tr></thead>
+              <tbody>
+                {Object.entries(data.by_tax).map(([k, v]) => (
+                  <tr key={k}><td>{k} %</td><td className="num">{fmtMoney(v.gross)}</td><td className="num">{fmtMoney(v.net)}</td><td className="num">{fmtMoney(v.tax)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
         </div>
-      </Card>
+      </div>
 
       <div className="print-only" style={{ marginTop: 60 }}>
         <div className="row gap-l"><div className="grow sig-line" style={{ borderTop: '1px solid #000' }}>Kassenstand gezählt</div><div className="grow sig-line" style={{ borderTop: '1px solid #000' }}>Unterschrift</div></div>
@@ -107,12 +133,12 @@ export default function Cash() {
       <Modal open={!!move} onClose={() => setMove(null)} title={move?.dir > 0 ? 'Bargeld-Einlage' : 'Bargeld-Entnahme'} width={420}
         footer={<Button variant="primary" onClick={saveMove}>Buchen</Button>}>
         {move && (
-          <div className="col gap">
-            <Field label="Betrag €"><Input type="number" autoFocus value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} /></Field>
-            <Field label="Text"><Input value={move.text} onChange={(e) => setMove({ ...move, text: e.target.value })} /></Field>
+          <div className="frm one">
+            <label>Betrag €</label><Input type="number" autoFocus value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} />
+            <label>Text</label><Input value={move.text} onChange={(e) => setMove({ ...move, text: e.target.value })} />
           </div>
         )}
       </Modal>
-    </>
+    </div>
   );
 }

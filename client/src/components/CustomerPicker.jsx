@@ -64,16 +64,16 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
   return (
     <div style={{ position: 'relative' }}>
       <div className="row gap">
-        <div className="scan grow" style={{ height: 42 }}>
-          <Search size={18} />
+        <div className="scan grow">
+          <Search size={15} />
           <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Kunde suchen: Name, Telefon, Hotel, Kundennr. …" />
         </div>
-        <Button icon={UserPlus} onClick={openNew}>Neu</Button>
+        <Button icon={UserPlus} onClick={openNew}>Neuer Kunde</Button>
       </div>
       {list.length > 0 && (
-        <div className="card" style={{ position: 'absolute', left: 0, right: 0, top: 48, zIndex: 20, boxShadow: 'var(--shadow-lg)' }}>
+        <div className="card" style={{ position: 'absolute', left: 0, right: 0, top: 32, zIndex: 20, boxShadow: 'var(--shadow-lg)', border: '1px solid var(--border-strong)' }}>
           {list.map((c, i) => (
-            <div key={c.id} className="list-item clickable" style={i === sel ? { background: 'var(--primary-soft)' } : null} onMouseEnter={() => setSel(i)} onClick={() => onChange(c)}>
+            <div key={c.id} className="list-item clickable" style={i === sel ? { background: 'var(--sel)' } : null} onMouseEnter={() => setSel(i)} onClick={() => onChange(c)}>
               <div className="grow">
                 <div className="strong">{customerName(c)} {c.blocked ? <Badge color="red">gesperrt</Badge> : null}</div>
                 <div className="muted small">{[c.customer_no, c.phone, c.hotel, c.city].filter(Boolean).join(' · ')}</div>

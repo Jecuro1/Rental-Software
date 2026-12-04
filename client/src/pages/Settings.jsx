@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Save, Plus, Download, DatabaseBackup, Copy } from 'lucide-react';
+import { Save, Plus, Download, DatabaseBackup, Copy, SlidersHorizontal } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtDateTime, fmtMoney, ROLE_LABEL } from '../lib/format.js';
-import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, useToast, PageHeader } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, useToast } from '../components/ui.jsx';
 
 const SECTIONS = [
   { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['station', 'Arbeitsplatz', 'Name dieses PCs, Ansicht']] },
@@ -19,10 +19,13 @@ export default function SettingsPage() {
   const [tab, setTab] = useState(can('manager') ? 'prices' : 'account');
   const current = sections.flatMap((s) => s.items).find(([k]) => k === tab);
   return (
-    <>
-      <PageHeader title="Einstellungen" sub="Alles lokal auf Ihrem Server gespeichert." />
+    <div className="page">
+      <div className="toolbar">
+        <span className="title"><SlidersHorizontal size={18} /> Stammdaten & Einstellungen</span>
+        <span className="muted small">Alle Daten liegen lokal auf Ihrem Server – keine Cloud.</span>
+      </div>
       <div className="settings-layout">
-        <nav className="settings-nav card" style={{ padding: 8 }}>
+        <nav className="settings-nav card">
           {sections.map((s) => (
             <div key={s.group} className="col">
               <div className="nav-group">{s.group}</div>
@@ -35,21 +38,19 @@ export default function SettingsPage() {
             </div>
           ))}
         </nav>
-        <div style={{ minWidth: 0 }}>
-          <h2 style={{ margin: '0 0 14px' }}>{current?.[1]}</h2>
+        <div className="col gap" style={{ minWidth: 0 }}>
+          <div className="settings-title">{current?.[1]} <span className="muted">· {current?.[2]}</span></div>
           {tab === 'account' && <Account />}
           {tab === 'station' && <Station />}
           {tab === 'company' && <Company />}
           {tab === 'prices' && <Prices />}
           {tab === 'categories' && <Categories />}
-          {tab === 'services' && <SimpleTable url="/service-types" title="Service-Leistungen" fields={[['name', 'Bezeichnung'], ['price', 'Preis €', 'number'], ['duration_min', 'Dauer min', 'number']]} />}
-          {tab === 'products' && <SimpleTable url="/products" title="Shop-Produkte" fields={[['barcode', 'Barcode'], ['name', 'Bezeichnung'], ['price', 'Preis €', 'number'], ['tax_rate', 'USt %', 'number'], ['stock', 'Bestand', 'number']]} />}
           {tab === 'users' && <Users />}
           {tab === 'backup' && <Backup />}
           {tab === 'audit' && <Audit />}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -245,49 +246,6 @@ function Categories() {
               <label className="check"><input type="checkbox" checked={!!edit.needs_din} onChange={(e) => setEdit({ ...edit, needs_din: e.target.checked ? 1 : 0 })} /> Bindungseinstellung</label>
               <label className="check"><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} /> Aktiv</label>
             </Field>
-          </div>
-        )}
-      </Modal>
-    </Card>
-  );
-}
-
-function SimpleTable({ url, title, fields }) {
-  const toast = useToast();
-  const { data, reload } = useApi(url);
-  const [edit, setEdit] = useState(null);
-  if (!data) return <Spinner />;
-  const save = async () => {
-    try {
-      if (edit.id) await api.put(`${url}/${edit.id}`, edit);
-      else await api.post(url, edit);
-      setEdit(null);
-      reload();
-      toast('Gespeichert');
-    } catch (e) {
-      toast.error(e);
-    }
-  };
-  return (
-    <Card title={title} actions={<Button icon={Plus} onClick={() => setEdit({ active: 1 })}>Neu</Button>} pad={false}>
-      <table className="table">
-        <thead><tr>{fields.map(([k, l]) => <th key={k}>{l}</th>)}<th>Aktiv</th></tr></thead>
-        <tbody>
-          {data.map((r) => (
-            <tr key={r.id} className={`clickable ${r.active ? '' : 'row-muted'}`} onClick={() => setEdit(r)}>
-              {fields.map(([k, , t]) => <td key={k}>{k === 'price' ? fmtMoney(r[k]) : r[k]}{t === 'number' && k !== 'price' ? '' : ''}</td>)}
-              <td>{r.active ? 'ja' : 'nein'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={title} width={600} footer={<Button variant="primary" onClick={save}>Speichern</Button>}>
-        {edit && (
-          <div className="form-grid">
-            {fields.map(([k, l, t]) => (
-              <Field key={k} label={l}><Input type={t || 'text'} value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
-            ))}
-            <Field label="Status"><label className="check" style={{ height: 36 }}><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked ? 1 : 0 })} /> Aktiv</label></Field>
           </div>
         )}
       </Modal>

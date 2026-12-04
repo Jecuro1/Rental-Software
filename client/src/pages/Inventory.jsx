@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Download, Tags, ScanLine, Layers, Printer } from 'lucide-react';
+import { Plus, Download, Tags, ScanLine, Layers, Package, Pencil } from 'lucide-react';
+import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { articleLabel, fmtMoney, fmtDate, fmtDateTime, STATUS } from '../lib/format.js';
-import { Button, Card, Field, Input, Select, Modal, StatusBadge, CategoryChip, Spinner, Empty, ScanInput, Barcode, Tabs, useToast, beep, PageHeader, SearchBox, FilterChips, Menu } from '../components/ui.jsx';
+import { Button, Card, Input, Select, Modal, StatusBadge, CategoryChip, ScanInput, Barcode, Tabs, useToast, beep, SearchBox, Segmented, TB } from '../components/ui.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 const ART_STATUS = Object.entries(STATUS).filter(([k]) => ['available', 'rented', 'service', 'defect', 'retired', 'sold'].includes(k)).map(([k, [l]]) => [k, l]);
@@ -17,96 +18,142 @@ export default function Inventory() {
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
-  const { data: cats } = useApi('/categories', null, ['categories']);
-  const { data, loading } = useApi('/articles', { category_id: cat, status, q: dq, limit: 2000 }, ['articles']);
+  const { data: cats } = useApi('/categories', null, ['categories', 'articles']);
+  const { data, loading } = useApi('/articles', { category_id: cat, q: dq, all: 1, limit: 5000 }, ['articles']);
   const [edit, setEdit] = useState(null);
   const [bulk, setBulk] = useState(false);
   const [scanMode, setScanMode] = useState(false);
   const [selected, setSelected] = useState(new Set());
+  const [cur, setCur] = useState(null);
 
   useEffect(() => {
     const id = params.get('id');
     if (id) api.get(`/articles/${id}`).then(setEdit);
   }, [params]);
 
+  const counts = useMemo(() => {
+    const n = { '': 0 };
+    for (const a of data || []) {
+      n[a.status] = (n[a.status] || 0) + 1;
+      if (!['retired', 'sold'].includes(a.status)) n['']++;
+    }
+    return n;
+  }, [data]);
+  const rows = useMemo(() => (data || []).filter((a) => (status ? a.status === status : !['retired', 'sold'].includes(a.status))), [data, status]);
+  const groups = useMemo(() => {
+    const g = new Map();
+    for (const c of cats || []) {
+      const k = c.group_name || 'Sonstiges';
+      if (!g.has(k)) g.set(k, []);
+      g.get(k).push(c);
+    }
+    return [...g.entries()];
+  }, [cats]);
+
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const printLabels = () => openPrint(`/print/labels?ids=${[...selected].join(',')}`);
+  const labelIds = selected.size ? [...selected] : cur ? [cur] : [];
+  const printLabels = () => openPrint(`/print/labels?ids=${labelIds.join(',')}`);
+  const openArticle = async (a) => a && setEdit(await api.get(`/articles/${a.id}`));
+  const newArticle = () => setEdit({ status: 'available', condition: 'gut', category_id: cat || '' });
+
+  useRowNav(rows, cur, setCur, openArticle);
+  useFKeys({
+    F9: { label: 'Bearbeiten', fn: () => openArticle(rows.find((a) => a.id === cur)), disabled: !cur, go: true },
+    F10: { label: 'Neuer Artikel', fn: newArticle, disabled: !can('manager') },
+    F11: { label: 'Etiketten', fn: printLabels, disabled: !labelIds.length },
+    F12: { label: 'Lager-Scan', fn: () => setScanMode(true) },
+  });
+
+  const tot = (cats || []).reduce((s, c) => ({ total: s.total + c.total, available: s.available + c.available, rented: s.rented + c.rented, service: s.service + c.in_service }), { total: 0, available: 0, rented: 0, service: 0 });
+  const catName = (cats || []).find((c) => c.id == cat)?.name;
 
   return (
-    <>
-      <PageHeader title="Inventar" sub={`${data?.length ?? '…'} Artikel${cat ? ' in ' + (cats || []).find((c) => c.id == cat)?.name : ''}`}>
-        {selected.size > 0 && <Button icon={Printer} onClick={printLabels}>{selected.size} Etiketten drucken</Button>}
-        <Button icon={ScanLine} onClick={() => setScanMode(true)}>Lager-Scan</Button>
-        {can('manager') && (
-          <Menu items={[
-            ['Serienanlage (viele Artikel)', Layers, () => setBulk(true)],
-            ['CSV-Export', Download, () => api.download('/articles/export.csv')]
-          ]} />
-        )}
-        {can('manager') && <Button variant="primary" size="lg" icon={Plus} onClick={() => setEdit({ status: 'available', condition: 'gut', category_id: cat || '' })}>Neuer Artikel</Button>}
-      </PageHeader>
-
-      <div className="cat-tiles mb">
-        <button className={`cat-tile ${!cat ? 'active' : ''}`} onClick={() => setCat('')}>
-          <span className="cat-tile-name">Alle Kategorien</span>
-          <span className="cat-tile-n">{(cats || []).reduce((s, c) => s + c.available, 0)} <small>frei</small></span>
-        </button>
-        {(cats || []).map((c) => (
-          <button key={c.id} className={`cat-tile ${cat == c.id ? 'active' : ''}`} style={{ '--c': c.color }} onClick={() => setCat(cat == c.id ? '' : c.id)}>
-            <span className="cat-tile-name"><i style={{ background: c.color }} />{c.name}</span>
-            <span className="cat-tile-n">{c.available} <small>von {c.total} frei</small></span>
-            <span className="bar"><i style={{ width: `${c.total ? (c.rented / c.total) * 100 : 0}%`, background: c.color }} /></span>
-          </button>
-        ))}
-      </div>
-
+    <div className="page fill">
       <div className="toolbar">
-        <SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe …" />
-        <FilterChips items={[['', 'Aktiv'], ...ART_STATUS]} value={status} onChange={setStatus} />
+        <span className="title"><Package size={18} /> Artikel</span>
+        <div className="vsep" />
+        {can('manager') && <TB icon={Plus} fk="F10" tone="go" onClick={newArticle}>Neu</TB>}
+        <TB icon={Pencil} fk="F9" disabled={!cur} onClick={() => openArticle(rows.find((a) => a.id === cur))}>Bearbeiten</TB>
+        {can('manager') && <TB icon={Layers} onClick={() => setBulk(true)}>Serienanlage</TB>}
+        <TB icon={Tags} fk="F11" disabled={!labelIds.length} onClick={printLabels}>{selected.size ? `${selected.size} Etiketten` : 'Etikett'}</TB>
+        <TB icon={ScanLine} fk="F12" onClick={() => setScanMode(true)}>Lager-Scan</TB>
+        {can('manager') && <TB icon={Download} onClick={() => api.download('/articles/export.csv')}>CSV-Export</TB>}
+        <div className="vsep" />
+        <div className="inv-stats">
+          <span>Bestand <b>{tot.total}</b></span>
+          <span className="green">frei <b>{tot.available}</b></span>
+          <span className="blue">verliehen <b>{tot.rented}</b></span>
+          <span className="amber">Service/defekt <b>{tot.service}</b></span>
+        </div>
       </div>
 
-      <Card pad={false}>
-        {loading && !data ? (
-          <Spinner />
-        ) : !data?.length ? (
-          <Empty title="Keine Artikel" />
-        ) : (
-          <div className="table-wrap" style={{ maxHeight: 'calc(100vh - 380px)' }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th style={{ width: 30 }}>
-                    <input type="checkbox" checked={selected.size === data.length} onChange={(e) => setSelected(e.target.checked ? new Set(data.map((a) => a.id)) : new Set())} />
-                  </th>
-                  <th>Barcode</th><th>Kategorie</th><th>Marke / Modell</th><th>Länge</th><th>Größe</th><th>Saison</th><th>Zustand</th><th>Status</th><th className="right">Einsätze</th><th className="right">Umsatz</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.map((a) => (
-                  <tr key={a.id} className="clickable" onClick={async () => setEdit(await api.get(`/articles/${a.id}`))}>
-                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} /></td>
-                    <td className="mono">{a.barcode}</td>
-                    <td><CategoryChip name={a.category_name} color={a.category_color} /></td>
-                    <td><b>{a.brand}</b> {a.model}</td>
-                    <td>{a.length_cm ? `${a.length_cm} cm` : ''}</td>
-                    <td>{a.size}</td>
-                    <td className="muted">{a.season}</td>
-                    <td className="muted">{a.condition}</td>
-                    <td><StatusBadge status={a.status} /></td>
-                    <td className="right">{a.rental_count}</td>
-                    <td className="right">{fmtMoney(a.revenue)}</td>
-                  </tr>
+      <div className="split split-3">
+        <Card title="Kategorien" icon={Layers} className="fill" pad={false}>
+          <div className="cat-list">
+            <button className={!cat ? 'active' : ''} onClick={() => setCat('')}>
+              <span>Alle Kategorien</span><span>{tot.available}/{tot.total}</span>
+            </button>
+            {groups.map(([g, list]) => (
+              <div key={g}>
+                <div className="cat-group">{g}</div>
+                {list.map((c) => (
+                  <button key={c.id} className={cat == c.id ? 'active' : ''} onClick={() => setCat(cat == c.id ? '' : c.id)} title={`${c.available} frei · ${c.rented} verliehen · ${c.in_service} Service`}>
+                    <i style={{ background: c.color }} />
+                    <span className="grow">{c.name}</span>
+                    <span><b className={c.available ? 'green' : 'red'}>{c.available}</b>/{c.total}</span>
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            ))}
           </div>
-        )}
-      </Card>
+        </Card>
+
+        <Card className="fill" pad={false}
+          title={<>{catName || 'Alle Artikel'} · {rows.length}</>} icon={Package}
+          actions={<Segmented value={status} onChange={setStatus} items={[['', 'Aktiv', counts['']], ...ART_STATUS.map(([k, l]) => [k, l, counts[k] || 0, k === 'defect' ? 'red' : null])]} />}>
+          <div className="list-filter row gap"><SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe, Seriennr. …  (↑ ↓ wählen, Enter öffnet)" autoFocus /></div>
+          <table className="table">
+            <thead>
+              <tr>
+                <th style={{ width: 28 }}>
+                  <input type="checkbox" checked={rows.length > 0 && selected.size === rows.length} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((a) => a.id)) : new Set())} />
+                </th>
+                <th>Barcode</th><th>Kategorie</th><th>Marke</th><th>Modell</th><th className="num">Länge</th><th>Größe</th><th>Saison</th><th>Zustand</th><th>Lagerplatz</th><th>Status</th><th className="num">Einsätze</th><th className="num">Umsatz</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((a) => (
+                <tr key={a.id} className={`clickable ${cur === a.id ? 'sel' : ''} ${['retired', 'sold'].includes(a.status) ? 'row-muted' : ''}`} onClick={() => setCur(a.id)} onDoubleClick={() => openArticle(a)}>
+                  <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} /></td>
+                  <td className="mono">{a.barcode}</td>
+                  <td><CategoryChip name={a.category_name} color={a.category_color} /></td>
+                  <td className="strong">{a.brand}</td>
+                  <td>{a.model}</td>
+                  <td className="num">{a.length_cm ? `${a.length_cm} cm` : ''}</td>
+                  <td>{a.size}</td>
+                  <td className="muted">{a.season}</td>
+                  <td className="muted">{a.condition}</td>
+                  <td className="muted">{a.location}</td>
+                  <td><StatusBadge status={a.status} /></td>
+                  <td className="num">{a.rental_count}</td>
+                  <td className="num">{fmtMoney(a.revenue)}</td>
+                </tr>
+              ))}
+              {!rows.length && <tr className="empty-row"><td colSpan={13}>{loading ? 'Lade …' : 'Keine Artikel'}</td></tr>}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr><td colSpan={11}>{rows.length} Artikel{selected.size ? ` · ${selected.size} markiert` : ''}</td><td className="num">{rows.reduce((s, a) => s + (a.rental_count || 0), 0)}</td><td className="num">{fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</td></tr>
+              </tfoot>
+            )}
+          </table>
+        </Card>
+      </div>
 
       <ArticleModal value={edit} cats={cats} onClose={() => { setEdit(null); if (params.get('id')) setParams({}); }} />
       <BulkModal open={bulk} cats={cats} onClose={() => setBulk(false)} />
       <StatusScanModal open={scanMode} onClose={() => setScanMode(false)} />
-    </>
+    </div>
   );
 }
 
@@ -139,7 +186,7 @@ function ArticleModal({ value, cats, onClose }) {
       open
       onClose={onClose}
       title={a.id ? `Artikel ${a.barcode}` : 'Neuer Artikel'}
-      width={860}
+      width={780}
       footer={<>{a.id && <Button icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett</Button>}<div className="grow" /><Button onClick={onClose}>Schließen</Button>{can('manager') && <Button variant="primary" loading={busy} onClick={save}>Speichern</Button>}</>}
     >
       {a.id && (
@@ -150,22 +197,23 @@ function ArticleModal({ value, cats, onClose }) {
       )}
       {tab === 'data' && (
         <>
-          <div className="form-grid">
-            <Field label="Barcode *"><Input autoFocus={!a.id} {...f('barcode')} /></Field>
-            <Field label="Kategorie *"><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
-            <Field label="Marke"><Input {...f('brand')} /></Field>
-            <Field label="Modell"><Input {...f('model')} /></Field>
-            <Field label="Länge cm"><Input type="number" {...f('length_cm')} /></Field>
-            <Field label="Größe"><Input {...f('size')} placeholder="z.B. 27,5 MP / M" /></Field>
-            <Field label="Seriennummer"><Input {...f('serial_no')} /></Field>
-            <Field label="Saison"><Input {...f('season')} placeholder="2026/27" /></Field>
-            <Field label="Kaufdatum"><Input type="date" {...f('purchase_date')} /></Field>
-            <Field label="Einkaufspreis €"><Input type="number" {...f('purchase_price')} /></Field>
-            <Field label="Status"><Select options={ART_STATUS} {...f('status')} disabled={a.status === 'rented' || !can('manager')} /></Field>
-            <Field label="Zustand"><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} /></Field>
-            <Field label="Lagerplatz"><Input {...f('location')} /></Field>
+          <div className="frm">
+            <label>Barcode *</label><Input autoFocus={!a.id} {...f('barcode')} />
+            <label>Kategorie *</label><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} />
+            <label>Marke</label><Input {...f('brand')} />
+            <label>Modell</label><Input {...f('model')} />
+            <label>Länge cm</label><Input type="number" {...f('length_cm')} />
+            <label>Größe</label><Input {...f('size')} placeholder="z.B. 27,5 MP / M / L" />
+            <label>Seriennummer</label><Input {...f('serial_no')} />
+            <label>Saison</label><Input {...f('season')} placeholder="2026/27" />
+            <label>Kaufdatum</label><Input type="date" {...f('purchase_date')} />
+            <label>Einkaufspreis €</label><Input type="number" {...f('purchase_price')} />
+            <label>Status</label><Select options={ART_STATUS} {...f('status')} disabled={a.status === 'rented' || !can('manager')} />
+            <label>Zustand</label><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} />
+            <label>Lagerplatz</label><Input {...f('location')} />
+            <span /><span />
+            <label>Notizen</label><textarea className="input span3" rows={2} {...f('notes')} />
           </div>
-          <Field label="Notizen" className="mt"><textarea className="input" {...f('notes')} /></Field>
           {a.id && (
             <div className="row gap-l mt muted small">
               <span>{a.rental_count} Einsätze</span><span>{a.rental_days} Miettage</span><span>Umsatz {fmtMoney(a.revenue)}</span>
@@ -220,16 +268,16 @@ function BulkModal({ open, cats, onClose }) {
   return (
     <Modal open={open} onClose={onClose} title="Serienanlage (z.B. Neuware einer Saison)" width={720}
       footer={<><Button onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={save}>Anlegen</Button></>}>
-      <div className="form-grid">
-        <Field label="Kategorie *"><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
-        <Field label="Start-Barcode *" hint="z.B. SKI2027-0001"><Input {...f('start_barcode')} /></Field>
-        <Field label="Anzahl je Größe"><Input type="number" {...f('count')} /></Field>
-        <Field label="Marke"><Input {...f('brand')} /></Field>
-        <Field label="Modell"><Input {...f('model')} /></Field>
-        <Field label="Länge cm"><Input type="number" {...f('length_cm')} /></Field>
-        <Field label="Größen (Komma)" hint="z.B. 25,5 MP, 26,5 MP"><Input {...f('sizes')} /></Field>
-        <Field label="Saison"><Input {...f('season')} /></Field>
-        <Field label="EK-Preis €"><Input type="number" {...f('purchase_price')} /></Field>
+      <div className="frm">
+        <label>Kategorie *</label><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} />
+        <label>Start-Barcode *</label><Input {...f('start_barcode')} placeholder="z.B. SKI2027-0001" />
+        <label>Anzahl je Größe</label><Input type="number" {...f('count')} />
+        <label>Marke</label><Input {...f('brand')} />
+        <label>Modell</label><Input {...f('model')} />
+        <label>Länge cm</label><Input type="number" {...f('length_cm')} />
+        <label>Größen (Komma)</label><Input {...f('sizes')} placeholder="z.B. 25,5 MP, 26,5 MP" />
+        <label>Saison</label><Input {...f('season')} />
+        <label>EK-Preis €</label><Input type="number" {...f('purchase_price')} />
       </div>
       <p className="muted small mt">Barcodes werden fortlaufend vergeben, belegte Nummern werden übersprungen.</p>
     </Modal>
