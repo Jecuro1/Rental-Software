@@ -181,10 +181,10 @@ function ArticleModal({ value, cats, onClose }) {
       onClose={onClose}
       title={a.id ? `Artikel ${a.barcode}` : 'Neuer Artikel'}
       width={780}
-      footer={<>{a.id && <Button icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett</Button>}<div className="grow" /><Button onClick={onClose}>Schließen</Button>{can('manager') && <Button variant="primary" loading={busy} onClick={save}>Speichern</Button>}</>}
+      footer={<>{a.id && <Button icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett</Button>}<div className="grow" /><Button onClick={onClose}>{can('manager') ? 'Abbrechen' : 'Schließen'}</Button>{can('manager') && <Button variant="primary" loading={busy} onClick={save}>Speichern</Button>}</>}
     >
       {a.id && (
-        <div className="row between mb">
+        <div className="row between mb art-tabs">
           <Tabs tabs={[['data', 'Stammdaten'], ['history', 'Verleih-Historie', a.history?.length], ['service', 'Werkstatt', a.services?.length]]} value={tab} onChange={setTab} />
           <div style={{ color: 'var(--text)' }}><Barcode value={a.barcode} height={34} /></div>
         </div>
@@ -201,7 +201,7 @@ function ArticleModal({ value, cats, onClose }) {
             <label>Seriennummer</label><Input {...f('serial_no')} />
             <label>Saison</label><Input {...f('season')} placeholder="2026/27" />
             <label>Kaufdatum</label><Input type="date" {...f('purchase_date')} />
-            <label>Einkaufspreis €</label><Input type="number" {...f('purchase_price')} />
+            <label>Einkaufspreis</label><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span>
             <label>Status</label><Select options={ART_STATUS} {...f('status')} disabled={a.status === 'rented' || !can('manager')} />
             <label>Zustand</label><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} />
             <label>Lagerplatz</label><Input {...f('location')} />
@@ -260,7 +260,7 @@ function BulkModal({ open, cats, onClose }) {
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Serienanlage (z.B. Neuware einer Saison)" width={720}
+    <Modal open={open} onClose={onClose} title="Serienanlage" width={720}
       footer={<><Button onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={save}>Anlegen</Button></>}>
       <div className="frm">
         <label>Kategorie *</label><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} />
@@ -271,9 +271,9 @@ function BulkModal({ open, cats, onClose }) {
         <label>Länge cm</label><Input type="number" {...f('length_cm')} />
         <label>Größen (Komma)</label><Input {...f('sizes')} placeholder="z.B. 25,5 MP, 26,5 MP" />
         <label>Saison</label><Input {...f('season')} />
-        <label>EK-Preis €</label><Input type="number" {...f('purchase_price')} />
+        <label>EK-Preis</label><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span>
       </div>
-      <p className="muted small mt">Barcodes werden fortlaufend vergeben, belegte Nummern werden übersprungen.</p>
+      <p className="muted small mt">Für Neuware einer Saison: Barcodes werden fortlaufend vergeben, belegte Nummern werden übersprungen.</p>
     </Modal>
   );
 }

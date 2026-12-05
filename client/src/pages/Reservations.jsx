@@ -55,7 +55,13 @@ export default function Reservations() {
   const counts = useMemo(() => {
     const list = data || [];
     const d = (r) => r.start_at.slice(0, 10);
-    return { today: list.filter((r) => d(r) <= todayKey && ['open', 'confirmed'].includes(r.status)).length, tomorrow: list.filter((r) => d(r) === tomorrowKey).length };
+    const active = (r) => ['open', 'confirmed'].includes(r.status);
+    // „Heute“ zeigt heutige und überfällige Abholungen – angezeigt getrennt: heute (wie die Statusleiste) + rot überfällig
+    return {
+      today: list.filter((r) => d(r) === todayKey && active(r)).length,
+      late: list.filter((r) => d(r) < todayKey && active(r)).length,
+      tomorrow: list.filter((r) => d(r) === tomorrowKey).length
+    };
   }, [data, todayKey, tomorrowKey]);
 
   useEffect(() => {
@@ -102,7 +108,9 @@ export default function Reservations() {
 
       <div className={`res-grid ${showAvail ? 'with-avail' : ''}`}>
         <Card className="fill res-list" pad={false} title={`Abholungen · ${rows.length}`} icon={CalendarDays}
-          actions={<Segmented value={filter} onChange={setFilter} items={DAY_FILTERS.map(([v, l]) => [v, l, v === 'today' ? counts.today : v === 'tomorrow' ? counts.tomorrow : null, v === 'today' ? 'red' : null])} />}>
+          actions={<Segmented value={filter} onChange={setFilter} items={DAY_FILTERS.map(([v, l]) => v === 'today'
+            ? [v, l, counts.today, null, counts.late > 0 && <span className="n red">+{counts.late}</span>, counts.late > 0 ? `${counts.today} heute, ${counts.late} überfällig (Abholung vor heute)` : undefined]
+            : [v, l, v === 'tomorrow' ? counts.tomorrow : null])} />}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} placeholder="Name, Res.-Nr., Hotel …  (↑ ↓ wählen, Enter = Ausgeben)" /></div>
           <table className="table">
             <thead>
@@ -195,7 +203,7 @@ export function AvailabilityStrip() {
   useEffect(load, []);
   useLive(['rentals', 'reservations', 'articles'], load);
   return (
-    <Card title={<>Verfügbarkeit <span className="muted head-sub">frei je Tag</span></>} icon={BarChart3} pad={false} className="fill res-avail"
+    <Card title={<>Verfügbarkeit <span className="muted head-sub">frei je Tag{rows?.[0] ? ` · ${rows[0].cats.length} Kategorien` : ''}</span></>} icon={BarChart3} pad={false} className="fill res-avail"
       actions={<><span className="legend-chip red"><i />ausgebucht</span><span className="legend-chip amber"><i />knapp</span></>}>
       {!rows ? <div className="muted center" style={{ padding: 20 }}>Lade …</div> : (
         <table className="table avail-table">
@@ -298,7 +306,7 @@ export function ReservationModal({ value, onClose, onSaved }) {
       </div>
       <div className="frm-sec mt">Positionen</div>
       <table className="table">
-        <thead><tr><th>Person</th><th>Kategorie</th><th className="num">Stk.</th><th className="num">Größe cm</th><th className="num">kg</th><th className="num">Schuh</th><th>Typ</th><th /></tr></thead>
+        <thead><tr><th>Person</th><th>Kategorie</th><th className="num">Stk.</th><th className="num">Größe</th><th className="num">Gewicht</th><th className="num">Schuh</th><th>Typ</th><th /></tr></thead>
         <tbody>
           {r.lines.map((l, i) => (
             <tr key={i}>
@@ -317,7 +325,7 @@ export function ReservationModal({ value, onClose, onSaved }) {
       <Button size="sm" className="mt" icon={Plus} onClick={() => setR({ ...r, lines: [...r.lines, { person_name: r.lines.at(-1)?.person_name || '', category_id: '', quantity: 1 }] })}>Position hinzufügen</Button>
       <div className="frm mt">
         <label>Notiz</label><Input className="span3" value={r.notes} onChange={(e) => setR({ ...r, notes: e.target.value })} />
-        {!r.id && <><label>Anzahlung €</label><Input type="number" value={r.prepaid} onChange={(e) => setR({ ...r, prepaid: e.target.value })} /></>}
+        {!r.id && <><label>Anzahlung</label><span className="money-in"><i>€</i><Input type="number" className="right" value={r.prepaid} onChange={(e) => setR({ ...r, prepaid: e.target.value })} /></span></>}
         {!r.id && <><label>Zahlart</label><Select value={r.prepaid_method} onChange={(e) => setR({ ...r, prepaid_method: e.target.value })} options={PAY_METHODS} /></>}
       </div>
     </Modal>

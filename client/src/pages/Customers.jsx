@@ -127,15 +127,19 @@ export default function Customers() {
         <Card title={`Kundenliste · ${rows.length}${rows.length >= 300 ? '+' : ''}`} icon={Users} className="fill cust-list" pad={false}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} onKeyDown={onSearchKey} autoFocus placeholder="Name, Telefon, E-Mail, Hotel, Kd.-Nr. …" /></div>
           <table className="table">
-            <thead><tr><th>Kd.-Nr.</th><th>Name</th><th>Telefon</th><th>Hotel</th><th>Ort</th><th className="num" title="Laufende (offene) Verträge – Anzahl">Laufend</th></tr></thead>
+            <thead><tr><th>Kd.-Nr.</th><th>Name<span className="cl-sub-h"> · Hotel, Ort</span></th><th>Telefon</th><th>Hotel</th><th>Ort</th><th className="num" title="Laufende (offene) Verträge – Anzahl">Laufend</th></tr></thead>
             <tbody>
               {rows.map((c) => (
                 <tr key={c.id} className={`clickable ${sel === c.id && !isNew ? 'sel' : ''} ${c.blocked ? 'row-danger' : ''}`} onClick={() => select(c.id)} onDoubleClick={() => !c.blocked && nav(`/?customer=${c.id}`)}>
                   <td className="mono">{c.customer_no}</td>
-                  <td className="strong">{customerName(c)}{c.blocked ? ' ⛔' : ''}</td>
+                  <td className="strong cl-name">
+                    {customerName(c)}{c.blocked ? ' ⛔' : ''}
+                    {/* bei schmalem Bildschirm entfallen die Spalten Hotel/Ort – die Angaben stehen dann hier unter dem Namen */}
+                    {(c.hotel || c.city) && <span className="cl-sub" title={[c.hotel, c.city].filter(Boolean).join(' · ')}>{[c.hotel, c.city].filter(Boolean).join(' · ')}</span>}
+                  </td>
                   <td className="nowrap">{c.phone || ''}</td>
-                  <td className="ellipsis" style={{ maxWidth: 130 }}>{c.hotel || ''}</td>
-                  <td className="ellipsis" style={{ maxWidth: 110 }}>{c.city || ''}</td>
+                  <td className="ellipsis" style={{ maxWidth: 130 }} title={c.hotel || undefined}>{c.hotel || ''}</td>
+                  <td className="ellipsis" style={{ maxWidth: 110 }} title={c.city || undefined}>{c.city || ''}</td>
                   <td className="num">{c.open_rentals > 0 ? <span title={`${c.open_rentals} laufende Verträge`}><Badge color="blue">{c.open_rentals}</Badge></span> : ''}</td>
                 </tr>
               ))}

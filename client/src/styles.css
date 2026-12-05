@@ -350,6 +350,10 @@ p { margin: 0 0 6px; }
 .live-dot { display: inline-flex; align-items: center; gap: 7px; }
 .live-dot i { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; box-shadow: 0 0 0 3px rgb(239 68 68 / 20%); }
 .live-dot.on i { background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 20%); }
+/* getrennt: nie nur Farbe – Text in Warnton (breit: „Getrennt – verbinde …“, Schiene: „Getrennt“) */
+.sb-st-main .live-dot.off { color: #fca5a5; }
+.sb-st-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sb-st-short { display: none; }
 
 /* ---------- Arbeitsfläche ---------- */
 .workspace { min-height: 0; overflow: auto; padding: 16px 18px; }
@@ -689,8 +693,29 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 @keyframes fadein { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.985); } }
 
-.toasts { position: fixed; right: 20px; bottom: 80px; display: flex; flex-direction: column; gap: 8px; z-index: 200; }
-.toast { display: flex; align-items: center; gap: 10px; min-width: 280px; max-width: 460px; padding: 12px 16px; border-radius: 12px; background: #0f172a; color: white; box-shadow: var(--shadow-lg); font-weight: 550; border: 1px solid rgb(255 255 255 / 8%); animation: pop 160ms ease; }
+/* Meldungen wie eine Statuszeile: unten links in der Aktionsleiste, solange sie stehen anstelle der Kennzahlen.
+   Dort liegen weder Daten noch Hauptaktionen – nie über Abrechnung, Rabatt, „Abschließen“, Kartenköpfen
+   oder dem Scanfeld. Mehrere Meldungen stapeln nach oben, sichtbar sind die zwei neuesten (die neueste unten).
+   Breite: bis knapp vor die F-Tasten (Verleih hat die breitesten, ca. 750 px inkl. Rand). */
+.toasts {
+  position: fixed; left: calc(var(--sb-w) + 18px); bottom: 9px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  z-index: 200; pointer-events: none;
+}
+.toast {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px; min-width: 260px; max-width: min(560px, calc(100vw - var(--sb-w) - 790px));
+  padding: 12px 16px; border-radius: 12px; background: #0f172a; color: white; box-shadow: 0 10px 28px rgb(15 23 42 / 22%), 0 2px 6px rgb(15 23 42 / 12%);
+  font-weight: 550; border: 1px solid rgb(255 255 255 / 8%); animation: pop 160ms ease;
+}
+/* nur die neueste Meldung – so bleibt sie in der Aktionsleiste und verdeckt nie Tabelle oder Summe */
+.toast:not(:last-child) { display: none; }
+body:has(.toasts > .toast) .dock-stats { visibility: hidden; }
+/* Dunkel: Meldung heller als die Aktionsleiste, sonst verschwimmt sie mit ihr */
+[data-theme='dark'] .toast:not(.toast-error) { background: #2a3754; border-color: rgb(255 255 255 / 12%); box-shadow: 0 10px 28px rgb(0 0 0 / 55%); }
+/* Dialog offen: oben mittig am Rand, über dem Dialogkopf – nur die neueste Meldung, damit nichts
+   auf Titel oder Felder des Dialogs rutscht; einzeilig breit genug für „Artikel … nicht gefunden“ */
+body:has(.modal-backdrop) .toasts { top: 10px; bottom: auto; left: 50%; transform: translateX(-50%); align-items: center; }
+body:has(.modal-backdrop) .toast { max-width: 560px; }
+body:has(.modal-backdrop) .toast:not(:last-child) { display: none; }
 .toast-error { background: #991b1b; }
 .toast-success svg { color: #34d399; }
 .toast-warn svg { color: #fbbf24; }
@@ -714,6 +739,9 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 
 .barcode { max-width: 100%; }
 .barcode text { fill: currentColor; }
+/* Strichcode am Bildschirm immer auf weißem Etikett – im dunklen Design sonst schwarze Striche auf Dunkelblau */
+.modal .barcode { display: block; box-sizing: content-box; padding: 6px 9px 4px; background: #fff; border-radius: 6px; box-shadow: 0 0 0 1px var(--border); }
+.modal .barcode text { fill: #111827; }
 
 .bar { height: 8px; border-radius: 99px; background: var(--panel-3); overflow: hidden; display: flex; }
 .bar > i { display: block; height: 100%; border-radius: 99px; }
@@ -722,6 +750,14 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .list-item:last-child { border-bottom: none; }
 .list-item.clickable { cursor: pointer; }
 .list-item.clickable:hover { background: var(--hover); }
+/* Kundensuche: Trefferliste schwebt sichtbar über der Karte – die „Offenen Abholungen“ darunter
+   lesen sich nicht als weitere Treffer. Dunkel: hellere Fläche, feine helle Kante, kräftiger Schatten. */
+.cust-drop { box-shadow: var(--shadow-lg); }
+[data-theme='dark'] .cust-drop { background: #253150; border-color: rgb(255 255 255 / 13%); box-shadow: 0 22px 50px rgb(0 0 0 / 72%), 0 4px 12px rgb(0 0 0 / 45%); }
+[data-theme='dark'] .cust-drop .list-item.clickable:hover { background: rgb(255 255 255 / 5%); }
+/* Verleih: solange Treffer offen sind, treten die Abholungen darunter zurück */
+.pickups { transition: opacity var(--ease); }
+.card:has(.cust-drop) .pickups { opacity: 0.4; }
 
 .alert { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: var(--radius-s); background: var(--amber-soft); color: var(--amber); font-weight: 600; border: 1px solid color-mix(in srgb, var(--amber) 22%, transparent); }
 .alert.red { background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 22%, transparent); }
@@ -877,6 +913,14 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .table td.row-acts .btn + .btn { margin-left: 4px; }
 .table th.row-acts { width: 1%; }
 .rd-persons .pl-gap { padding-left: 24px; }
+/* Dialog-Formulare: Beschriftung über dem Feld – wie „Kunde bearbeiten“. Nur CSS, gleiche Struktur:
+   die Beschriftungsspalte ist 0 breit, die Beschriftung steht in der Lücke über ihrem Feld. */
+.modal .frm { --lg: 7px; grid-template-columns: 0 minmax(0, 1fr) 0 minmax(0, 1fr); column-gap: var(--lg); row-gap: 28px; padding-top: 20px; margin-left: calc(-1 * var(--lg)); }
+.modal .frm.one { grid-template-columns: 0 minmax(0, 1fr); }
+.modal .frm > label:not(.check) {
+  align-self: start; justify-self: start; position: relative; left: var(--lg); margin-top: -20px; height: 16px;
+  line-height: 16px; text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap;
+}
 .frm-sec { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 650; color: var(--text); padding: 8px 0 2px; }
 .frm-sec::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .frm-sec:first-child { padding-top: 0; }
@@ -989,17 +1033,25 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .verleih > .head-row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--gap); }
 .verleih > .head-row.one { grid-template-columns: minmax(0, 1fr); }
 /* Kopfleiste (Kunde gewählt): Kunde im Kartenkopf, Mietzeitraum als eine Zeile darunter */
-.vhead > .card-head h3 { flex: 1 1 auto; }
+/* Nichts wird abgeschnitten: Abzeichen (Gesperrt, Stammrabatt, Reservierung) und Kontaktdaten
+   brechen bei Platzmangel in eine weitere Zeile um – der Kopf wird dann etwas höher. */
+.vhead > .card-head h3 { flex: 1 1 auto; white-space: normal; overflow: visible; }
+.vhead > .card-head h3 > .card-title { flex: 1 1 auto; overflow: visible; }
 .vh-who { display: flex; align-items: center; gap: 9px; min-width: 0; font-weight: 500; }
-.vh-who > * { flex: none; }
+.vh-who > .avatar-c { flex: none; }
+/* Name, Nummer, Abzeichen und Kontaktdaten: Folgezeilen beginnen bündig unter dem Namen */
+.vh-body { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px; }
+.vh-body > * { flex: none; }
 .vh-who .avatar-c { width: 30px; height: 30px; font-size: 11.5px; }
-.vh-name { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
-.vh-meta { flex: 1 1 auto !important; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; height: 20px; overflow: hidden; margin-left: 6px; color: var(--text-2); font-size: 13px; font-weight: 550; }
-.vh-meta > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: 20px; }
+.vh-name { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vh-meta { flex: 1 1 auto !important; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin-left: 2px; color: var(--text-2); font-size: 13px; font-weight: 550; }
+.vh-meta > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-height: 20px; max-width: 100%; }
 .vh-meta svg { color: var(--faint); flex: none; }
 .vh-meta i { color: var(--faint); font-weight: 500; }
 .vhead .cust-hint { margin-top: 8px; }
-.zeit.zeit-row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+/* Zeile bricht um, wenn der Platz nicht reicht (z.B. 1280 px oder breite Seitenleiste bei 1501 px):
+   die Schnellwahl rutscht dann in die zweite Zeile, statt unter die Abrechnungsspalte zu laufen */
+.zeit.zeit-row { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
 .zeit-row > label:not(.days-tile) { display: flex; flex-direction: column; justify-content: center; line-height: 1.2; font-size: 12.5px; color: var(--muted); font-weight: 550; }
 .zeit-row > label small { font-size: 12px; font-weight: 650; color: var(--text-2); white-space: nowrap; }
 .zeit-row > .zl-a { order: 1; }
@@ -1007,7 +1059,8 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .zeit-row > .zl-b { order: 3; margin-left: 10px; }
 .zeit-row > .zi-b { order: 4; }
 .zeit.zeit-row > .zl-c { display: none; }
-.zeit-row > .input { flex: 0 1 214px; min-width: 198px; height: 34px; }
+/* Grundbreite = Mindestbreite: erst wird die Lücke genutzt, umgebrochen wird erst, wenn auch 198 px nicht mehr passen */
+.zeit-row > .input { flex: 1 1 198px; min-width: 198px; max-width: 214px; height: 34px; }
 .zeit.zeit-row > .days-tile { order: 5; flex-direction: row; align-self: center; height: 34px; padding: 0 12px 0 6px; gap: 3px; margin-left: 10px; flex: none; }
 .zeit.zeit-row .days-tile .input { width: 34px; height: 30px; font-size: 18px; padding: 0; }
 .zeit.zeit-row .days-tile > span { font-size: 12.5px; }
@@ -1079,6 +1132,8 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .money-in { position: relative; display: flex; min-width: 0; }
 .money-in > i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-style: normal; font-weight: 600; color: var(--muted); pointer-events: none; }
 .money-in > .input { padding-left: 24px; font-variant-numeric: tabular-nums; }
+.money-in > input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
+.money-in > input[type='number']::-webkit-inner-spin-button, .money-in > input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .flash-ok td { animation: flashok 0.9s ease-out; }
 @keyframes flashok { from { background: color-mix(in srgb, var(--success) 22%, var(--panel)); } }
 .wanted-row td { color: var(--muted); font-style: italic; background: repeating-linear-gradient(135deg, transparent 0 7px, var(--panel-3) 7px 14px) !important; cursor: pointer; }
@@ -1089,7 +1144,9 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .today-mini span { font-size: 11.5px; color: var(--muted); line-height: 1.2; }
 .today-mini .red b { color: var(--red); }
 .today-mini .amber b { color: var(--amber); }
-.time-box { display: inline-grid; place-items: center; min-width: 50px; height: 24px; padding: 0 7px; border-radius: 7px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 12.5px; }
+.time-box { display: inline-grid; place-items: center; min-width: 50px; height: 24px; padding: 0 7px; border-radius: 7px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+/* Abholung überfällig (vor heute): roter Ton + Datum, wie in Reservierungen */
+.time-box.late { background: var(--red-soft); color: var(--red); }
 .pickups { margin-top: 12px; }
 .pickups .table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .pickups .table td { height: 40px; }
@@ -1159,6 +1216,7 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
    Kunden / Artikel / Reservierungen / Kasse
    ===================================================================== */
 .cust-split { grid-template-columns: minmax(420px, 0.95fr) minmax(0, 1.25fr); }
+.cust-list .cl-sub, .cust-list .cl-sub-h { display: none; }
 .cust-detail { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; }
 .cust-detail > .card.fill { flex: 1; min-height: 180px; }
 .cat-group { font-size: 11.5px; font-weight: 650; color: var(--faint); padding: 12px 14px 4px; }
@@ -1182,6 +1240,16 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 /* Verfügbarkeit: Höhe = Kopfzeile + ganze Zeilen (keine halb abgeschnittene Zeile), Rest scrollt in der Karte */
 .res-grid.with-avail { grid-template-rows: minmax(0, 1fr) auto; }
 .res-avail > div:last-child { max-height: calc(36px + 30px * 10); }
+/* Verfügbarkeit: sichtbarer Hinweis „weitere Kategorien“ am unteren Rand, solange die Tabelle weiter scrollt
+   (scroll-getrieben wie der Auslauf; passt alles hinein, bleibt der Hinweis unsichtbar) */
+@keyframes more-hint { from, 92% { opacity: 1; } to { opacity: 0; } }
+.card.fill.res-avail > div:last-child { -webkit-mask-image: none; mask-image: none; animation: none; }
+.res-avail > div:last-child::after {
+  content: '▾  weitere Kategorien – scrollen'; position: sticky; bottom: 0; z-index: 2; display: block; height: 32px; margin-top: -32px;
+  padding-top: 13px; text-align: center; font-size: 11.5px; font-weight: 650; color: var(--text-2); pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--panel) 45%);
+  opacity: 0; animation: more-hint linear both; animation-timeline: scroll(nearest block);
+}
 .res-grid > .res-list { grid-column: 1; grid-row: 1; }
 .res-grid > .res-detail { grid-column: 2; grid-row: 1 / -1; }
 .res-grid > .res-avail { grid-column: 1; grid-row: 2; }
@@ -1345,7 +1413,21 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .pin-users { display: flex; gap: 6px; flex-wrap: wrap; }
 @media (max-width: 820px) { .login-win { grid-template-columns: 1fr; } .login-side { display: none; } }
 
-.sig-pad { border: 1.5px dashed var(--border-strong); border-radius: 12px; background: var(--panel-2); touch-action: none; width: 100%; height: 160px; cursor: crosshair; }
+/* Unterschrift: weißes „Papier“ mit Linie und Hinweis (nur Hintergrund, nicht im gespeicherten Bild) */
+.sig-paper { position: relative; border-radius: 12px; background: #fff; border: 1.5px dashed #cbd5e1; overflow: hidden; }
+.sig-pad { position: relative; z-index: 1; display: block; width: 100%; height: 160px; border: none; background: transparent; touch-action: none; cursor: crosshair; }
+.sig-hint { position: absolute; left: 0; right: 0; top: 38%; transform: translateY(-50%); text-align: center; color: #94a3b8; font-size: 15px; font-weight: 550; letter-spacing: 0.01em; pointer-events: none; transition: opacity var(--ease); }
+.sig-paper.signed .sig-hint { opacity: 0; }
+.sig-line { position: absolute; left: 32px; right: 32px; bottom: 36px; border-bottom: 1.5px solid #cbd5e1; pointer-events: none; }
+.sig-line b { position: absolute; left: 2px; bottom: 2px; font-size: 20px; line-height: 1; font-weight: 500; color: #94a3b8; }
+/* Knöpfe im Fußband wie bei allen Dialogen (bis an den Dialogrand) */
+.sig-foot { display: flex; align-items: center; gap: 8px; margin: 4px -20px -18px; padding: 12px 20px; border-top: 1px solid var(--border-2); background: var(--panel-2); }
+/* Dunkel: kein weißer Block im dunklen Dialog – etwas hellere Fläche als die Karte, helle Tinte.
+   Die Tinte wird nur in der Anzeige umgefärbt (CSS-Filter); gespeichert wird unverändert dunkle Tinte auf transparent. */
+[data-theme='dark'] .sig-paper { background: #1f2a42; border: 1px dashed rgb(255 255 255 / 20%); border-radius: 10px; box-shadow: inset 0 1px 4px rgb(0 0 0 / 35%); }
+[data-theme='dark'] .sig-pad { filter: invert(1) hue-rotate(180deg); }
+[data-theme='dark'] .sig-hint, [data-theme='dark'] .sig-line b { color: #7f8da6; }
+[data-theme='dark'] .sig-line { border-bottom-color: rgb(255 255 255 / 22%); }
 
 /* =====================================================================
    Kompakte Bildschirme (z.B. 1366 × 768)
@@ -1388,11 +1470,18 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
   .sb-st-txt, .clk-d, .sb-user-txt { display: none; }
   .sb-st-main { grid-row: 2; grid-column: 1 / -1; flex: none; flex-direction: row; align-items: center; justify-content: center; gap: 7px; }
   .sb-st-main .live-dot { gap: 0; }
+  /* Server getrennt: Uhr weicht dem Hinweis „Getrennt“ (rote Pille, Punkt + Text) */
+  .sb-st-main .live-dot.off { gap: 5px; padding: 2px 7px 2px 6px; border-radius: 999px; background: rgb(239 68 68 / 18%); box-shadow: inset 0 0 0 1px rgb(248 113 113 / 30%); }
+  .live-dot.off .sb-st-short { display: inline; font-size: 10.5px; font-weight: 700; letter-spacing: 0; color: #fecaca; }
+  .sb-st-main:has(.live-dot.off) .sb-clock { display: none; }
   .sb-clock { padding: 0; font-weight: 600; color: var(--sb-text); font-size: 12px; font-variant-numeric: tabular-nums; }
   .sb-avatar { grid-row: 3; grid-column: 1 / -1; width: 34px; height: 34px; margin-top: 4px; }
   .sb-theme { grid-row: 4; grid-column: 1; justify-self: end; }
   .sb-logout { grid-row: 4; grid-column: 2; justify-self: start; }
   .dock { padding: 0 12px; height: 60px; gap: 10px; }
+  /* Meldungen in der Aktionsleiste: bündig mit den Kennzahlen, bis knapp vor die F-Tasten (Verleih ca. 715 px) */
+  .toasts { left: calc(var(--sb-w) + 12px); bottom: 9px; }
+  .toast { min-width: 240px; max-width: min(520px, calc(100vw - var(--sb-w) - 740px)); padding: 10px 14px; }
   .fkeys { gap: 6px; }
   .fkey { min-width: 132px; height: 42px; padding-right: 12px; font-size: 13px; }
   .stat-pill { padding: 0 9px; font-size: 12px; }
@@ -1414,10 +1503,7 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
   /* kritische Aktionen behalten immer ihren Text */
   .tbtn.compact:is(.go, .primary, .danger) { width: auto; padding: 0 8px; }
   .tbtn.compact:is(.go, .primary, .danger) > span { display: inline; }
-  /* Aktionen, die unten in der Aktionsleiste beschriftet mit F9–F12 stehen: oben nur als Symbol (Tooltip nennt Taste) */
-  .toolbar .tbtn.dock-dup:not(.go):not(.primary):not(.danger) { position: relative; padding: 0; width: 36px; justify-content: center; }
-  /* Beschriftung bleibt im Knopf (Bildschirmleser, Tests über den Text), aber unsichtbar über der Fläche */
-  .toolbar .tbtn.dock-dup:not(.go):not(.primary):not(.danger) > span { position: absolute; inset: 0; opacity: 0; overflow: hidden; font-size: 1px; color: transparent; }
+  /* Aktionen mit F9–F12 behalten auch kompakt ihre (ggf. kurze) Beschriftung – keine Symbol-Rätsel */
   .tbtn.has-short > .tb-long { display: none; }
   .tbtn.has-short > .tb-short { display: inline; }
   /* Nebenaktionen wandern hinter „Mehr“ – alle Knöpfe bleiben Symbol + Text nebeneinander */
@@ -1444,9 +1530,11 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
   /* Liste „Offen“: Kunde kürzt mit …, damit Rückgabe bis, Art. und der offene Betrag sichtbar bleiben */
   .ret-list .table td:nth-child(2) { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .rd-items .t-long { display: none; }
-  .rd-c .row-acts .lbl-wide { display: none; }
+  /* Vertrag-Detail: „Tausch“ bleibt beschriftet (kein Symbol-Rätsel) – die Artikelspalte gibt dafür etwas Breite ab */
   .rd-items .t-short { display: inline; }
-  .rd-head .card-head .lbl-wide { display: none; }
+  /* Rückgabe, Vertragskarte: kurz „Öffnen“ statt „Vertrag öffnen“ – nie nur das Symbol */
+  .rd-head .card-head .t-long { display: none; }
+  .rd-head .card-head .t-short { display: inline; }
   .rd-head .card-head h3 { flex: none; }
   .ret-list .t-long { display: none; }
   .ret-list .t-short { display: inline; }
@@ -1470,7 +1558,18 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
   .res-grid { grid-template-columns: minmax(0, 1fr) 312px; }
   .cash-grid { grid-template-columns: minmax(0, 1fr) 280px; }
   .cust-split { grid-template-columns: 440px minmax(0, 1fr); }
+  /* Hotel und Ort: statt eigener Spalten als zweite Zeile unter dem Namen – sichtbar bleibt alles */
   .cust-list .table :is(th, td):is(:nth-child(4), :nth-child(5)) { display: none; }
+  /* zweizeilige Zeilen: oben Nr. · Name · Telefon · Laufend, darunter (unter Name und Telefon) Hotel · Ort */
+  .cust-list .cl-sub-h { display: inline; font-weight: 500; }
+  .cust-list .table td { vertical-align: top; height: auto; padding-top: 6px; padding-bottom: 0; line-height: 20px; }
+  .cust-list .table td.cl-name { position: relative; padding-bottom: 22px; }
+  .cust-list .table td.empty-row, .cust-list .empty-row td { vertical-align: middle; padding-bottom: 6px; }
+  .cust-list .cl-sub {
+    display: block; position: absolute; left: 8px; bottom: 5px; width: max-content; max-width: 236px;
+    font-size: 12px; font-weight: 500; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cust-list .table td.num .badge { margin-top: -1px; }
   .cust-split .table :is(th, td) { padding-left: 8px; padding-right: 8px; }
   .res-list .table :is(th, td) { padding-left: 7px; padding-right: 7px; }
   .res-list .table :is(th, td):nth-child(4), .res-list .table :is(th, td):nth-child(6), .res-list .table :is(th, td):nth-child(8) { display: none; }
@@ -1492,6 +1591,16 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 }
 @media (max-height: 820px) {
   .dock { height: 52px; }
+  /* flachere Aktionsleiste (52 px): Meldung 40 px hoch, mittig in der Leiste */
+  .toasts { bottom: 6px; }
+  .toast { padding-top: 9px; padding-bottom: 9px; }
+  /* Dialogformulare (Beschriftung oben) bei 768 px Höhe ohne Scrollen: etwas flachere Felder */
+  .modal .frm > :is(input, select).input, .modal .frm > .money-in > .input { height: 32px; }
+  .modal .frm > textarea.input { min-height: 44px; }
+  /* Artikel bearbeiten (höchster Dialog) passt so ohne Scrollen und mit Luft unter der Kennzahlenzeile:
+     Zeilenabstand 26 statt 28 px (Beschriftung bleibt 6 px unter dem Feld darüber), Reiter näher an die Felder */
+  .modal .frm { row-gap: 26px; }
+  .modal .art-tabs { margin-bottom: 4px; }
   .fkey { height: 38px; }
   .fkey kbd { height: 24px; }
   .stat-pill { height: 28px; line-height: 28px; }

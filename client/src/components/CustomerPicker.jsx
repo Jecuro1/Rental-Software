@@ -71,7 +71,7 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
         <Button icon={UserPlus} onClick={openNew} style={{ height: 40 }}>Neuer Kunde</Button>
       </div>
       {list.length > 0 && (
-        <div className="card" style={{ position: 'absolute', left: 0, right: 0, top: 'calc(100% + 6px)', zIndex: 20, boxShadow: 'var(--shadow-lg)', overflow: 'hidden', padding: 4 }}>
+        <div className="card cust-drop" style={{ position: 'absolute', left: 0, right: 0, top: 'calc(100% + 6px)', zIndex: 20, overflow: 'hidden', padding: 4 }}>
           {list.map((c, i) => (
             <div key={c.id} className="list-item clickable" style={{ borderRadius: 8, borderBottom: 'none', ...(i === sel ? { background: 'var(--sel)' } : null) }} onMouseEnter={() => setSel(i)} onClick={() => onChange(c)}>
               <div className="grow">

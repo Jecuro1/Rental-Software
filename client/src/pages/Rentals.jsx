@@ -58,7 +58,7 @@ export default function Rentals() {
           ['open', 'Offen', k.open_rentals],
           ['due_today', 'Heute fällig', k.due_today],
           ['overdue', 'Überfällig', k.overdue, 'red'],
-          ['unpaid', 'Unbezahlt'],
+          ['unpaid', 'Unbezahlt', k.unpaid_count],
           ['closed', 'Abgeschlossen'],
           ['all', 'Alle'],
         ]} />
@@ -121,7 +121,7 @@ export default function Rentals() {
                 <td colSpan={9}>{rows.length} Verträge{rows.length >= 500 ? ' (max. 500 – Suche eingrenzen)' : ''}</td>
                 <td className="num">{sum.items}</td>
                 <td className="num">{fmtMoney(sum.total)}</td>
-                <td className={`num ${sum.open > 0.009 ? 'red' : ''}`}>{fmtMoney(sum.open)}</td>
+                <td className={`num ${sum.open > 0.009 ? 'red' : 'muted'}`}>{sum.open > 0.009 ? fmtMoney(sum.open) : '–'}</td>
               </tr>
             </tfoot>
           )}

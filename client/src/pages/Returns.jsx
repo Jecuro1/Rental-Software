@@ -246,7 +246,7 @@ export default function Returns() {
               actions={<>
                 <StatusBadge status={rental.status} />
                 {rental.overdue && <Badge color="red" dot>überfällig</Badge>}
-                <Button size="sm" icon={FileText} title="Vertrag öffnen" onClick={() => nav(`/vertraege/${rental.id}`)}><span className="lbl-wide">Vertrag öffnen</span></Button>
+                <Button size="sm" icon={FileText} title="Vertrag öffnen" onClick={() => nav(`/vertraege/${rental.id}`)}><span className="t-long">Vertrag öffnen</span><span className="t-short">Öffnen</span></Button>
                 <Button size="sm" variant="ghost" icon={X} onClick={reset} title="Schließen (Esc)" />
               </>}>
               <div className="frm">

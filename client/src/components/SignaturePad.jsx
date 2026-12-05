@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from './ui.jsx';
 
 /** Unterschriftenfeld (Maus, Touch, Stift / Signaturpad) */
@@ -6,6 +6,8 @@ export default function SignaturePad({ onSave, onCancel }) {
   const ref = useRef(null);
   const drawing = useRef(false);
   const dirty = useRef(false);
+  // nur Anzeige: Hinweis „Hier unterschreiben“ ausblenden, sobald gezeichnet wurde
+  const [signed, setSigned] = useState(false);
 
   useEffect(() => {
     const c = ref.current;
@@ -36,19 +38,28 @@ export default function SignaturePad({ onSave, onCancel }) {
     ctx.lineTo(...pos(e));
     ctx.stroke();
     dirty.current = true;
+    if (!signed) setSigned(true);
   };
   const up = () => (drawing.current = false);
   const clear = () => {
     const c = ref.current;
     c.getContext('2d').clearRect(0, 0, c.width, c.height);
     dirty.current = false;
+    setSigned(false);
   };
 
   return (
-    <div className="col gap">
-      <canvas ref={ref} className="sig-pad" style={{ background: 'white' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
-      <div className="row gap end">
+    <div className="col gap sig-wrap">
+      {/* weißes „Papier“ mit Unterschriftslinie; Linie und Hinweis sind nur Hintergrund, nicht Teil der gespeicherten Unterschrift */}
+      <div className={`sig-paper ${signed ? 'signed' : ''}`}>
+        <span className="sig-hint" aria-hidden="true">Hier unterschreiben</span>
+        <span className="sig-line" aria-hidden="true"><b>×</b></span>
+        <canvas ref={ref} className="sig-pad" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
+      </div>
+      {/* gleiche Fußleiste wie alle Dialoge */}
+      <div className="sig-foot">
         <Button onClick={clear}>Löschen</Button>
+        <div className="grow" />
         {onCancel && <Button onClick={onCancel}>Abbrechen</Button>}
         <Button variant="primary" onClick={() => onSave(dirty.current ? ref.current.toDataURL('image/png') : null)}>Unterschrift übernehmen</Button>
       </div>

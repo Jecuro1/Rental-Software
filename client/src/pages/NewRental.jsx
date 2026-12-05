@@ -258,6 +258,9 @@ export default function NewRental() {
   const setDays = (n) => set({ end: toInput(addDays(start, Math.max(1, n) - 1, returnHour)) });
   const startDate = start.slice(0, 10);
   const today = new Date().toLocaleDateString('sv-SE');
+  const tomorrow = addDays(new Date(), 1).toLocaleDateString('sv-SE');
+  // gleiche Wortwahl für Ausgabe und Rückgabe: heute / morgen / Wochentag
+  const relDay = (v) => (v.slice(0, 10) === today ? 'heute' : v.slice(0, 10) === tomorrow ? 'morgen' : fmtWeekday(v));
 
   // zuletzt gescannte Position sichtbar halten (rein optisch: nur scrollen, keine Daten)
   useEffect(() => {
@@ -266,13 +269,13 @@ export default function NewRental() {
 
   const zeit = (
     <div className={`zeit ${customer ? 'zeit-row' : ''}`}>
-      <label className="zl-a">Ausgabe{customer && <small>{startDate === today ? 'heute' : fmtWeekday(start)}</small>}</label>
+      <label className="zl-a">Ausgabe{customer && <small>{relDay(start)}</small>}</label>
       <Input className="zi-a" type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} />
       <label className="days-tile" title="Anzahl Miettage">
         <Input type="number" min="1" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} />
         <span>{days === 1 ? 'Tag' : 'Tage'}</span>
       </label>
-      <label className="zl-b">Rückgabe{customer && <small>{fmtWeekday(end)}</small>}</label>
+      <label className="zl-b">Rückgabe{customer && <small>{relDay(end)}</small>}</label>
       <Input className="zi-b" type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} />
       <label className="zl-c">Schnellwahl</label>
       <div className="days-row" title="Schnellwahl Miettage">
@@ -306,16 +309,18 @@ export default function NewRental() {
             title={
               <span className="vh-who">
                 <Avatar name={customerName(customer)} size={30} />
-                <b className="vh-name">{customerName(customer)}</b>
-                <span className="id-chip">{customer.customer_no}</span>
-                {customer.blocked ? <Badge color="red" dot>Gesperrt</Badge> : null}
-                {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
-                {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
-                <span className="vh-meta">
-                  <span title="Telefon"><Phone size={13} /> {customer.phone || '–'}</span>
-                  <span title="Unterkunft"><BedDouble size={13} /> {customer.hotel || <i>keine Unterkunft</i>}</span>
-                  <span title="Ort"><MapPin size={13} /> {[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</span>
-                  <span title="E-Mail"><Mail size={13} /> {customer.email || '–'}</span>
+                <span className="vh-body">
+                  <b className="vh-name" title={customerName(customer)}>{customerName(customer)}</b>
+                  <span className="id-chip">{customer.customer_no}</span>
+                  {customer.blocked ? <Badge color="red" dot>Gesperrt</Badge> : null}
+                  {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
+                  {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
+                  <span className="vh-meta">
+                    <span title={`Telefon: ${customer.phone || '–'}`}><Phone size={13} /> {customer.phone || '–'}</span>
+                    <span title={`Unterkunft: ${customer.hotel || 'keine'}`}><BedDouble size={13} /> {customer.hotel || <i>keine Unterkunft</i>}</span>
+                    <span title={`Ort: ${[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}`}><MapPin size={13} /> {[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</span>
+                    <span title={`E-Mail: ${customer.email || '–'}`}><Mail size={13} /> {customer.email || '–'}</span>
+                  </span>
                 </span>
               </span>
             }
@@ -582,18 +587,26 @@ function TodayPickups({ onPick }) {
   const list = (data?.pickups || []).filter((r) => r.start_at.slice(0, 10) <= today);
   return (
     <div className="pickups">
-      <div className="sec-label" style={{ marginTop: 0 }}>Abholungen heute · {list.length}</div>
+      {/* heute fällige und überfällige (noch nicht abgeholte) Reservierungen */}
+      <div className="sec-label" style={{ marginTop: 0 }}>Offene Abholungen · {list.length}</div>
       <table className="table">
         <tbody>
-          {!list.length && <tr className="empty-row"><td style={{ height: 30 }}>Keine Reservierungen für heute</td></tr>}
-          {list.map((r) => (
-            <tr key={r.id} className="clickable" onDoubleClick={() => onPick(r.id)}>
-              <td style={{ width: 60 }}><span className="time-box">{fmtTime(r.start_at)}</span></td>
-              <td className="strong">{customerName(r)}</td>
-              <td className="muted">{r.qty} Art.{r.hotel ? ` · ${r.hotel}` : ''}</td>
-              <td className="right"><Button size="sm" variant="tonal" onClick={() => onPick(r.id)}>Übernehmen</Button></td>
-            </tr>
-          ))}
+          {!list.length && <tr className="empty-row"><td style={{ height: 30 }}>Keine offenen Abholungen</td></tr>}
+          {list.map((r) => {
+            const late = r.start_at.slice(0, 10) < today;
+            return (
+              <tr key={r.id} className="clickable" onDoubleClick={() => onPick(r.id)}>
+                <td style={{ width: 60 }}>
+                  <span className={`time-box ${late ? 'late' : ''}`} title={late ? `überfällig – Abholung war ${fmtWeekday(r.start_at)}, ${fmtTime(r.start_at)} Uhr` : `Abholung heute ${fmtTime(r.start_at)} Uhr`}>
+                    {late ? `${fmtWeekday(r.start_at).replace(',', '')} ${fmtTime(r.start_at)}` : fmtTime(r.start_at)}
+                  </span>
+                </td>
+                <td className="strong">{customerName(r)}</td>
+                <td className="muted">{r.qty} Art.{r.hotel ? ` · ${r.hotel}` : ''}</td>
+                <td className="right"><Button size="sm" variant="tonal" onClick={() => onPick(r.id)}>Übernehmen</Button></td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

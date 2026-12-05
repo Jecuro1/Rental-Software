@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Printer, Download, ArrowDownToLine, ArrowUpFromLine, Wallet, Receipt, CreditCard, Layers, Percent } from 'lucide-react';
+import { Printer, Download, BanknoteArrowDown, BanknoteArrowUp, Wallet, Receipt, CreditCard, Layers, Percent } from 'lucide-react';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
@@ -56,8 +56,8 @@ export default function Cash() {
         <span className="title"><Wallet size={18} /> Kasse</span>
         <div className="vsep" />
         <TB icon={Printer} fk="F9" onClick={() => window.print()}>Tagesabschluss</TB>
-        {can('manager') && <TB icon={ArrowDownToLine} fk="F10" onClick={() => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' })}>Einlage</TB>}
-        {can('manager') && <TB icon={ArrowUpFromLine} fk="F11" onClick={() => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })}>Entnahme</TB>}
+        {can('manager') && <TB icon={BanknoteArrowDown} fk="F10" onClick={() => setMove({ dir: 1, amount: '', text: 'Wechselgeld-Einlage' })}>Einlage</TB>}
+        {can('manager') && <TB icon={BanknoteArrowUp} fk="F11" onClick={() => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })}>Entnahme</TB>}
         {can('manager') && <TB icon={Download} onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}>CSV-Export</TB>}
         <div className="vsep" />
         <span className="muted small">Zeitraum</span>
@@ -137,10 +137,10 @@ export default function Cash() {
       </div>
 
       <Modal open={!!move} onClose={() => setMove(null)} title={move?.dir > 0 ? 'Bargeld-Einlage' : 'Bargeld-Entnahme'} width={420}
-        footer={<Button variant="primary" onClick={saveMove}>Buchen</Button>}>
+        footer={<><Button onClick={() => setMove(null)}>Abbrechen</Button><Button variant="primary" onClick={saveMove}>Buchen</Button></>}>
         {move && (
           <div className="frm one">
-            <label>Betrag €</label><Input type="number" autoFocus value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} />
+            <label>Betrag</label><span className="money-in"><i>€</i><Input type="number" autoFocus className="right" placeholder="0,00" value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} /></span>
             <label>Text</label><Input value={move.text} onChange={(e) => setMove({ ...move, text: e.target.value })} />
           </div>
         )}

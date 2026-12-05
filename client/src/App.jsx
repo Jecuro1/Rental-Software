@@ -138,8 +138,11 @@ function Shell() {
             </button>
             <div className="sb-status">
               <div className="sb-st-main">
-                <span className={`live-dot ${connected ? 'on' : ''}`} title={online.map((o) => o.name + (o.client ? ` (${o.client})` : '')).join('\n') || (connected ? 'Server verbunden' : 'Server getrennt')}>
+                {/* Verbindungszustand immer auch als Text – nie nur über die Farbe des Punkts */}
+                <span className={`live-dot ${connected ? 'on' : 'off'}`} role="status"
+                  title={connected ? ['Server verbunden', ...online.map((o) => o.name + (o.client ? ` (${o.client})` : ''))].join('\n') : 'Server getrennt – verbinde …'}>
                   <i /> <span className="sb-st-txt">{connected ? `Verbunden · ${online.length} ${online.length === 1 ? 'Platz' : 'Plätze'}` : 'Getrennt – verbinde …'}</span>
+                  {!connected && <span className="sb-st-short">Getrennt</span>}
                 </span>
                 <span className="sb-clock"><Clock /></span>
               </div>
@@ -180,9 +183,9 @@ function Shell() {
           <footer className="dock no-print">
             <div className="dock-stats">
               <span className="stat-pill info"><b>{k.items_out ?? '–'}</b> verliehen</span>
-              <span className="stat-pill" title="Rückgaben heute"><b>{k.due_today ?? '–'}</b> <span className="sp-l">Rückgaben</span><span className="sp-s">Rückg.</span> heute</span>
+              <span className="stat-pill" title="Rückgaben heute fällig"><b>{k.due_today ?? '–'}</b> <span className="sp-l">{k.due_today === 1 ? 'Rückgabe' : 'Rückgaben'}</span><span className="sp-s">Rückg.</span> heute</span>
               <span className={`stat-pill ${k.overdue ? 'danger' : ''}`}><b>{k.overdue ?? '–'}</b> überfällig</span>
-              <span className="stat-pill" title="Abholungen heute"><b>{k.pickups_today ?? '–'}</b> <span className="sp-l">Abholungen</span><span className="sp-s">Abhol.</span> heute</span>
+              <span className="stat-pill" title="Reservierungen mit Abholung heute"><b>{k.pickups_today ?? '–'}</b> <span className="sp-l">{k.pickups_today === 1 ? 'Abholung' : 'Abholungen'}</span><span className="sp-s">Abhol.</span> heute</span>
             </div>
             <FKeyBar keys={PAGE_KEYS} />
           </footer>

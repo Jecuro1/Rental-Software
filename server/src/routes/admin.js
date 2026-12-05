@@ -165,6 +165,7 @@ r.get('/dashboard', (req, res) => {
     revenue_today: round2(
       one("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE date(created_at) = date(?) AND ref_type NOT IN ('deposit','deposit_return','cash_in','cash_out')", today).s
     ),
+    unpaid_count: one("SELECT COUNT(*) n FROM rentals WHERE status != 'cancelled' AND total - paid > 0.009").n,
     unpaid: round2(one("SELECT COALESCE(SUM(total - paid),0) s FROM rentals WHERE status != 'cancelled' AND total - paid > 0.009").s),
     service_open: one("SELECT COUNT(*) n FROM service_orders WHERE status IN ('received','in_progress')").n,
     service_ready: one("SELECT COUNT(*) n FROM service_orders WHERE status = 'ready'").n,

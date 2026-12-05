@@ -467,10 +467,11 @@ export function TBMenu({ label = 'Mehr', icon: Icon = MoreHorizontal, items, cla
 export function Segmented({ items, value, onChange }) {
   return (
     <div className="segmented">
-      {items.map(([v, label, n, tone]) => (
-        <button key={v} type="button" className={value === v ? 'active' : ''} onClick={() => onChange(v)}>
+      {items.map(([v, label, n, tone, extra, title]) => (
+        <button key={v} type="button" className={value === v ? 'active' : ''} onClick={() => onChange(v)} title={title}>
           {label}
           {n != null && <span className={`n ${tone && n ? tone : ''}`}>{n}</span>}
+          {extra}
         </button>
       ))}
     </div>
