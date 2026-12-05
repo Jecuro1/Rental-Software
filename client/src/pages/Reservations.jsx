@@ -7,7 +7,7 @@ import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { fmtMoney, fmtDateTime, fmtTime, fmtWeekday, customerName, toInput, addDays, daysBetween, toDateInput, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { useAuth } from '../lib/auth.jsx';
-import { Button, Card, Input, Select, Modal, StatusBadge, useToast, useConfirm, SearchBox, Segmented, TB } from '../components/ui.jsx';
+import { Button, Card, Input, Select, Modal, StatusBadge, useToast, useConfirm, SearchBox, Segmented, TB, Kbd } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 
 const DAY_FILTERS = [['today', 'Heute'], ['tomorrow', 'Morgen'], ['week', '7 Tage'], ['open', 'Alle offenen'], ['all', 'Alle inkl. erledigt']];
@@ -121,7 +121,7 @@ export default function Reservations() {
                     <td className="mono">{r.reservation_no}</td>
                     <td className="strong">{customerName(r)}</td>
                     <td className="ellipsis" style={{ maxWidth: 130 }}>{r.hotel || ''}</td>
-                    <td className="ellipsis muted" style={{ maxWidth: 260 }} title={r.summary}>{r.summary || '–'}</td>
+                    <td className="ellipsis muted" style={{ maxWidth: 0, width: '100%', minWidth: 120 }} title={r.summary}>{r.summary || '–'}</td>
                     <td className="num">{r.qty}</td>
                     <td className="nowrap">{fmtDateTime(r.end_at)}</td>
                     <td>{r.source}</td>
@@ -136,7 +136,7 @@ export default function Reservations() {
           </table>
         </Card>
 
-        <Card className="fill res-detail" title={cur ? <>Reservierung <span className="mono">{cur.reservation_no}</span></> : 'Reservierung'} icon={CalendarPlus}
+        <Card className="fill res-detail" title={cur ? <span className="mono" title="Reservierung">{cur.reservation_no}</span> : 'Reservierung'} icon={CalendarPlus}
           actions={cur && <StatusBadge status={cur.status} />}>
           {!cur ? (
             <div className="muted center" style={{ padding: 30 }}>Links eine Reservierung wählen oder mit <span className="kbd">F10</span> neu anlegen.</div>
@@ -172,7 +172,7 @@ export default function Reservations() {
                 </tbody>
               </table>
               <div className="grow" />
-              {active && <Button variant="success" size="lg" className="mt w100" icon={PlayCircle} onClick={issue}>Ausgeben (F9)</Button>}
+              {active && <Button variant="success" size="lg" className="mt w100" icon={PlayCircle} onClick={issue}>Ausgeben <Kbd>F9</Kbd></Button>}
               {cur.rental_id && <Button size="lg" className="mt w100" icon={FileText} onClick={() => nav(`/vertraege/${cur.rental_id}`)}>Vertrag öffnen</Button>}
             </>
           )}

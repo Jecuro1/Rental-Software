@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { LogIn, KeyRound } from 'lucide-react';
+import { LogIn, KeyRound, MountainSnow, CheckCircle2, Server } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { Button, Input, Modal } from '../components/ui.jsx';
+import { Button, Input, Modal, Field } from '../components/ui.jsx';
 
 export default function Login() {
   const { login } = useAuth();
@@ -43,39 +43,52 @@ export default function Login() {
   return (
     <div className="login-page">
       <div className="login-win">
-        <div className="modal-head"><h2>AlpinRent – Anmeldung</h2></div>
-        <div className="login-brand">
-          <span className="logo">⛷</span>
-          <div>
-            <b>AlpinRent</b>
-            <span className="muted">{info.company_name || 'Verleih-Software'} · lokaler Server</span>
+        <aside className="login-side">
+          <div className="login-brand">
+            <span className="logo"><MountainSnow size={26} strokeWidth={2} /></span>
+            <div>
+              <b>AlpinRent</b>
+              <span>{info.company_name || 'Verleih-Software'}</span>
+            </div>
           </div>
-        </div>
-        <form className="login-form" onSubmit={submit}>
-          <div className="frm one">
-            <label>Benutzer</label>
-            <Input autoFocus value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-            <label>Passwort</label>
-            <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <div className="login-claim">Verleih, Rückgabe und Kasse – alles an einem Platz.</div>
+          <div className="login-feats">
+            <div><CheckCircle2 size={17} /> Läuft lokal auf Ihrem Server – keine Cloud</div>
+            <div><CheckCircle2 size={17} /> Scanner & Funktionstasten F1 – F12</div>
+            <div><CheckCircle2 size={17} /> Alle Kassenplätze live verbunden</div>
           </div>
-          {err && <div className="alert red">{err}</div>}
-          <Button variant="primary" icon={LogIn} loading={busy} type="submit" style={{ height: 32 }}>Anmelden</Button>
-          {info.pin_users?.length > 0 && (
-            <>
-              <div className="muted small mt">Schnellanmeldung per PIN</div>
-              <div className="pin-users">
-                {info.pin_users.map((u) => (
-                  <Button key={u.id} type="button" icon={KeyRound} onClick={() => { setPinUser(u); setPin(''); setErr(''); }}>{u.display_name}</Button>
-                ))}
-              </div>
-            </>
-          )}
-          <p className="muted small mt" style={{ margin: 0 }}>Erstanmeldung: <b>admin</b> / <b>admin</b> – danach unter Stammdaten ändern.</p>
-        </form>
+          <div className="grow" />
+          <div className="login-server"><Server size={15} /> Lokaler Server · {window.location.host}</div>
+        </aside>
+        <main className="login-main">
+          <h2>Anmelden</h2>
+          <p>Mit Ihrem Benutzerkonto an diesem Arbeitsplatz anmelden.</p>
+          <form className="login-form" onSubmit={submit}>
+            <Field label="Benutzer">
+              <Input autoFocus value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="username" />
+            </Field>
+            <Field label="Passwort">
+              <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="current-password" />
+            </Field>
+            {err && <div className="alert red">{err}</div>}
+            <Button variant="primary" icon={LogIn} loading={busy} type="submit">Anmelden</Button>
+            {info.pin_users?.length > 0 && (
+              <>
+                <div className="sec-label" style={{ marginBottom: 0 }}>Schnellanmeldung per PIN</div>
+                <div className="pin-users">
+                  {info.pin_users.map((u) => (
+                    <Button key={u.id} type="button" icon={KeyRound} onClick={() => { setPinUser(u); setPin(''); setErr(''); }}>{u.display_name}</Button>
+                  ))}
+                </div>
+              </>
+            )}
+            <p className="login-hint">Erstanmeldung: <b>admin</b> / <b>admin</b> – danach unter Stammdaten ändern.</p>
+          </form>
+        </main>
       </div>
       <Modal open={!!pinUser} onClose={() => setPinUser(null)} title={`PIN für ${pinUser?.display_name}`} width={320}>
         <form onSubmit={pinLogin} className="col gap">
-          <Input type="password" inputMode="numeric" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} style={{ fontSize: 22, height: 44, textAlign: 'center', letterSpacing: 8 }} />
+          <Input type="password" inputMode="numeric" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} style={{ fontSize: 24, height: 52, textAlign: 'center', letterSpacing: 10, borderRadius: 12 }} />
           {err && <div className="alert red">{err}</div>}
           <Button variant="primary" type="submit">Anmelden</Button>
         </form>

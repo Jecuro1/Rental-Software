@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Routes, Route, NavLink, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { PackagePlus, Undo2, FileText, CalendarDays, Users, Package, Wallet, BarChart3, Settings, LogOut, Moon, Sun, Search, Monitor, User } from 'lucide-react';
+import { PackagePlus, Undo2, FileText, CalendarDays, Users, Package, Wallet, BarChart3, Settings, LogOut, Moon, Sun, Search, MountainSnow, CircleHelp } from 'lucide-react';
 import { useAuth } from './lib/auth.jsx';
 import { LiveProvider, useLiveStatus } from './lib/live.jsx';
 import { useApi, useHotkey } from './lib/hooks.js';
@@ -48,13 +48,19 @@ const MODULES = [
   ['F8', '/kasse', 'Kasse', Wallet]
 ];
 
+const PAGE_KEYS = ['F9', 'F10', 'F11', 'F12'];
+const initials = (n = '') => {
+  const p = String(n).trim().split(/\s+/);
+  return ((p[0]?.[0] || '') + (p.length > 1 ? p.at(-1)[0] : p[0]?.[1] || '')).toUpperCase() || '?';
+};
+
 function Clock() {
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 15000);
     return () => clearInterval(t);
   }, []);
-  return <>{now.toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} {now.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}</>;
+  return <><span className="clk-t">{now.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}</span><span className="clk-d"> · {now.toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' })}</span></>;
 }
 
 function Shell() {
@@ -83,91 +89,113 @@ function Shell() {
   return (
     <FKeyProvider globals={globals}>
       <div className="app">
-        <header className="titlebar no-print">
-          <span className="logo">⛷</span>
-          <b>AlpinRent</b>
-          <span>{settings.company_name}</span>
-          <span className="sep" />
-          <button className="tb-search" onClick={() => setPalette(true)}>
-            <Search size={13} /> Suchen: Kunde, Vertrag, Barcode … <Kbd>Strg K</Kbd>
-          </button>
-          <span className="grow" />
-          <span className={`live-dot ${connected ? 'on' : ''}`} title={online.map((o) => o.name + (o.client ? ` (${o.client})` : '')).join('\n')}>
-            <i /> {connected ? `Server verbunden · ${online.length} Plätze` : 'Server getrennt – verbinde …'}
-          </span>
-          <span className="sep" />
-          <span className="row gap-s"><Monitor size={13} /> {station}</span>
-          <span className="row gap-s"><User size={13} /> {user.display_name}</span>
-          <button className="tb-btn" title="Hell / Dunkel" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-          </button>
-          <button className="tb-btn" title="Abmelden" onClick={logout}><LogOut size={14} /> Abmelden</button>
-        </header>
+        <aside className="sidebar no-print">
+          <div className="sb-brand">
+            <span className="sb-logo"><MountainSnow size={20} strokeWidth={2} /></span>
+            <div className="sb-brand-txt">
+              <b>AlpinRent</b>
+              <span title={settings.company_name}>{settings.company_name || 'Verleih'}</span>
+            </div>
+          </div>
 
-        <nav className="modbar no-print">
-          {MODULES.map(([fk, to, label, Icon]) => {
-            const badge = to === '/rueckgabe' ? k.overdue : to === '/reservierungen' ? k.pickups_today : 0;
-            return (
-              <NavLink key={to} to={to} className={`mod ${isActive(to) ? 'active' : ''}`}>
-                <Icon size={22} strokeWidth={1.8} />
-                {label}
-                <span className="fk">{fk}</span>
-                {badge ? <span className={`badge-n ${to === '/reservierungen' ? 'blue' : ''}`}>{badge}</span> : null}
+          <button className="sb-search" onClick={() => setPalette(true)} title="Kunde, Vertrag oder Barcode suchen">
+            <Search size={15} /> <span>Suchen …</span> <Kbd>Strg K</Kbd>
+          </button>
+
+          <nav className="sb-nav">
+            <div className="sb-label">Tagesgeschäft</div>
+            {MODULES.map(([fk, to, label, Icon]) => {
+              const badge = to === '/rueckgabe' ? k.overdue : to === '/reservierungen' ? k.pickups_today : 0;
+              return (
+                <NavLink key={to} to={to} className={`sb-item ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})`}>
+                  <span className="sb-ico">
+                    <Icon size={18} strokeWidth={1.9} />
+                    {badge ? <span className={`sb-badge ${to === '/reservierungen' ? 'blue' : ''}`}>{badge}</span> : null}
+                  </span>
+                  <span className="sb-text">{label}</span>
+                  <kbd className="sb-key">{fk}</kbd>
+                </NavLink>
+              );
+            })}
+            <div className="sb-label">Verwaltung</div>
+            {can('manager') && (
+              <NavLink to="/auswertungen" className={`sb-item ${isActive('/auswertungen') ? 'active' : ''}`}>
+                <span className="sb-ico"><BarChart3 size={18} strokeWidth={1.9} /></span> <span className="sb-text">Statistik</span>
               </NavLink>
-            );
-          })}
-          <span className="vsep" />
-          {can('manager') && (
-            <NavLink to="/auswertungen" className={`mod ${isActive('/auswertungen') ? 'active' : ''}`}>
-              <BarChart3 size={22} strokeWidth={1.8} /> Statistik <span className="fk">&nbsp;</span>
+            )}
+            <NavLink to="/einstellungen" className={`sb-item ${isActive('/einstellungen') ? 'active' : ''}`}>
+              <span className="sb-ico"><Settings size={18} strokeWidth={1.9} /></span> <span className="sb-text">Stammdaten</span>
             </NavLink>
-          )}
-          <NavLink to="/einstellungen" className={`mod ${isActive('/einstellungen') ? 'active' : ''}`}>
-            <Settings size={22} strokeWidth={1.8} /> Stammdaten <span className="fk">&nbsp;</span>
-          </NavLink>
-        </nav>
+          </nav>
 
-        <main className="workspace">
-          <Routes>
-            <Route path="/" element={<NewRental />} />
-            <Route path="/verleih/neu" element={<Navigate to="/" />} />
-            <Route path="/rueckgabe" element={<Returns />} />
-            <Route path="/vertraege" element={<Rentals />} />
-            <Route path="/vertraege/:id" element={<RentalDetail />} />
-            <Route path="/reservierungen" element={<Reservations />} />
-            <Route path="/kunden" element={<Customers />} />
-            <Route path="/kunden/:id" element={<Customers />} />
-            <Route path="/inventar" element={<Inventory />} />
-            <Route path="/kasse" element={<Cash />} />
-            <Route path="/auswertungen" element={<Reports />} />
-            <Route path="/einstellungen" element={<SettingsPage />} />
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
-        </main>
+          <div className="sb-spacer" />
 
-        <FKeyBar />
+          <div className="sb-foot">
+            <button className="sb-item" onClick={() => setHelp(true)} title="Hilfe & Tastenbelegung (F1)">
+              <span className="sb-ico"><CircleHelp size={18} strokeWidth={1.9} /></span> <span className="sb-text">Hilfe</span> <kbd className="sb-key">F1</kbd>
+            </button>
+            <div className="sb-status">
+              <div className="sb-st-main">
+                <span className={`live-dot ${connected ? 'on' : ''}`} title={online.map((o) => o.name + (o.client ? ` (${o.client})` : '')).join('\n') || (connected ? 'Server verbunden' : 'Server getrennt')}>
+                  <i /> <span className="sb-st-txt">{connected ? `Verbunden · ${online.length} ${online.length === 1 ? 'Platz' : 'Plätze'}` : 'Getrennt – verbinde …'}</span>
+                </span>
+                <span className="sb-clock"><Clock /></span>
+              </div>
+              <button className="sb-icon sb-theme" title={theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+              <button className="sb-icon sb-logout" title="Abmelden" onClick={logout}><LogOut size={16} /></button>
+            </div>
+            <div className="sb-user" title={`${user.display_name} · ${ROLE_LABEL[user.role]} · ${station}`}>
+              <span className="sb-avatar">{initials(user.display_name)}</span>
+              <div className="sb-user-txt">
+                <b>{user.display_name}</b>
+                <span>{ROLE_LABEL[user.role]} · {station}</span>
+              </div>
+            </div>
+          </div>
+        </aside>
 
-        <footer className="statusbar no-print">
-          <span>{ROLE_LABEL[user.role]}: <b>{user.display_name}</b></span>
-          <span>Artikel verliehen: <b>{k.items_out ?? '–'}</b></span>
-          <span>Rückgaben heute: <b>{k.due_today ?? '–'}</b></span>
-          <span>Überfällig: <b className={k.overdue ? 'red' : ''}>{k.overdue ?? '–'}</b></span>
-          <span>Abholungen heute: <b>{k.pickups_today ?? '–'}</b></span>
-          <span className="grow" />
-          <span>{connected ? 'Online' : 'Offline'}</span>
-          <span><Clock /></span>
-        </footer>
+        <div className="main">
+          <main className="workspace">
+            <Routes>
+              <Route path="/" element={<NewRental />} />
+              <Route path="/verleih/neu" element={<Navigate to="/" />} />
+              <Route path="/rueckgabe" element={<Returns />} />
+              <Route path="/vertraege" element={<Rentals />} />
+              <Route path="/vertraege/:id" element={<RentalDetail />} />
+              <Route path="/reservierungen" element={<Reservations />} />
+              <Route path="/kunden" element={<Customers />} />
+              <Route path="/kunden/:id" element={<Customers />} />
+              <Route path="/inventar" element={<Inventory />} />
+              <Route path="/kasse" element={<Cash />} />
+              <Route path="/auswertungen" element={<Reports />} />
+              <Route path="/einstellungen" element={<SettingsPage />} />
+              <Route path="*" element={<Navigate to="/" />} />
+            </Routes>
+          </main>
+
+          <footer className="dock no-print">
+            <div className="dock-stats">
+              <span className="stat-pill info"><b>{k.items_out ?? '–'}</b> verliehen</span>
+              <span className="stat-pill"><b>{k.due_today ?? '–'}</b> Rückgaben<span className="lg"> heute</span></span>
+              <span className={`stat-pill ${k.overdue ? 'danger' : ''}`}><b>{k.overdue ?? '–'}</b> überfällig</span>
+              <span className="stat-pill"><b>{k.pickups_today ?? '–'}</b> Abholungen<span className="lg"> heute</span></span>
+            </div>
+            <FKeyBar keys={PAGE_KEYS} />
+          </footer>
+        </div>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       <Modal open={help} onClose={() => setHelp(false)} title="Tastenbelegung" width={520}>
         <table className="table">
           <tbody>
-            <tr><td><b>F1</b></td><td>Diese Hilfe</td></tr>
-            {MODULES.map(([fk, , label]) => <tr key={fk}><td><b>{fk}</b></td><td>{label}</td></tr>)}
-            <tr><td><b>F9 – F12</b></td><td>Aktionen der jeweiligen Maske (siehe Leiste unten, blau umrandet)</td></tr>
-            <tr><td><b>Strg + K</b></td><td>Globale Suche: Kunde, Vertrag, Barcode</td></tr>
-            <tr><td><b>Enter</b></td><td>im Barcodefeld: Artikel übernehmen</td></tr>
-            <tr><td><b>Esc</b></td><td>Fenster schließen</td></tr>
+            <tr><td style={{ width: 120 }}><Kbd>F1</Kbd></td><td>Diese Hilfe</td></tr>
+            {MODULES.map(([fk, , label]) => <tr key={fk}><td><Kbd>{fk}</Kbd></td><td>{label} (Seitenleiste)</td></tr>)}
+            <tr><td><Kbd>F9</Kbd> – <Kbd>F12</Kbd></td><td>Aktionen der jeweiligen Maske (Aktionsleiste unten rechts)</td></tr>
+            <tr><td><Kbd>Strg</Kbd> + <Kbd>K</Kbd></td><td>Globale Suche: Kunde, Vertrag, Barcode</td></tr>
+            <tr><td><Kbd>Enter</Kbd></td><td>im Barcodefeld: Artikel übernehmen</td></tr>
+            <tr><td><Kbd>Esc</Kbd></td><td>Fenster schließen</td></tr>
           </tbody>
         </table>
       </Modal>

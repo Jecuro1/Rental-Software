@@ -165,7 +165,7 @@ function Prices() {
           <Field label="Standard"><label className="check" style={{ height: 36 }}><input type="checkbox" checked={!!meta.is_default} onChange={(e) => setMeta({ ...meta, is_default: e.target.checked ? 1 : 0 })} /> Standard-Preisliste</label></Field>
         </div>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table price-table">
             <thead>
               <tr>
                 <th>Kategorie</th>

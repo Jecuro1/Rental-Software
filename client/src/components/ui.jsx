@@ -48,7 +48,8 @@ export function Card({ title, actions, children, className = '', pad = true, ico
       {(title || actions) && (
         <header className="card-head">
           <h3>
-            {Icon && <Icon size={17} />} {title}
+            {Icon && <span className="card-ico"><Icon size={15} strokeWidth={2} /></span>}
+            <span className="card-title">{title}</span>
           </h3>
           <div className="row gap-s">{actions}</div>
         </header>
@@ -368,7 +369,7 @@ export function PayMethodPicker({ value, onChange, withLater }) {
     <div className="pay-methods" style={{ gridTemplateColumns: `repeat(${opts.length}, 1fr)` }}>
       {opts.map(([v, l, I]) => (
         <button key={v} type="button" className={`pay-method ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
-          <I size={22} /> {l}
+          <I size={19} strokeWidth={1.9} /> {l}
         </button>
       ))}
     </div>
@@ -377,13 +378,13 @@ export function PayMethodPicker({ value, onChange, withLater }) {
 
 /* ---------------- Desktop-Bausteine ---------------- */
 
-/** Werkzeugleisten-Knopf: Symbol über Beschriftung, optional Funktionstaste */
+/** Werkzeugleisten-Knopf: Symbol + Beschriftung nebeneinander, optional Funktionstaste als Chip */
 export function TB({ icon: Icon, children, fk, tone, className = '', ...p }) {
   return (
-    <button type="button" className={`tbtn ${tone || ''} ${className}`} {...p}>
-      <Icon size={20} strokeWidth={1.8} />
+    <button type="button" className={`tbtn ${tone || ''} ${className}`} title={fk ? `${typeof children === 'string' ? children : ''} (${fk})` : undefined} {...p}>
+      <Icon size={17} strokeWidth={2} />
       <span>{children}</span>
-      {fk && <small>{fk}</small>}
+      {fk && <kbd className="kbd">{fk}</kbd>}
     </button>
   );
 }

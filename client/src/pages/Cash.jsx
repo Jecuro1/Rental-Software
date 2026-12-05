@@ -99,7 +99,7 @@ export default function Cash() {
         <div className="cash-side">
           <Card title="Abschluss" icon={Wallet}>
             <div className="lcd"><small>Umsatz (ohne Kaution)</small><b>{fmtMoney(data.revenue)}</b></div>
-            <div className="lcd mt"><small>Bargeld-Saldo</small><b>{fmtMoney(data.cash_total)}</b></div>
+            <div className="lcd mt soft"><small>Bargeld-Saldo</small><b>{fmtMoney(data.cash_total)}</b></div>
           </Card>
           <Card title="Nach Zahlart" icon={CreditCard}>
             <table className="sum-tab"><tbody>

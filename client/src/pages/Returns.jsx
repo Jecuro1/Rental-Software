@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtDateTime, fmtTime, customerName, articleLabel } from '../lib/format.js';
-import { Button, Card, Input, ScanInput, CategoryChip, Badge, beep, useToast, PayMethodPicker, Segmented, SearchBox, StatusBadge } from '../components/ui.jsx';
+import { Button, Card, Input, ScanInput, CategoryChip, Badge, beep, useToast, PayMethodPicker, Segmented, SearchBox, StatusBadge, Kbd } from '../components/ui.jsx';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 const isOver = (r) => new Date(r.end_at.replace(' ', 'T')) < new Date();
@@ -199,7 +199,7 @@ export default function Returns() {
 
       <div className="split ret-split">
         {/* ---------- Offene Verträge ---------- */}
-        <Card title="Offene Verträge" icon={ListChecks} className="fill" pad={false}
+        <Card title="Offene Verträge" icon={ListChecks} className="fill ret-list" pad={false}
           actions={<Segmented value={filter} onChange={setFilter} items={[['due', 'Heute', lists.due.length], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} placeholder="Vertrag, Name, Hotel, Telefon …" /></div>
           <table className="table">
@@ -232,7 +232,7 @@ export default function Returns() {
         {!rental ? (
           <Card title="Vertrag" icon={FileText} className="fill">
             <div className="ret-empty">
-              <Undo2 size={42} strokeWidth={1.4} />
+              <span className="ret-ico"><Undo2 size={34} strokeWidth={1.7} /></span>
               <b>Artikel scannen – der Vertrag öffnet sich automatisch.</b>
               <span>Oder links einen offenen Vertrag wählen. Mit <span className="kbd">F12</span> wird der nächste Artikel als beschädigt erfasst.</span>
             </div>
@@ -258,8 +258,8 @@ export default function Returns() {
             </Card>
 
             <Card title={`Artikel · ${back} von ${items.length} zurück`} icon={ListChecks} className="fill rd-items" pad={false}
-              actions={open.length > 0 && <Button size="sm" loading={busy} onClick={returnAll}>Alle {open.length} zurück (F10)</Button>}>
-              <div className="bar" style={{ borderRadius: 0, height: 4 }}><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%`, background: 'var(--green)' }} /></div>
+              actions={open.length > 0 && <Button size="sm" loading={busy} onClick={returnAll}>Alle {open.length} zurück <Kbd>F10</Kbd></Button>}>
+              <div className="progress"><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%` }} /></div>
               <table className="table">
                 <thead>
                   <tr><th style={{ width: 28 }} /><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th style={{ width: 90 }}>Zurück</th></tr>
@@ -271,7 +271,7 @@ export default function Returns() {
                       <td>{personName(i.person_id)}</td>
                       <td className="mono">{i.barcode}</td>
                       <td><CategoryChip name={i.category_name} color={i.category_color} /></td>
-                      <td className="strong ellipsis" style={{ maxWidth: 300 }} title={articleLabel(i)}>
+                      <td className="strong ellipsis" style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}>
                         {articleLabel(i)} {i.damage_note && <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge>}
                       </td>
                       <td className="nowrap">
@@ -314,9 +314,9 @@ export default function Returns() {
                     </div>
                   )}
                   {due > 0.009 ? (
-                    <Button variant="success" size="lg" className="mt w100" loading={busy} onClick={pay}>{fmtMoney(due)} kassieren (F9)</Button>
+                    <Button variant="success" size="lg" className="mt w100" loading={busy} onClick={pay}>{fmtMoney(due)} kassieren <Kbd>F9</Kbd></Button>
                   ) : (
-                    <Button size="lg" className="mt w100" loading={busy} onClick={payBack}>{fmtMoney(-rental.balance)} erstatten (F9)</Button>
+                    <Button size="lg" className="mt w100" loading={busy} onClick={payBack}>{fmtMoney(-rental.balance)} erstatten <Kbd>F9</Kbd></Button>
                   )}
                 </>
               )}
@@ -328,13 +328,13 @@ export default function Returns() {
                   </div>
                   {depositOpen && (
                     <Button variant="primary" disabled={!allBack} loading={busy} onClick={depositBack} title={allBack ? '' : 'Erst wenn alle Artikel zurück sind'}>
-                      Zurück (F11)
+                      Zurück <Kbd>F11</Kbd>
                     </Button>
                   )}
                 </div>
               )}
               <div className="grow" />
-              <Button size="lg" className="mt w100" icon={Undo2} onClick={reset}>Nächster Kunde (F12)</Button>
+              <Button size="lg" className="mt w100" icon={Undo2} onClick={reset}>Nächster Kunde <Kbd>F12</Kbd></Button>
             </Card>
           </div>
         )}

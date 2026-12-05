@@ -61,19 +61,20 @@ export function useFKeys(actions) {
   useEffect(() => () => ctx?.register({}), [ctx]);
 }
 
-export function FKeyBar() {
+/** Aktionsleiste: zeigt die gewünschten Tasten (Standard: alle) als Knöpfe mit Tasten-Chip */
+export function FKeyBar({ keys = FKEYS }) {
   const { run, glob } = useContext(Ctx);
   const view = useContext(ViewCtx);
   const globals = glob.current;
   return (
     <div className="fkeys no-print">
-      {FKEYS.map((k) => {
+      {keys.map((k) => {
         const p = view[k];
         const a = p || (globals[k] && viewOf({ [k]: globals[k] })[k]);
-        if (!a) return <button key={k} className="fkey" disabled><b>{k}</b></button>;
+        if (!a) return <button key={k} className="fkey free" disabled title={`${k}: in dieser Maske nicht belegt`}><kbd>{k}</kbd></button>;
         return (
           <button key={k} className={`fkey ${p ? 'ctx' : ''} ${a.go ? 'go' : ''}`} disabled={a.disabled} onClick={() => run(k)} title={`${k}: ${a.label}`}>
-            <b>{k}</b>
+            <kbd>{k}</kbd>
             <span>{a.label}</span>
           </button>
         );

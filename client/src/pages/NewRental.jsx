@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { User, CalendarClock, Users, ScanLine, Calculator, UserPlus, Trash2, Pencil, RefreshCw, FolderOpen, Search, CheckCircle2, X } from 'lucide-react';
+import { User, CalendarClock, Users, ScanLine, Calculator, UserPlus, Trash2, Pencil, RefreshCw, FolderOpen, Search, CheckCircle2, X, Phone, BedDouble, MapPin, Mail } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { calculateDin, ageFrom } from '../lib/din.js';
 import { fmtMoney, fmtDin, fmtTime, fmtWeekday, toInput, addDays, daysBetween, customerName, SKIER_TYPES } from '../lib/format.js';
-import { Button, Card, Input, Select, ScanInput, Badge, beep, useToast, PayMethodPicker, useConfirm } from '../components/ui.jsx';
+import { Button, Card, Input, Select, ScanInput, Badge, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import CustomerModal from '../components/CustomerModal.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
@@ -280,44 +280,43 @@ export default function NewRental() {
               <TodayPickups onPick={(id) => loadReservation(id).catch(toast.error)} />
             </>
           ) : (
-            <div className="frm">
-              <label>Kunde</label>
-              <div className="val span3">
-                <span style={{ fontSize: 16 }}>{customerName(customer)}</span>
-                <span className="mono muted">{customer.customer_no}</span>
-                {customer.blocked ? <Badge color="red">GESPERRT</Badge> : null}
-                {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
-                {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
+            <div className="cust-tile">
+              <Avatar name={customerName(customer)} size={44} />
+              <div className="grow">
+                <div className="cust-name">
+                  <b>{customerName(customer)}</b>
+                  <span className="id-chip">{customer.customer_no}</span>
+                  {customer.blocked ? <Badge color="red" dot>Gesperrt</Badge> : null}
+                  {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
+                  {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
+                </div>
+                <div className="cust-meta">
+                  <span title="Telefon"><Phone size={14} /> {customer.phone || '–'}</span>
+                  <span title="Unterkunft"><BedDouble size={14} /> {customer.hotel || <i>keine Unterkunft</i>}</span>
+                  <span title="Ort"><MapPin size={14} /> {[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</span>
+                  <span title="E-Mail"><Mail size={14} /> {customer.email || '–'}</span>
+                </div>
+                {customer.notes && <div className="cust-hint">{customer.notes}</div>}
               </div>
-              <label>Telefon</label>
-              <div className="val">{customer.phone || '–'}</div>
-              <label>Unterkunft</label>
-              <div className="val">{customer.hotel || '–'}</div>
-              <label>Ort</label>
-              <div className="val">{[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</div>
-              <label>E-Mail</label>
-              <div className="val">{customer.email || '–'}</div>
-              {customer.notes && <><label>Hinweis</label><div className="span3 cust-hint">{customer.notes}</div></>}
             </div>
           )}
         </Card>
 
-        <Card title="Mietzeitraum" icon={CalendarClock}>
-          <div className="frm zeit-frm">
+        <Card title="Mietzeitraum" icon={CalendarClock}
+          actions={<Badge color="blue">bis {fmtWeekday(end)}, {fmtTime(end)} Uhr</Badge>}>
+          <div className="zeit">
             <label>Ausgabe</label>
             <Input type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} />
             <label>Tage</label>
-            <Input type="number" min="1" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} style={{ width: 70, fontWeight: 700 }} />
+            <Input type="number" min="1" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} className="right" style={{ fontWeight: 700 }} />
             <label>Rückgabe</label>
-            <Input type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} />
-            <label />
-            <div className="val muted small">{fmtWeekday(end)}, {fmtTime(end)} Uhr</div>
-            <label>Schnellwahl</label>
-            <div className="days-row span3">
+            <Input type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} style={{ gridColumn: 'span 3' }} />
+            <label>Dauer</label>
+            <div className="days-row">
               {DAY_BUTTONS.map((n) => (
                 <button key={n} type="button" className={`day-s ${days === n ? 'active' : ''}`} onClick={() => setDays(n)}>{n}</button>
               ))}
-              <span className="muted small" style={{ alignSelf: 'center', marginLeft: 4 }}>Tage{startDate !== today ? ` · Ausgabe ${fmtWeekday(start)}` : ''}</span>
+              {startDate !== today && <span className="muted small" style={{ marginLeft: 4 }}>Ausgabe {fmtWeekday(start)}</span>}
             </div>
           </div>
         </Card>
@@ -328,7 +327,7 @@ export default function NewRental() {
         title={`Personen (${persons.length})`}
         icon={Users}
         pad={false}
-        actions={<Button size="sm" icon={UserPlus} onClick={addPerson} disabled={!customer}>Person hinzufügen <span className="muted">F10</span></Button>}
+        actions={<Button size="sm" icon={UserPlus} onClick={addPerson} disabled={!customer}>Person hinzufügen <Kbd>F10</Kbd></Button>}
       >
         <div className="table-wrap" style={{ maxHeight: 190 }}>
           <table className="table persons-table">
@@ -386,20 +385,17 @@ export default function NewRental() {
       </Card>
 
       {/* ================= POSITIONEN ================= */}
-      <Card
-        title="Mietartikel"
-        icon={ScanLine}
-        className="fill"
-        pad={false}
-        actions={<span className="muted small">{items.length} Artikel · {days} {days === 1 ? 'Tag' : 'Tage'}</span>}
-      >
+      <Card className="fill" pad={false}>
         <div className="col" style={{ height: '100%' }}>
-          <div className="col gap-s" style={{ padding: '6px 8px', borderBottom: '1px solid var(--border)', flex: 'none' }}>
+          <div className="scan-area">
             <div className="row gap">
+              <h3 className="scan-title" title={`${items.length} Artikel · ${days} ${days === 1 ? 'Tag' : 'Tage'}`}>
+                <span className="card-ico"><ScanLine size={15} strokeWidth={2} /></span> Mietartikel
+              </h3>
               <div className="grow"><ScanInput ref={scanRef} big onScan={onScan} autoFocus={false} placeholder="Barcode scannen oder eingeben + Enter" /></div>
               <span className="muted small nowrap">für</span>
-              <Select value={active} onChange={(e) => set({ active: Number(e.target.value) })} options={persons.map((p, i) => [i, p.name || `Person ${i + 1}`])} style={{ width: 170, height: 38 }} disabled={!persons.length} />
-              <Button icon={Search} onClick={() => setPicker({ idx: active, cat: '' })} style={{ height: 38 }}>Artikel suchen <span className="muted">F11</span></Button>
+              <Select value={active} onChange={(e) => set({ active: Number(e.target.value) })} options={persons.map((p, i) => [i, p.name || `Person ${i + 1}`])} style={{ width: 160, height: 42 }} disabled={!persons.length} />
+              <Button icon={Search} onClick={() => setPicker({ idx: active, cat: '' })} style={{ height: 42 }}>Artikel suchen <Kbd>F11</Kbd></Button>
             </div>
             <div className="cat-quick">
               <span className="muted small" style={{ alignSelf: 'center' }}>Ohne Barcode:</span>
@@ -499,7 +495,7 @@ export default function NewRental() {
           <b>{fmtMoney(toPay)}</b>
         </div>
 
-        <div className="field-label mt">Zahlart</div>
+        <div className="sec-label">Zahlart</div>
         <PayMethodPicker value={pay.method} onChange={(m) => set({ pay: { method: m, amount: null, given: '' } })} withLater />
 
         <div className="frm one mt">
@@ -529,11 +525,13 @@ export default function NewRental() {
         {pay.method !== 'later' && payAmount < toPay - 0.009 && <div className="alert mt small">Offen bei Rückgabe: {fmtMoney(toPay - payAmount)}</div>}
         {dinMissing.length > 0 && <div className="alert mt small">Z-Wert fehlt: {dinMissing.map((p) => p.name || 'Person').join(', ')}</div>}
 
-        <div className="grow" style={{ minHeight: 10 }} />
-        <Button variant="success" size="lg" icon={CheckCircle2} loading={busy} disabled={!customer || !items.length} onClick={submit} style={{ width: '100%', height: 46, marginTop: 10 }}>
-          Abschließen & Drucken (F9)
-        </Button>
-        <Button icon={X} onClick={() => reset()} disabled={!dirty} style={{ width: '100%', marginTop: 6 }}>Verwerfen (F12)</Button>
+        <div className="grow" style={{ minHeight: 8 }} />
+        <div className="sum-actions">
+          <Button variant="success" size="lg" icon={CheckCircle2} loading={busy} disabled={!customer || !items.length} onClick={submit} className="w100">
+            Abschließen & Drucken <Kbd>F9</Kbd>
+          </Button>
+          <Button variant="ghost" icon={X} onClick={() => reset()} disabled={!dirty} className="w100">Verwerfen <Kbd>F12</Kbd></Button>
+        </div>
       </Card>
 
       <ArticlePicker
@@ -554,9 +552,9 @@ function TodayPickups({ onPick }) {
   const today = new Date().toLocaleDateString('sv-SE');
   const list = (data?.pickups || []).filter((r) => r.start_at.slice(0, 10) <= today);
   return (
-    <div className="mt">
-      <div className="field-label">Abholungen heute ({list.length})</div>
-      <table className="table" style={{ border: '1px solid var(--border)' }}>
+    <div className="pickups">
+      <div className="sec-label" style={{ marginTop: 0 }}>Abholungen heute · {list.length}</div>
+      <table className="table">
         <tbody>
           {!list.length && <tr className="empty-row"><td style={{ height: 30 }}>Keine Reservierungen für heute</td></tr>}
           {list.map((r) => (
