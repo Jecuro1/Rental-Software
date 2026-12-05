@@ -96,7 +96,7 @@ export default function Customers() {
 
   useRowNav(rows, sel, (id) => select(id), null);
   useFKeys({
-    F9: { label: 'Speichern', fn: save, disabled: !form || (!dirty && !isNew) || busy, go: true },
+    F9: { label: 'Speichern', fn: save, disabled: !form || (!dirty && !isNew) || busy },
     F10: { label: 'Neuer Kunde', fn: newCustomer },
     F11: { label: 'Verleih starten', fn: startRental, disabled: !cid || blocked },
     F12: { label: 'Reservierung', fn: reserve, disabled: !cid || blocked },
@@ -113,20 +113,21 @@ export default function Customers() {
       <div className="toolbar">
         <span className="title"><Users size={18} /> Kunden</span>
         <div className="vsep" />
-        <TB icon={UserPlus} fk="F10" onClick={newCustomer}>Neu</TB>
-        <TB icon={Save} fk="F9" tone="go" disabled={!form || (!dirty && !isNew) || busy} onClick={save}>Speichern</TB>
+        {/* gleiche Reihenfolge und Worte wie die Aktionsleiste unten (F9 → F12) */}
+        <TB icon={Save} fk="F9" tone="primary" disabled={!form || (!dirty && !isNew) || busy} onClick={save}>Speichern</TB>
         <TB icon={RotateCcw} disabled={!dirty && !isNew} onClick={undo}>Verwerfen</TB>
+        <TB icon={UserPlus} fk="F10" onClick={newCustomer}>Neuer Kunde</TB>
         <div className="vsep" />
-        <TB icon={PlusCircle} fk="F11" disabled={!cid || blocked} onClick={startRental}>Verleih</TB>
+        <TB icon={PlusCircle} fk="F11" disabled={!cid || blocked} onClick={startRental}>Verleih starten</TB>
         <TB icon={CalendarPlus} fk="F12" disabled={!cid || blocked} onClick={reserve}>Reservierung</TB>
         {can('manager') && (<><div className="vsep" /><TB icon={Download} onClick={() => api.download('/customers/export.csv')}>CSV-Export</TB></>)}
       </div>
 
       <div className="split cust-split">
-        <Card title={`Kundenliste · ${rows.length}${rows.length >= 300 ? '+' : ''}`} icon={Users} className="fill" pad={false}>
+        <Card title={`Kundenliste · ${rows.length}${rows.length >= 300 ? '+' : ''}`} icon={Users} className="fill cust-list" pad={false}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} onKeyDown={onSearchKey} autoFocus placeholder="Name, Telefon, E-Mail, Hotel, Kd.-Nr. …" /></div>
           <table className="table">
-            <thead><tr><th>Kd.-Nr.</th><th>Name</th><th>Telefon</th><th>Hotel</th><th>Ort</th><th className="num">Offen</th></tr></thead>
+            <thead><tr><th>Kd.-Nr.</th><th>Name</th><th>Telefon</th><th>Hotel</th><th>Ort</th><th className="num" title="Laufende (offene) Verträge – Anzahl">Laufend</th></tr></thead>
             <tbody>
               {rows.map((c) => (
                 <tr key={c.id} className={`clickable ${sel === c.id && !isNew ? 'sel' : ''} ${c.blocked ? 'row-danger' : ''}`} onClick={() => select(c.id)} onDoubleClick={() => !c.blocked && nav(`/?customer=${c.id}`)}>
@@ -135,7 +136,7 @@ export default function Customers() {
                   <td className="nowrap">{c.phone || ''}</td>
                   <td className="ellipsis" style={{ maxWidth: 130 }}>{c.hotel || ''}</td>
                   <td className="ellipsis" style={{ maxWidth: 110 }}>{c.city || ''}</td>
-                  <td className="num">{c.open_rentals > 0 ? <Badge color="blue">{c.open_rentals}</Badge> : ''}</td>
+                  <td className="num">{c.open_rentals > 0 ? <span title={`${c.open_rentals} laufende Verträge`}><Badge color="blue">{c.open_rentals}</Badge></span> : ''}</td>
                 </tr>
               ))}
               {!rows.length && <tr className="empty-row"><td colSpan={6}>{q ? <>Kein Kunde gefunden – <button className="link-btn" onClick={newCustomer}>„{q}“ neu anlegen (Enter)</button></> : 'Noch keine Kunden'}</td></tr>}
@@ -144,7 +145,7 @@ export default function Customers() {
         </Card>
 
         <div className="cust-detail">
-          <Card title={isNew ? 'Neuer Kunde' : form ? <>Kunde <span className="mono">{form.customer_no}</span> · {customerName(form)}</> : 'Kunde'} icon={Users}
+          <Card title={isNew ? 'Neuer Kunde' : form ? <span>Kunde <span className="mono">{form.customer_no}</span> · {customerName(form)}</span> : 'Kunde'} icon={Users}
             actions={<>
               {dirty && <Badge color="amber">geändert</Badge>}
               {blocked && <Badge color="red">gesperrt</Badge>}
@@ -161,7 +162,7 @@ export default function Customers() {
           </Card>
 
           {!isNew && detail && (
-            <Card className="fill" pad={false}
+            <Card className="fill cust-hist" pad={false}
               title={<Tabs value={tab} onChange={setTab} tabs={[['rentals', 'Verträge', detail.rentals.length], ['reservations', 'Reservierungen', detail.reservations.length]]} />}
               actions={st && <span className="muted small">{st.rentals} Verleihe · Umsatz <b>{fmtMoney(st.revenue)}</b> · Kunde seit {fmtDate(detail.created_at)}</span>}>
               {tab === 'rentals' ? (

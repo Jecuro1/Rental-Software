@@ -42,7 +42,7 @@ const MODULES = [
   ['F2', '/', 'Verleih', PackagePlus],
   ['F3', '/rueckgabe', 'Rückgabe', Undo2],
   ['F4', '/kunden', 'Kunden', Users],
-  ['F5', '/reservierungen', 'Reservierung', CalendarDays],
+  ['F5', '/reservierungen', 'Reservierungen', CalendarDays, 'Reservierung'],
   ['F6', '/vertraege', 'Verträge', FileText],
   ['F7', '/inventar', 'Artikel', Package],
   ['F8', '/kasse', 'Kasse', Wallet]
@@ -104,15 +104,17 @@ function Shell() {
 
           <nav className="sb-nav">
             <div className="sb-label">Tagesgeschäft</div>
-            {MODULES.map(([fk, to, label, Icon]) => {
-              const badge = to === '/rueckgabe' ? k.overdue : to === '/reservierungen' ? k.pickups_today : 0;
+            {MODULES.map(([fk, to, label, Icon, short]) => {
+              const [badge, tone, hint] =
+                to === '/rueckgabe' ? [k.overdue, 'danger', 'überfällig']
+                : to === '/reservierungen' ? [k.pickups_today, 'info', 'Abholungen heute']
+                : to === '/vertraege' ? [k.open_rentals, '', 'offene Verträge']
+                : [0];
               return (
-                <NavLink key={to} to={to} className={`sb-item ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})`}>
-                  <span className="sb-ico">
-                    <Icon size={18} strokeWidth={1.9} />
-                    {badge ? <span className={`sb-badge ${to === '/reservierungen' ? 'blue' : ''}`}>{badge}</span> : null}
-                  </span>
-                  <span className="sb-text">{label}</span>
+                <NavLink key={to} to={to} className={`sb-item ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})${badge ? ` · ${badge} ${hint}` : ''}`}>
+                  <span className="sb-ico"><Icon size={18} strokeWidth={1.9} />{badge ? <span className={`sb-count ${tone}`}>{badge}</span> : null}</span>
+                  <span className="sb-text">{short ? <><span className="sbt-long">{label}</span><span className="sbt-short">{short}</span></> : label}</span>
+                  {badge ? <span className={`sb-count ${tone}`}>{badge}</span> : null}
                   <kbd className="sb-key">{fk}</kbd>
                 </NavLink>
               );
@@ -178,9 +180,9 @@ function Shell() {
           <footer className="dock no-print">
             <div className="dock-stats">
               <span className="stat-pill info"><b>{k.items_out ?? '–'}</b> verliehen</span>
-              <span className="stat-pill"><b>{k.due_today ?? '–'}</b> Rückgaben<span className="lg"> heute</span></span>
+              <span className="stat-pill" title="Rückgaben heute"><b>{k.due_today ?? '–'}</b> <span className="sp-l">Rückgaben</span><span className="sp-s">Rückg.</span> heute</span>
               <span className={`stat-pill ${k.overdue ? 'danger' : ''}`}><b>{k.overdue ?? '–'}</b> überfällig</span>
-              <span className="stat-pill"><b>{k.pickups_today ?? '–'}</b> Abholungen<span className="lg"> heute</span></span>
+              <span className="stat-pill" title="Abholungen heute"><b>{k.pickups_today ?? '–'}</b> <span className="sp-l">Abholungen</span><span className="sp-s">Abhol.</span> heute</span>
             </div>
             <FKeyBar keys={PAGE_KEYS} />
           </footer>

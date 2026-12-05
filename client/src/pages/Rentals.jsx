@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { PlusCircle, Undo2, FileText, Printer, FolderOpen, RefreshCw } from 'lucide-react';
+import { Plus, Undo2, FileText, Printer, FolderOpen, RefreshCw } from 'lucide-react';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtDateTime, customerName, fmtDate } from '../lib/format.js';
-import { StatusBadge, Badge, SearchBox, Segmented, TB, Card, Input } from '../components/ui.jsx';
+import { fmtMoney, fmtDateTime, customerName } from '../lib/format.js';
+import { StatusBadge, Badge, SearchBox, Segmented, TB, Card, Input, EmptyState } from '../components/ui.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 const isoToday = () => new Date().toLocaleDateString('sv-SE');
+/** Kartentitel je Filter (nur Anzeige) */
+const LIST_TITLE = { open: 'Offene Verträge', due_today: 'Heute fällig', overdue: 'Überfällig', unpaid: 'Unbezahlt', closed: 'Abgeschlossen', all: 'Alle Verträge' };
 
 export default function Rentals() {
   const nav = useNavigate();
@@ -33,7 +35,7 @@ export default function Rentals() {
   const curOpen = cur && ['active', 'partial'].includes(cur.status);
   useRowNav(rows, sel, setSel, open);
   useFKeys({
-    F9: { label: 'Öffnen', fn: () => open(cur), disabled: !cur, go: true },
+    F9: { label: 'Öffnen', fn: () => open(cur), disabled: !cur },
     F10: { label: 'Rückgabe', fn: () => nav(`/rueckgabe?vertrag=${cur.id}`), disabled: !curOpen },
     F11: { label: 'Drucken', fn: () => openPrint(`/print/contract/${cur.id}`), disabled: !cur },
     F12: { label: 'Neuer Verleih', fn: () => nav('/') },
@@ -46,11 +48,11 @@ export default function Rentals() {
       <div className="toolbar">
         <span className="title"><FileText size={18} /> Verträge</span>
         <div className="vsep" />
-        <TB icon={PlusCircle} fk="F12" tone="go" onClick={() => nav('/')}>Neu</TB>
+        {/* gleiche Reihenfolge und Worte wie die Aktionsleiste unten (F9 → F12) */}
         <TB icon={FolderOpen} fk="F9" disabled={!cur} onClick={() => open(cur)}>Öffnen</TB>
         <TB icon={Undo2} fk="F10" disabled={!curOpen} onClick={() => nav(`/rueckgabe?vertrag=${cur.id}`)}>Rückgabe</TB>
         <TB icon={Printer} fk="F11" disabled={!cur} onClick={() => openPrint(`/print/contract/${cur.id}`)}>Drucken</TB>
-        <TB icon={RefreshCw} onClick={reload}>Aktualisieren</TB>
+        <TB icon={Plus} fk="F12" onClick={() => nav('/')}>Neuer Verleih</TB>
         <div className="vsep" />
         <Segmented value={filter} onChange={(f) => setParams({ filter: f })} items={[
           ['open', 'Offen', k.open_rentals],
@@ -60,17 +62,22 @@ export default function Rentals() {
           ['closed', 'Abgeschlossen'],
           ['all', 'Alle'],
         ]} />
+        <div className="tb-spacer" />
+        <TB icon={RefreshCw} className="icon-only" title="Liste aktualisieren" onClick={reload}>Aktualisieren</TB>
       </div>
-      <div className="toolbar">
-        <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …  (↑ ↓ wählen, Enter öffnet)" autoFocus />
-        <span className="muted small">Ausgabe von</span>
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
-        <span className="muted small">bis</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
-        {(from || to) && <button className="link-btn" onClick={() => { setFrom(''); setTo(''); }}>Zeitraum löschen</button>}
-      </div>
-
-      <Card className="fill" pad={false}>
+      <Card className="fill rentals-list" pad={false} icon={FileText} title={`${LIST_TITLE[filter] || 'Verträge'} · ${rows.length}`}
+        actions={
+          <div className="date-range">
+            <span className="muted small">Ausgabe von</span>
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
+            <span className="muted small">bis</span>
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
+            {(from || to) && <button className="link-btn" onClick={() => { setFrom(''); setTo(''); }}>Zeitraum löschen</button>}
+          </div>
+        }>
+        <div className="list-filter filter-row">
+          <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …  (↑ ↓ wählen, Enter öffnet)" autoFocus />
+        </div>
         <table className="table">
           <thead>
             <tr>
@@ -96,7 +103,7 @@ export default function Rentals() {
                   <td className="strong">{customerName(r)}</td>
                   <td className="nowrap">{r.phone || ''}</td>
                   <td className="ellipsis" style={{ maxWidth: 160 }}>{r.hotel || ''}</td>
-                  <td className="nowrap">{fmtDate(r.start_at)}</td>
+                  <td className="nowrap">{fmtDateTime(r.start_at)}</td>
                   <td className="nowrap">{fmtDateTime(r.end_at)}</td>
                   <td className="num">{r.days}</td>
                   <td className="num">{r.persons}</td>
@@ -106,7 +113,7 @@ export default function Rentals() {
                 </tr>
               );
             })}
-            {!rows.length && <tr className="empty-row"><td colSpan={12}>{loading ? 'Lade …' : 'Keine Verträge in dieser Ansicht'}</td></tr>}
+            {!rows.length && <tr className="empty-row"><td colSpan={12}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verträge in dieser Ansicht">Filter oben ändern oder die Suche leeren</EmptyState>}</td></tr>}
           </tbody>
           {rows.length > 0 && (
             <tfoot>

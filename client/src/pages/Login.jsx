@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogIn, KeyRound, MountainSnow, CheckCircle2, Server } from 'lucide-react';
+import { LogIn, KeyRound, MountainSnow, CheckCircle2, Server, Info } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { Button, Input, Modal, Field } from '../components/ui.jsx';
@@ -58,7 +58,7 @@ export default function Login() {
             <div><CheckCircle2 size={17} /> Alle Kassenplätze live verbunden</div>
           </div>
           <div className="grow" />
-          <div className="login-server"><Server size={15} /> Lokaler Server · {window.location.host}</div>
+          <div className="login-server"><Server size={15} /> Lokaler Server</div>
         </aside>
         <main className="login-main">
           <h2>Anmelden</h2>
@@ -82,7 +82,7 @@ export default function Login() {
                 </div>
               </>
             )}
-            <p className="login-hint">Erstanmeldung: <b>admin</b> / <b>admin</b> – danach unter Stammdaten ändern.</p>
+            <p className="login-hint"><Info size={14} /><span><span>Erstanmeldung: <b>admin</b> / <b>admin</b></span><small>Danach das Passwort unter Stammdaten ändern.</small></span></p>
           </form>
         </main>
       </div>

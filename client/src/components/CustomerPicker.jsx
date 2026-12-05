@@ -66,7 +66,7 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
       <div className="row gap">
         <div className="scan grow" style={{ height: 40 }}>
           <Search size={17} />
-          <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Kunde suchen: Name, Telefon, Hotel, Kundennr. …" />
+          <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Kunde suchen: Name, Telefon, Hotel …" title="Name, Telefon, Hotel oder Kundennummer" />
         </div>
         <Button icon={UserPlus} onClick={openNew} style={{ height: 40 }}>Neuer Kunde</Button>
       </div>

@@ -17,8 +17,9 @@ export function toInput(d) {
 }
 export const toDateInput = (d) => toInput(d).slice(0, 10);
 
+/** Liefert ein NEUES Datum (das übergebene bleibt unverändert) */
 export function addDays(d, n, hour) {
-  const x = toDate(d || new Date());
+  const x = new Date(toDate(d || new Date()).getTime());
   x.setDate(x.getDate() + n);
   if (hour != null) x.setHours(hour, 0, 0, 0);
   return x;

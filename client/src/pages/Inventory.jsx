@@ -58,7 +58,7 @@ export default function Inventory() {
 
   useRowNav(rows, cur, setCur, openArticle);
   useFKeys({
-    F9: { label: 'Bearbeiten', fn: () => openArticle(rows.find((a) => a.id === cur)), disabled: !cur, go: true },
+    F9: { label: 'Bearbeiten', fn: () => openArticle(rows.find((a) => a.id === cur)), disabled: !cur },
     F10: { label: 'Neuer Artikel', fn: newArticle, disabled: !can('manager') },
     F11: { label: 'Etiketten', fn: printLabels, disabled: !labelIds.length },
     F12: { label: 'Lager-Scan', fn: () => setScanMode(true) },
@@ -72,19 +72,13 @@ export default function Inventory() {
       <div className="toolbar">
         <span className="title"><Package size={18} /> Artikel</span>
         <div className="vsep" />
-        {can('manager') && <TB icon={Plus} fk="F10" tone="go" onClick={newArticle}>Neu</TB>}
+        {/* gleiche Reihenfolge und Worte wie die Aktionsleiste unten (F9 → F12) */}
         <TB icon={Pencil} fk="F9" disabled={!cur} onClick={() => openArticle(rows.find((a) => a.id === cur))}>Bearbeiten</TB>
-        {can('manager') && <TB icon={Layers} onClick={() => setBulk(true)}>Serienanlage</TB>}
-        <TB icon={Tags} fk="F11" disabled={!labelIds.length} onClick={printLabels}>{selected.size ? `${selected.size} Etiketten` : 'Etikett'}</TB>
+        {can('manager') && <TB icon={Plus} fk="F10" onClick={newArticle}>Neuer Artikel</TB>}
+        <TB icon={Tags} fk="F11" disabled={!labelIds.length} onClick={printLabels}>{selected.size ? `${selected.size} Etiketten` : 'Etiketten'}</TB>
         <TB icon={ScanLine} fk="F12" onClick={() => setScanMode(true)}>Lager-Scan</TB>
+        {can('manager') && <TB icon={Layers} onClick={() => setBulk(true)}>Serienanlage</TB>}
         {can('manager') && <TB icon={Download} onClick={() => api.download('/articles/export.csv')}>CSV-Export</TB>}
-        <div className="vsep" />
-        <div className="inv-stats">
-          <span>Bestand <b>{tot.total}</b></span>
-          <span className="green">frei <b>{tot.available}</b></span>
-          <span className="blue">verliehen <b>{tot.rented}</b></span>
-          <span className="amber">Service/defekt <b>{tot.service}</b></span>
-        </div>
       </div>
 
       <div className="split split-3">
@@ -125,7 +119,7 @@ export default function Inventory() {
               {rows.map((a) => (
                 <tr key={a.id} className={`clickable ${cur === a.id ? 'sel' : ''} ${['retired', 'sold'].includes(a.status) ? 'row-muted' : ''}`} onClick={() => setCur(a.id)} onDoubleClick={() => openArticle(a)}>
                   <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} /></td>
-                  <td className="mono">{a.barcode}</td>
+                  <td className="col-barcode">{a.barcode}</td>
                   <td><CategoryChip name={a.category_name} color={a.category_color} /></td>
                   <td className="strong">{a.brand}</td>
                   <td>{a.model}</td>

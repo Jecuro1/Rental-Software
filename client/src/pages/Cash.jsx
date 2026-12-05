@@ -6,7 +6,7 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, fmtDateTime, fmtDate, toDateInput, addDays, PAY_METHODS } from '../lib/format.js';
-import { Button, Card, Input, Modal, Badge, Spinner, TB, useToast } from '../components/ui.jsx';
+import { Button, Card, Input, Modal, Badge, Spinner, TB, useToast, moneyTone, EmptyState } from '../components/ui.jsx';
 
 export const TYPE_LABEL = { rental: 'Miete', service: 'Service', depot: 'Depot', sale: 'Verkauf', reservation: 'Anzahlung', deposit: 'Kaution', deposit_return: 'Kaution zurück', cash_in: 'Einlage', cash_out: 'Entnahme' };
 const METHOD = Object.fromEntries(PAY_METHODS);
@@ -44,6 +44,11 @@ export default function Cash() {
   const now = new Date();
   const monday = addDays(now, -((now.getDay() + 6) % 7));
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  // nur Anzeige: welcher Schnellzeitraum entspricht gerade Von/Bis? (eigene Datumswerte, unabhängig von now/monday)
+  const day = (n) => toDateInput(addDays(new Date(), n));
+  const todayS = day(0);
+  const wd = (new Date().getDay() + 6) % 7;
+  const presetOn = (a, b) => (from === a && to === b ? 'active' : '');
 
   return (
     <div className="page fill">
@@ -60,10 +65,10 @@ export default function Cash() {
         <span className="muted small">bis</span>
         <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
         <div className="segmented">
-          <button onClick={() => setRange(now, now)}>Heute</button>
-          <button onClick={() => setRange(addDays(now, -1), addDays(now, -1))}>Gestern</button>
-          <button onClick={() => setRange(monday, now)}>Woche</button>
-          <button onClick={() => setRange(first, now)}>Monat</button>
+          <button className={presetOn(todayS, todayS)} onClick={() => setRange(now, now)}>Heute</button>
+          <button className={presetOn(day(-1), day(-1))} onClick={() => setRange(addDays(now, -1), addDays(now, -1))}>Gestern</button>
+          <button className={presetOn(day(-wd), todayS)} onClick={() => setRange(monday, now)}>Woche</button>
+          <button className={presetOn(toDateInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), todayS)} onClick={() => setRange(first, now)}>Monat</button>
         </div>
       </div>
 
@@ -88,7 +93,7 @@ export default function Cash() {
                   <td className={`num strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
                 </tr>
               ))}
-              {!data.rows.length && <tr className="empty-row"><td colSpan={7}>Keine Buchungen im Zeitraum</td></tr>}
+              {!data.rows.length && <tr className="empty-row tall"><td colSpan={7}><EmptyState icon={Receipt} title="Keine Buchungen im Zeitraum">Oben einen anderen Zeitraum wählen – Heute, Gestern, Woche oder Monat</EmptyState></td></tr>}
             </tbody>
             {data.rows.length > 0 && (
               <tfoot><tr><td colSpan={6}>Summe aller Buchungen</td><td className="num">{fmtMoney(data.rows.reduce((s, p) => s + p.amount, 0))}</td></tr></tfoot>
@@ -98,19 +103,19 @@ export default function Cash() {
 
         <div className="cash-side">
           <Card title="Abschluss" icon={Wallet}>
-            <div className="lcd"><small>Umsatz (ohne Kaution)</small><b>{fmtMoney(data.revenue)}</b></div>
-            <div className="lcd mt soft"><small>Bargeld-Saldo</small><b>{fmtMoney(data.cash_total)}</b></div>
+            <div className={`lcd ${moneyTone(data.revenue)}`}><small>Umsatz (ohne Kaution)</small><b>{fmtMoney(data.revenue)}</b></div>
+            <div className={`lcd mt ${data.cash_total < -0.009 ? 'lcd-neg' : 'soft'}`}><small>Bargeld-Saldo</small><b>{fmtMoney(data.cash_total)}</b></div>
           </Card>
           <Card title="Nach Zahlart" icon={CreditCard}>
             <table className="sum-tab"><tbody>
               {Object.entries(data.by_method).map(([k, v]) => <tr key={k}><td>{METHOD[k] || k}</td><td>{fmtMoney(v)}</td></tr>)}
-              {!Object.keys(data.by_method).length && <tr><td className="muted">–</td><td /></tr>}
+              {!Object.keys(data.by_method).length && <tr><td colSpan={2} className="sum-empty"><EmptyState compact icon={CreditCard} title="Keine Zahlungen im Zeitraum" /></td></tr>}
             </tbody></table>
           </Card>
           <Card title="Nach Bereich" icon={Layers}>
             <table className="sum-tab"><tbody>
               {Object.entries(data.by_type).map(([k, v]) => <tr key={k}><td>{TYPE_LABEL[k] || k}</td><td>{fmtMoney(v)}</td></tr>)}
-              {!Object.keys(data.by_type).length && <tr><td className="muted">–</td><td /></tr>}
+              {!Object.keys(data.by_type).length && <tr><td colSpan={2} className="sum-empty"><EmptyState compact icon={Layers} title="Keine Umsätze im Zeitraum" /></td></tr>}
             </tbody></table>
           </Card>
           <Card title="Umsatzsteuer" icon={Percent} pad={false}>
@@ -120,6 +125,7 @@ export default function Cash() {
                 {Object.entries(data.by_tax).map(([k, v]) => (
                   <tr key={k}><td>{k} %</td><td className="num">{fmtMoney(v.gross)}</td><td className="num">{fmtMoney(v.net)}</td><td className="num">{fmtMoney(v.tax)}</td></tr>
                 ))}
+                {!Object.keys(data.by_tax).length && <tr className="empty-row slim"><td colSpan={4}><EmptyState compact icon={Percent} title="Keine Umsätze im Zeitraum" /></td></tr>}
               </tbody>
             </table>
           </Card>

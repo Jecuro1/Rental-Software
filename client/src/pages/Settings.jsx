@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Save, Plus, Download, DatabaseBackup, Copy, SlidersHorizontal } from 'lucide-react';
+import { Save, Plus, Download, DatabaseBackup, Copy, SlidersHorizontal, KeyRound, Monitor, Building2, Tag, Tags, Users as UsersIcon, History } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -8,9 +8,9 @@ import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, Catego
 
 const SECTIONS = [
   { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['station', 'Arbeitsplatz', 'Name dieses PCs, Ansicht']] },
-  { group: 'Verleih', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe, Helme …']] },
+  { group: 'Verleih', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe …']] },
   { group: 'Team', role: 'manager', items: [['users', 'Benutzer', 'Mitarbeiter, Rollen, PIN']] },
-  { group: 'System', role: 'admin', items: [['company', 'Firma & Regeln', 'Adresse, Vertragstext, Gebühren'], ['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Protokoll', 'Wer hat was geändert']] }
+  { group: 'System', role: 'admin', items: [['company', 'Firma & Regeln', 'Adresse, AGB, Gebühren'], ['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Protokoll', 'Wer hat was geändert']] }
 ];
 
 export default function SettingsPage() {
@@ -59,7 +59,7 @@ function Account() {
   const { user } = useAuth();
   const [f, setF] = useState({ old_password: '', new_password: '' });
   return (
-    <Card title={`Angemeldet als ${user.display_name} (${ROLE_LABEL[user.role]})`} className="" >
+    <Card title={`Angemeldet als ${user.display_name} (${ROLE_LABEL[user.role]})`} icon={KeyRound}>
       <div className="grid g3" style={{ maxWidth: 700 }}>
         <Field label="Altes Passwort"><Input type="password" value={f.old_password} onChange={(e) => setF({ ...f, old_password: e.target.value })} /></Field>
         <Field label="Neues Passwort"><Input type="password" value={f.new_password} onChange={(e) => setF({ ...f, new_password: e.target.value })} /></Field>
@@ -73,7 +73,7 @@ function Station() {
   const toast = useToast();
   const [name, setName] = useState(localStorage.getItem('alpinrent.station') || '');
   return (
-    <Card title="Dieser Arbeitsplatz">
+    <Card title="Dieser Arbeitsplatz" icon={Monitor}>
       <div className="row gap" style={{ maxWidth: 560, alignItems: 'flex-end' }}>
         <Field label="Name des Arbeitsplatzes (z.B. Kasse 1, Werkstatt)" className="grow"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Button variant="primary" onClick={() => { localStorage.setItem('alpinrent.station', name); toast('Gespeichert – wird nach Neuladen angezeigt'); }}>Speichern</Button>
@@ -95,10 +95,10 @@ function Company() {
   if (!s) return <Spinner />;
   const f = (k, type) => ({ type, value: s[k] ?? '', onChange: (e) => setS({ ...s, [k]: type === 'number' ? Number(e.target.value) : e.target.value }) });
   return (
-    <Card title="Firmendaten & Verleihregeln" actions={<Button variant="primary" icon={Save} onClick={async () => { await api.put('/settings', s); reloadSettings(); toast('Gespeichert'); }}>Speichern</Button>}>
+    <Card title="Firmendaten & Verleihregeln" icon={Building2} actions={<Button variant="primary" icon={Save} onClick={async () => { await api.put('/settings', s); reloadSettings(); toast('Gespeichert'); }}>Speichern</Button>}>
       <div className="form-grid">
         <Field label="Firmenname"><Input {...f('company_name')} /></Field>
-        <Field label="Adresse"><Input {...f('company_address')} /></Field>
+        <Field label="Adresse" span={2}><Input {...f('company_address')} /></Field>
         <Field label="Telefon"><Input {...f('company_phone')} /></Field>
         <Field label="E-Mail"><Input {...f('company_email')} /></Field>
         <Field label="UID-Nummer"><Input {...f('company_uid')} /></Field>
@@ -155,6 +155,7 @@ function Prices() {
       </div>
       <Card
         title="Preisstaffel (Gesamtpreis für n Tage)"
+        icon={Tag}
         actions={<Button variant="primary" icon={Save} onClick={save}>Speichern</Button>}
         pad={false}
       >
@@ -179,11 +180,11 @@ function Prices() {
                   <td><CategoryChip name={c.name} color={c.color} /></td>
                   {[...Array(maxDays)].map((_, i) => (
                     <td key={i} style={{ padding: 3 }}>
-                      <Input type="number" value={rows[c.id]?.tiers?.[i + 1] ?? ''} onChange={(e) => setTier(c.id, i + 1, e.target.value)} style={{ width: 62, height: 30, textAlign: 'right', padding: '0 6px' }} />
+                      <Input type="number" placeholder="–" value={rows[c.id]?.tiers?.[i + 1] ?? ''} onChange={(e) => setTier(c.id, i + 1, e.target.value)} style={{ width: 62, height: 30, textAlign: 'right', padding: '0 6px' }} />
                     </td>
                   ))}
                   <td style={{ padding: 3 }}>
-                    <Input type="number" value={rows[c.id]?.extra_day ?? ''} onChange={(e) => setRows({ ...rows, [c.id]: { ...(rows[c.id] || { tiers: {} }), extra_day: e.target.value } })} style={{ width: 62, height: 30, textAlign: 'right', padding: '0 6px' }} />
+                    <Input type="number" placeholder="–" value={rows[c.id]?.extra_day ?? ''} onChange={(e) => setRows({ ...rows, [c.id]: { ...(rows[c.id] || { tiers: {} }), extra_day: e.target.value } })} style={{ width: 62, height: 30, textAlign: 'right', padding: '0 6px' }} />
                   </td>
                 </tr>
               ))}
@@ -223,7 +224,7 @@ function Categories() {
     }
   };
   return (
-    <Card title="Artikelkategorien" actions={<Button icon={Plus} onClick={() => setEdit({ name: '', group_name: 'Ski', color: '#3b82f6', needs_din: 0, deposit: 0, sort: data.length, active: 1 })}>Neu</Button>} pad={false}>
+    <Card title="Artikelkategorien" icon={Tags} actions={<Button icon={Plus} onClick={() => setEdit({ name: '', group_name: 'Ski', color: '#3b82f6', needs_din: 0, deposit: 0, sort: data.length, active: 1 })}>Neu</Button>} pad={false}>
       <table className="table">
         <thead><tr><th>Kategorie</th><th>Gruppe</th><th>Bindung (Z-Wert)</th><th className="right">Kaution</th><th className="right">Bestand</th><th>Aktiv</th></tr></thead>
         <tbody>
@@ -272,7 +273,7 @@ function Users() {
     }
   };
   return (
-    <Card title="Benutzer & Rechte" actions={can('admin') && <Button icon={Plus} onClick={() => setEdit({ role: 'staff', active: 1, branch_id: branches?.[0]?.id })}>Neuer Benutzer</Button>} pad={false}>
+    <Card title="Benutzer & Rechte" icon={UsersIcon} actions={can('admin') && <Button icon={Plus} onClick={() => setEdit({ role: 'staff', active: 1, branch_id: branches?.[0]?.id })}>Neuer Benutzer</Button>} pad={false}>
       <table className="table">
         <thead><tr><th>Name</th><th>Benutzername</th><th>Rolle</th><th>Status</th><th>Seit</th></tr></thead>
         <tbody>
@@ -315,7 +316,7 @@ function Backup() {
       pad={false}
     >
       <div className="card-body">
-        <div className="alert blue">
+        <div className="alert blue block">
           Automatische Sicherung täglich (die letzten 30 werden behalten). Speicherort auf dem Server: <span className="mono">{data.dir}</span>.
           Empfehlung: diesen Ordner zusätzlich auf ein NAS oder eine externe Festplatte kopieren lassen.
         </div>
@@ -339,7 +340,7 @@ function Audit() {
   const { data } = useApi('/audit', { limit: 300 });
   if (!data) return <Spinner />;
   return (
-    <Card title="Änderungsprotokoll (letzte 300)" pad={false}>
+    <Card title="Änderungsprotokoll (letzte 300)" icon={History} pad={false}>
       <div className="table-wrap" style={{ maxHeight: 600 }}>
         <table className="table">
           <thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th>Objekt</th><th>Details</th></tr></thead>

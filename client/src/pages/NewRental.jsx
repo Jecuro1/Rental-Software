@@ -7,7 +7,7 @@ import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { calculateDin, ageFrom } from '../lib/din.js';
 import { fmtMoney, fmtDin, fmtTime, fmtWeekday, toInput, addDays, daysBetween, customerName, SKIER_TYPES } from '../lib/format.js';
-import { Button, Card, Input, Select, ScanInput, Badge, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar } from '../components/ui.jsx';
+import { Button, Card, Input, Select, ScanInput, Badge, beep, useToast, PayMethodPicker, useConfirm, moneyTone, Kbd, Avatar, EmptyState } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import CustomerModal from '../components/CustomerModal.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
@@ -249,8 +249,8 @@ export default function NewRental() {
   };
 
   useFKeys({
-    F9: { label: 'Abschließen', fn: submit, disabled: !customer || !items.length || busy, go: true },
-    F10: { label: 'Neue Person', fn: addPerson, disabled: !customer },
+    F9: { label: 'Abschließen & Drucken', fn: submit, disabled: !customer || !items.length || busy, go: true },
+    F10: { label: 'Person hinzufügen', fn: addPerson, disabled: !customer },
     F11: { label: 'Artikel suchen', fn: () => setPicker({ idx: active, cat: '' }) },
     F12: { label: 'Verwerfen', fn: () => reset(), disabled: !dirty }
   });
@@ -259,82 +259,95 @@ export default function NewRental() {
   const startDate = start.slice(0, 10);
   const today = new Date().toLocaleDateString('sv-SE');
 
+  // zuletzt gescannte Position sichtbar halten (rein optisch: nur scrollen, keine Daten)
+  useEffect(() => {
+    if (lastScan) document.querySelector('.verleih .pos-table tr.flash-ok')?.scrollIntoView({ block: 'nearest' });
+  }, [lastScan]);
+
+  const zeit = (
+    <div className={`zeit ${customer ? 'zeit-row' : ''}`}>
+      <label className="zl-a">Ausgabe{customer && <small>{startDate === today ? 'heute' : fmtWeekday(start)}</small>}</label>
+      <Input className="zi-a" type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} />
+      <label className="days-tile" title="Anzahl Miettage">
+        <Input type="number" min="1" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} />
+        <span>{days === 1 ? 'Tag' : 'Tage'}</span>
+      </label>
+      <label className="zl-b">Rückgabe{customer && <small>{fmtWeekday(end)}</small>}</label>
+      <Input className="zi-b" type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} />
+      <label className="zl-c">Schnellwahl</label>
+      <div className="days-row" title="Schnellwahl Miettage">
+        {DAY_BUTTONS.map((n) => (
+          <button key={n} type="button" className={`day-s ${days === n ? 'active' : ''}`} onClick={() => setDays(n)}>{n}</button>
+        ))}
+        {!customer && startDate !== today && <span className="muted small" style={{ marginLeft: 4 }}>Ausgabe {fmtWeekday(start)}</span>}
+      </div>
+    </div>
+  );
+
   return (
     <div className="verleih">
       {/* ================= KOPF: Kunde + Zeitraum ================= */}
-      <div className="head-row">
-        <Card
-          title="Kunde"
-          icon={User}
-          actions={customer && (
-            <>
-              <Button size="sm" icon={Pencil} onClick={() => setEditCustomer(customer)}>Ändern</Button>
-              <Button size="sm" icon={FolderOpen} onClick={() => nav(`/kunden/${customer.id}`)}>Akte</Button>
-              <Button size="sm" icon={RefreshCw} onClick={() => set({ customer: null })}>Wechseln</Button>
-            </>
-          )}
-        >
-          {!customer ? (
-            <>
+      <div className={`head-row ${customer ? 'one' : ''}`}>
+        {!customer ? (
+          <>
+            <Card title="Kunde" icon={User}>
               <CustomerPicker value={null} onChange={pickCustomer} autoFocus />
               <TodayPickups onPick={(id) => loadReservation(id).catch(toast.error)} />
-            </>
-          ) : (
-            <div className="cust-tile">
-              <Avatar name={customerName(customer)} size={44} />
-              <div className="grow">
-                <div className="cust-name">
-                  <b>{customerName(customer)}</b>
-                  <span className="id-chip">{customer.customer_no}</span>
-                  {customer.blocked ? <Badge color="red" dot>Gesperrt</Badge> : null}
-                  {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
-                  {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
-                </div>
-                <div className="cust-meta">
-                  <span title="Telefon"><Phone size={14} /> {customer.phone || '–'}</span>
-                  <span title="Unterkunft"><BedDouble size={14} /> {customer.hotel || <i>keine Unterkunft</i>}</span>
-                  <span title="Ort"><MapPin size={14} /> {[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</span>
-                  <span title="E-Mail"><Mail size={14} /> {customer.email || '–'}</span>
-                </div>
-                {customer.notes && <div className="cust-hint">{customer.notes}</div>}
-              </div>
-            </div>
-          )}
-        </Card>
-
-        <Card title="Mietzeitraum" icon={CalendarClock}
-          actions={<Badge color="blue">bis {fmtWeekday(end)}, {fmtTime(end)} Uhr</Badge>}>
-          <div className="zeit">
-            <label>Ausgabe</label>
-            <Input type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} />
-            <label>Tage</label>
-            <Input type="number" min="1" value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} className="right" style={{ fontWeight: 700 }} />
-            <label>Rückgabe</label>
-            <Input type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} style={{ gridColumn: 'span 3' }} />
-            <label>Dauer</label>
-            <div className="days-row">
-              {DAY_BUTTONS.map((n) => (
-                <button key={n} type="button" className={`day-s ${days === n ? 'active' : ''}`} onClick={() => setDays(n)}>{n}</button>
-              ))}
-              {startDate !== today && <span className="muted small" style={{ marginLeft: 4 }}>Ausgabe {fmtWeekday(start)}</span>}
-            </div>
-          </div>
-        </Card>
+            </Card>
+            <Card title="Mietzeitraum" icon={CalendarClock}
+              actions={<Badge color="blue">bis {fmtWeekday(end)}, {fmtTime(end)} Uhr</Badge>}>
+              {zeit}
+            </Card>
+          </>
+        ) : (
+          /* Kunde + Mietzeitraum als eine flache Leiste: mehr Platz für die Positionen */
+          <Card
+            className="vhead"
+            title={
+              <span className="vh-who">
+                <Avatar name={customerName(customer)} size={30} />
+                <b className="vh-name">{customerName(customer)}</b>
+                <span className="id-chip">{customer.customer_no}</span>
+                {customer.blocked ? <Badge color="red" dot>Gesperrt</Badge> : null}
+                {customer.discount_percent > 0 && <Badge color="green">Stammrabatt {customer.discount_percent} %</Badge>}
+                {reservation && <Badge color="violet">Reservierung {reservation.reservation_no}</Badge>}
+                <span className="vh-meta">
+                  <span title="Telefon"><Phone size={13} /> {customer.phone || '–'}</span>
+                  <span title="Unterkunft"><BedDouble size={13} /> {customer.hotel || <i>keine Unterkunft</i>}</span>
+                  <span title="Ort"><MapPin size={13} /> {[customer.zip, customer.city, customer.country].filter(Boolean).join(' ') || '–'}</span>
+                  <span title="E-Mail"><Mail size={13} /> {customer.email || '–'}</span>
+                </span>
+              </span>
+            }
+            actions={
+              <>
+                <Button size="sm" icon={Pencil} onClick={() => setEditCustomer(customer)}>Ändern</Button>
+                <Button size="sm" icon={FolderOpen} onClick={() => nav(`/kunden/${customer.id}`)}>Akte</Button>
+                <Button size="sm" icon={RefreshCw} onClick={() => set({ customer: null })}>Wechseln</Button>
+              </>
+            }
+          >
+            {zeit}
+            {customer.notes && <div className="cust-hint">{customer.notes}</div>}
+          </Card>
+        )}
       </div>
 
       {/* ================= PERSONEN ================= */}
       <Card
-        title={`Personen (${persons.length})`}
+        title={`Personen · ${persons.length}`}
         icon={Users}
         pad={false}
-        actions={<Button size="sm" icon={UserPlus} onClick={addPerson} disabled={!customer}>Person hinzufügen <Kbd>F10</Kbd></Button>}
+        className="persons-card"
+        actions={<Button size="sm" icon={UserPlus} onClick={addPerson} disabled={!customer} title="Person hinzufügen (F10)">Person hinzufügen</Button>}
       >
-        <div className="table-wrap" style={{ maxHeight: 190 }}>
+        <div className="table-wrap persons-wrap">
           <table className="table persons-table">
             <thead>
               <tr>
-                <th style={{ width: 28 }} />
-                <th>Name</th>
+                {/* bei knapper Bildschirmhöhe entfällt der Kartenkopf – Titel und „Person hinzufügen“ stehen dann im Tabellenkopf */}
+                <th style={{ width: 28 }} className="ph-ico"><Users size={14} strokeWidth={2} /></th>
+                <th><span className="ph-full">Name</span><span className="ph-compact">Personen · {persons.length}</span></th>
                 <th className="num" style={{ width: 70 }}>Jahrg.</th>
                 <th className="num" style={{ width: 66 }}>Größe</th>
                 <th className="num" style={{ width: 66 }}>Gewicht</th>
@@ -344,11 +357,21 @@ export default function NewRental() {
                 <th style={{ width: 44 }}>Code</th>
                 <th className="num" style={{ width: 86 }}>Z-Wert</th>
                 <th className="num" style={{ width: 44 }}>Art.</th>
-                <th style={{ width: 28 }} />
+                <th style={{ width: 28 }} className="ph-add">
+                  <button type="button" className="icon-btn ph-compact" onClick={addPerson} disabled={!customer} title="Person hinzufügen (F10)" aria-label="Person hinzufügen"><UserPlus size={15} /></button>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {!persons.length && <tr className="empty-row"><td colSpan={12}>{customer ? 'Person hinzufügen (F10) oder Artikel scannen' : 'Zuerst Kunde suchen oder neu anlegen'}</td></tr>}
+              {!persons.length && (
+                <tr className="empty-row slim">
+                  <td colSpan={12}>
+                    <EmptyState compact icon={customer ? UserPlus : User} title={customer ? 'Noch keine Person' : 'Noch kein Kunde gewählt'}>
+                      {customer ? 'Person hinzufügen (F10) oder gleich Artikel scannen' : 'Oben Kunde suchen oder neu anlegen – die Personen folgen automatisch'}
+                    </EmptyState>
+                  </td>
+                </tr>
+              )}
               {persons.map((p, idx) => {
                 const d = dinOf(p);
                 const needs = p.items.some((i) => i.needs_din);
@@ -357,11 +380,11 @@ export default function NewRental() {
                   <tr key={p.key} className={idx === active ? 'sel' : ''} onClick={() => set({ active: idx })}>
                     <td className="center"><input type="radio" className="person-radio" checked={idx === active} onChange={() => set({ active: idx })} title="Gescannte Artikel gehen an diese Person" /></td>
                     <td className="cell-in"><Input {...f('name')} placeholder={`Person ${idx + 1}`} style={{ fontWeight: 600 }} /></td>
-                    <td className="cell-in"><Input type="number" {...f('birth_year')} className="right" /></td>
-                    <td className="cell-in"><Input type="number" {...f('height_cm')} className="right" /></td>
-                    <td className="cell-in"><Input type="number" {...f('weight_kg')} className="right" /></td>
-                    <td className="cell-in"><Input type="number" step="0.5" {...f('shoe_size')} className="right" /></td>
-                    <td className="cell-in"><Input type="number" {...f('sole_length_mm')} className="right" /></td>
+                    <td className="cell-in"><Input type="number" {...f('birth_year')} className="right" placeholder="Jahr" /></td>
+                    <td className="cell-in"><Input type="number" {...f('height_cm')} className="right" placeholder="cm" /></td>
+                    <td className="cell-in"><Input type="number" {...f('weight_kg')} className="right" placeholder="kg" /></td>
+                    <td className="cell-in"><Input type="number" step="0.5" {...f('shoe_size')} className="right" placeholder="EU" /></td>
+                    <td className="cell-in"><Input type="number" {...f('sole_length_mm')} className="right" placeholder="mm" /></td>
                     <td className="cell-in"><Select options={TYPES} {...f('skier_type')} /></td>
                     <td className="center mono">{d.code || '–'}</td>
                     <td className="num">
@@ -394,20 +417,20 @@ export default function NewRental() {
               </h3>
               <div className="grow"><ScanInput ref={scanRef} big onScan={onScan} autoFocus={false} placeholder="Barcode scannen oder eingeben + Enter" /></div>
               <span className="muted small nowrap">für</span>
-              <Select value={active} onChange={(e) => set({ active: Number(e.target.value) })} options={persons.map((p, i) => [i, p.name || `Person ${i + 1}`])} style={{ width: 160, height: 42 }} disabled={!persons.length} />
-              <Button icon={Search} onClick={() => setPicker({ idx: active, cat: '' })} style={{ height: 42 }}>Artikel suchen <Kbd>F11</Kbd></Button>
+              <Select value={active} onChange={(e) => set({ active: Number(e.target.value) })} options={persons.map((p, i) => [i, p.name || `Person ${i + 1}`])} placeholder={persons.length ? undefined : '– keine Person –'} className="scan-side" style={{ width: 160 }} disabled={!persons.length} />
+              <Button icon={Search} onClick={() => setPicker({ idx: active, cat: '' })} className="scan-side" title="Artikel suchen (F11)">Artikel suchen</Button>
             </div>
             <div className="cat-quick">
               <span className="muted small" style={{ alignSelf: 'center' }}>Ohne Barcode:</span>
               {(categories || []).filter((c) => c.active).map((c) => (
-                <button key={c.id} type="button" className="cat-q" onClick={() => setPicker({ idx: active, cat: c.id })}>
+                <button key={c.id} type="button" className="cat-q" title={`${c.name}: ${c.available} frei – Artikel wählen`} onClick={() => setPicker({ idx: active, cat: c.id })}>
                   <i style={{ background: c.color }} />{c.name}<span className={c.available ? '' : 'red'}>{c.available}</span>
                 </button>
               ))}
             </div>
           </div>
           <div className="table-wrap grow">
-            <table className="table">
+            <table className="table pos-table">
               <thead>
                 <tr>
                   <th style={{ width: 36 }} className="num">Pos</th>
@@ -423,7 +446,13 @@ export default function NewRental() {
               </thead>
               <tbody>
                 {!items.length && !persons.some((p) => p.wanted.length) && (
-                  <tr className="empty-row"><td colSpan={9}>Noch keine Artikel – Barcode scannen, „Artikel suchen“ (F11) oder Kategorie oben anklicken</td></tr>
+                  <tr className="empty-row tall">
+                    <td colSpan={9}>
+                      <EmptyState icon={ScanLine} title="Noch keine Artikel erfasst">
+                        Barcode scannen, „Artikel suchen“ (F11) oder oben eine Kategorie ohne Barcode anklicken
+                      </EmptyState>
+                    </td>
+                  </tr>
                 )}
                 {(() => {
                   let pos = 0;
@@ -434,9 +463,9 @@ export default function NewRental() {
                         <tr key={it.id} className={lastScan === it.id ? 'flash-ok' : ''} onClick={() => set({ active: idx })}>
                           <td className="num muted">{++pos}</td>
                           <td className="strong">{p.name || `Person ${idx + 1}`}</td>
-                          <td className="mono">{it.barcode}</td>
+                          <td className="col-barcode">{it.barcode}</td>
                           <td><span className="color-bar" style={{ background: it.category_color }} />{it.category_name}</td>
-                          <td>{[it.brand, it.model].filter(Boolean).join(' ')}</td>
+                          <td className="col-article">{[it.brand, it.model].filter(Boolean).join(' · ')}</td>
                           <td>{[it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ')}</td>
                           <td className="num">{it.needs_din ? <span className={`din-cell ${d.din == null ? 'missing' : ''}`}>{d.din == null ? 'fehlt' : fmtDin(d.din)}</span> : ''}</td>
                           <td className="num">
@@ -490,7 +519,7 @@ export default function NewRental() {
           </tbody>
         </table>
 
-        <div className="lcd mt">
+        <div className={`lcd mt ${moneyTone(toPay)}`}>
           <small>Zu zahlen</small>
           <b>{fmtMoney(toPay)}</b>
         </div>
@@ -502,20 +531,20 @@ export default function NewRental() {
           {pay.method !== 'later' && (
             <>
               <label>Betrag</label>
-              <Input type="number" step="0.01" value={pay.amount ?? toPay} onChange={(e) => set({ pay: { ...pay, amount: e.target.value } })} className="right" style={{ fontWeight: 700 }} />
+              <span className="money-in"><i>€</i><Input type="number" step="0.01" value={pay.amount ?? toPay} onChange={(e) => set({ pay: { ...pay, amount: e.target.value } })} className="right" style={{ fontWeight: 700 }} /></span>
             </>
           )}
           {pay.method === 'bar' && (
             <>
               <label>Gegeben</label>
-              <Input type="number" step="0.01" value={pay.given} onChange={(e) => set({ pay: { ...pay, given: e.target.value } })} className="right" />
+              <span className="money-in"><i>€</i><Input type="number" step="0.01" value={pay.given} onChange={(e) => set({ pay: { ...pay, given: e.target.value } })} className="right" /></span>
               <label>Rückgeld</label>
               <div className={`val right ${change < 0 ? 'red' : 'green'}`} style={{ justifyContent: 'flex-end', fontSize: 16 }}>{change == null ? '–' : fmtMoney(change)}</div>
             </>
           )}
           <label>Kaution</label>
           <div className="row gap-s">
-            <Input type="number" value={deposit.amount} placeholder={depositSuggestion ? String(depositSuggestion) : '0'} onChange={(e) => set({ deposit: { ...deposit, amount: e.target.value } })} className="right" />
+            <span className="money-in grow"><i>€</i><Input type="number" value={deposit.amount} placeholder={depositSuggestion ? String(depositSuggestion) : '0'} onChange={(e) => set({ deposit: { ...deposit, amount: e.target.value } })} className="right" /></span>
             <Select placeholder="als …" value={deposit.type} onChange={(e) => set({ deposit: { ...deposit, type: e.target.value } })} options={[['bar', 'Bar'], ['ausweis', 'Ausweis'], ['kreditkarte', 'Kreditkarte']]} style={{ width: 110 }} />
           </div>
           <label>Notiz</label>
@@ -530,7 +559,7 @@ export default function NewRental() {
           <Button variant="success" size="lg" icon={CheckCircle2} loading={busy} disabled={!customer || !items.length} onClick={submit} className="w100">
             Abschließen & Drucken <Kbd>F9</Kbd>
           </Button>
-          <Button variant="ghost" icon={X} onClick={() => reset()} disabled={!dirty} className="w100">Verwerfen <Kbd>F12</Kbd></Button>
+          <Button variant="ghost" icon={X} onClick={() => reset()} disabled={!dirty} className="w100" title="Verwerfen (F12)">Verwerfen</Button>
         </div>
       </Card>
 
@@ -562,7 +591,7 @@ function TodayPickups({ onPick }) {
               <td style={{ width: 60 }}><span className="time-box">{fmtTime(r.start_at)}</span></td>
               <td className="strong">{customerName(r)}</td>
               <td className="muted">{r.qty} Art.{r.hotel ? ` · ${r.hotel}` : ''}</td>
-              <td className="right"><Button size="sm" variant="primary" onClick={() => onPick(r.id)}>Übernehmen</Button></td>
+              <td className="right"><Button size="sm" variant="tonal" onClick={() => onPick(r.id)}>Übernehmen</Button></td>
             </tr>
           ))}
         </tbody>

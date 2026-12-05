@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, forwardRef } from 'react';
-import { X, Loader2, CheckCircle2, AlertTriangle, Info, CreditCard, Banknote, FileText, Clock } from 'lucide-react';
+import { X, Loader2, CheckCircle2, AlertTriangle, Info, CreditCard, Banknote, FileText, Clock, MoreHorizontal, ChevronDown } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS } from '../lib/format.js';
 
 export function Button({ variant = 'default', size, icon: Icon, children, loading, className = '', ...p }) {
   return (
-    <button className={`btn btn-${variant} ${size ? 'btn-' + size : ''} ${className}`} disabled={loading || p.disabled} {...p}>
+    <button className={`btn btn-${variant} ${size ? 'btn-' + size : ''} ${className}`} disabled={loading || p.disabled} aria-busy={loading || undefined} {...p}>
       {loading ? <Loader2 size={16} className="spin" /> : Icon ? <Icon size={size === 'lg' ? 20 : 16} /> : null}
       {children}
     </button>
@@ -13,7 +13,9 @@ export function Button({ variant = 'default', size, icon: Icon, children, loadin
 }
 
 export const Input = forwardRef(function Input({ className = '', ...p }, ref) {
-  return <input ref={ref} className={`input ${className}`} {...p} />;
+  // leeres Datumsfeld: nur optisch als ruhiger Platzhalter (statt Eingabemaske) – siehe .input.is-empty
+  const empty = /^(date|datetime-local|time)$/.test(p.type || '') && !p.value ? 'is-empty' : '';
+  return <input ref={ref} className={`input ${empty} ${className}`} {...p} />;
 });
 
 export function Select({ options = [], placeholder, className = '', ...p }) {
@@ -77,9 +79,10 @@ export function StatusBadge({ status }) {
   );
 }
 
+/** Kategorie mit Farbpunkt; ist die Farbe unbekannt, ohne Punkt (nie eine „falsche“ Farbe zeigen) */
 export function CategoryChip({ name, color }) {
   return (
-    <span className="cat-chip" style={{ '--c': color || '#64748b' }}>
+    <span className={`cat-chip ${color ? '' : 'no-dot'}`} style={color ? { '--c': color } : undefined}>
       {name}
     </span>
   );
@@ -89,6 +92,22 @@ export function Spinner({ label }) {
   return (
     <div className="spinner-wrap">
       <Loader2 className="spin" size={22} /> {label}
+    </div>
+  );
+}
+
+/**
+ * Leerzustand: Symbol im weichen Kreis, kurze Überschrift, gedämpfter Hinweis.
+ * compact: kleine Variante für schmale Karten (z.B. rechte Spalte der Kasse).
+ */
+export function EmptyState({ icon: Icon = Info, title, children, compact }) {
+  return (
+    <div className={`empty-state ${compact ? 'compact' : ''}`}>
+      <span className="es-ico"><Icon size={compact ? 16 : 20} strokeWidth={1.9} /></span>
+      <span className="es-txt">
+        <b>{title}</b>
+        {children && <span>{children}</span>}
+      </span>
     </div>
   );
 }
@@ -351,15 +370,27 @@ export function FilterChips({ items, value, onChange }) {
   );
 }
 
+/** Farbtöne passend zur Palette (Blau, Indigo, Petrol, Schiefer) – keine Rosa-/Rottöne */
+const AVATAR_HUES = [214, 199, 228, 186, 206, 222];
+
 export function Avatar({ name = '', color, size = 40 }) {
   const parts = String(name).trim().split(/\s+/);
   const ini = ((parts[0]?.[0] || '') + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase();
-  const hue = [...String(name)].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
+  const hue = AVATAR_HUES[[...String(name)].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_HUES.length];
   return (
-    <span className="avatar-c" style={{ width: size, height: size, fontSize: size * 0.38, background: color || `hsl(${hue} 70% 94%)`, color: color ? 'white' : `hsl(${hue} 55% 38%)` }}>
+    <span className="avatar-c" style={{ width: size, height: size, fontSize: size * 0.38, '--av-h': hue, ...(color ? { background: color, color: 'white' } : null) }}>
       {ini || '?'}
     </span>
   );
+}
+
+/**
+ * Darstellung einer Summenkarte nach Betrag: offen (> 0) betont, Guthaben/negativ (< 0) Bernstein,
+ * 0 ruhig – neutral ('lcd-zero') oder als „alles bezahlt" ('lcd-ok').
+ */
+export function moneyTone(amount, zero = 'lcd-zero') {
+  const v = Number(amount) || 0;
+  return v > 0.009 ? 'lcd-due' : v < -0.009 ? 'lcd-neg' : zero;
 }
 
 /** Große Zahlart-Knöpfe */
@@ -378,14 +409,57 @@ export function PayMethodPicker({ value, onChange, withLater }) {
 
 /* ---------------- Desktop-Bausteine ---------------- */
 
-/** Werkzeugleisten-Knopf: Symbol + Beschriftung nebeneinander, optional Funktionstaste als Chip */
-export function TB({ icon: Icon, children, fk, tone, className = '', ...p }) {
+/**
+ * Werkzeugleisten-Knopf: Symbol + Beschriftung nebeneinander, optional Funktionstaste als Chip.
+ * tone: 'go' (einzige Vollton-Aktion), 'primary' (Tinte), 'danger'.
+ * compact: Nebenaktion – auf kleinen Bildschirmen (≤ 1500 px) nur Symbol, Text als Tooltip.
+ * short: kürzere Beschriftung für kleine Bildschirme (statt nur Symbol).
+ */
+export function TB({ icon: Icon, children, fk, tone, compact, short, className = '', title, ...p }) {
+  const text = typeof children === 'string' ? children : '';
+  // Funktionstasten stehen nur in der Aktionsleiste unten – hier nur im Tooltip.
+  // Aktionen mit F9–F12 stehen unten beschriftet; kompakt (≤ 1500 px) zeigt die Leiste sie nur als Symbol (.dock-dup)
+  const dup = /^F(9|1[0-2])$/.test(fk || '') ? 'dock-dup' : '';
   return (
-    <button type="button" className={`tbtn ${tone || ''} ${className}`} title={fk ? `${typeof children === 'string' ? children : ''} (${fk})` : undefined} {...p}>
+    <button type="button" className={`tbtn ${tone || ''} ${compact ? 'compact' : ''} ${short ? 'has-short' : ''} ${dup} ${className}`} title={title ?? (text ? `${text}${fk ? ` (${fk})` : ''}` : undefined)} aria-label={text || undefined} {...p}>
       <Icon size={17} strokeWidth={2} />
-      <span>{children}</span>
-      {fk && <kbd className="kbd">{fk}</kbd>}
+      {short ? <><span className="tb-long">{children}</span><span className="tb-short">{short}</span></> : <span>{children}</span>}
     </button>
+  );
+}
+
+/**
+ * „Mehr“-Knopf der Werkzeugleiste: selten benutzte Aktionen als Liste.
+ * items = [[text, Icon, fn, disabled]] – gleiche Aktionen wie die breiten Knöpfe.
+ */
+export function TBMenu({ label = 'Mehr', icon: Icon = MoreHorizontal, items, className = '' }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    window.addEventListener('mousedown', h);
+    return () => window.removeEventListener('mousedown', h);
+  }, [open]);
+  const visible = items.filter(Boolean);
+  if (!visible.length) return null;
+  return (
+    <div className={`menu-wrap tb-menu ${className}`} ref={ref}>
+      <button type="button" className={`tbtn ${open ? 'on' : ''}`} aria-haspopup="menu" aria-expanded={open} title={visible.map(([t]) => t).join(' · ')} onClick={() => setOpen(!open)}>
+        <Icon size={17} strokeWidth={2} />
+        <span>{label}</span>
+        <ChevronDown size={14} strokeWidth={2.2} className="tb-caret" />
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {visible.map(([text, ItemIcon, fn, disabled], i) => (
+            <button key={i} type="button" role="menuitem" disabled={disabled} onClick={() => { setOpen(false); fn(); }}>
+              {ItemIcon && <ItemIcon size={16} />} {text}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

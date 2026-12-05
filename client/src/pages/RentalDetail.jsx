@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, ArrowLeft, User, Settings2, FileText, Users, ListChecks, Receipt, Coins, Wrench } from 'lucide-react';
+import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, ArrowLeft, User, Settings2, FileText, Users, ListChecks, Receipt, Coins, Wrench, CheckCheck } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtDin, fmtDateTime, fmtTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS, SKIER_TYPES } from '../lib/format.js';
-import { Button, Card, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm, TB } from '../components/ui.jsx';
+import { Button, Card, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm, TB, TBMenu, moneyTone, EmptyState } from '../components/ui.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 
 export const openPrint = (url) => window.open(url, '_blank', 'width=900,height=1000');
 
+/** Zeilenumbruch nur nach „·“ und nie zwischen Zahl und Einheit */
+const nbLabel = (s) => s.replace(/ · /g, '\u00a0· ').replace(/(\d) (cm|MP|mm)\b/g, '$1\u00a0$2').replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2');
+
 const typeLabel = Object.fromEntries(SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1]]));
+/** leerer Wert in Nur-Lese-Tabellen: gedämpfter Strich */
+const DASH = <span className="dash">–</span>;
 
 export default function RentalDetail() {
   const { id } = useParams();
@@ -41,10 +46,10 @@ export default function RentalDetail() {
   };
 
   useFKeys(r ? {
-    F9: { label: 'Drucken', fn: print, go: true },
+    F9: { label: 'Drucken', fn: print },
     F10: { label: 'Verlängern', fn: extend, disabled: !isOpen },
     F11: { label: 'Rückgabe', fn: () => nav(`/rueckgabe?vertrag=${r.id}`), disabled: !isOpen },
-    F12: { label: 'Artikel +', fn: () => setModal('add'), disabled: !isOpen },
+    F12: { label: 'Artikel hinzufügen', fn: () => setModal('add'), disabled: !isOpen },
   } : {});
 
   useEffect(() => {
@@ -77,25 +82,28 @@ export default function RentalDetail() {
 
   return (
     <div className="page fill">
-      <div className="toolbar">
+      <div className={`toolbar ${r.overdue ? 'tight' : ''}`}>
         <TB icon={ArrowLeft} onClick={() => nav(-1)} fk="Esc">Zurück</TB>
         <div className="vsep" />
-        <span className="title"><FileText size={18} /> Vertrag <span className="mono">{r.contract_no}</span></span>
+        <span className="title"><FileText size={18} /> <span className="tl-word">Vertrag</span> <span className="mono">{r.contract_no}</span></span>
         <StatusBadge status={r.status} />
         {r.overdue && <Badge color="red" dot>überfällig</Badge>}
         <div className="vsep" />
         <TB icon={Printer} fk="F9" onClick={print}>Drucken</TB>
         <TB icon={CalendarPlus} fk="F10" disabled={!isOpen} onClick={extend}>Verlängern</TB>
         <TB icon={Undo2} fk="F11" disabled={!isOpen} onClick={() => nav(`/rueckgabe?vertrag=${r.id}`)}>Rückgabe</TB>
-        <TB icon={PlusCircle} fk="F12" disabled={!isOpen} onClick={() => setModal('add')}>Artikel +</TB>
-        <TB icon={PenLine} onClick={() => setModal('sign')}>Unterschrift</TB>
-        <TB icon={Settings2} disabled={!isOpen} onClick={() => setModal('adjust')}>Anpassen</TB>
-        <TB icon={User} onClick={() => nav(`/kunden/${r.customer.id}`)}>Kundenakte</TB>
-        {isOpen && (
-          <TB icon={Undo2} onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
-            Alles zurück
-          </TB>
-        )}
+        <TB icon={PlusCircle} fk="F12" disabled={!isOpen} onClick={() => setModal('add')}>Artikel hinzufügen</TB>
+        <div className="tb-spacer" />
+        {/* Nebenaktionen: breit nebeneinander, kompakt (≤ 1500 px) gesammelt hinter „Mehr“ – immer eine Knopfform */}
+        <TB icon={PenLine} className="tb-wide" onClick={() => setModal('sign')}>Unterschrift</TB>
+        <TB icon={Settings2} className="tb-wide" disabled={!isOpen} onClick={() => setModal('adjust')}>Anpassen</TB>
+        <TB icon={User} className="tb-wide" title="Kundenakte öffnen" onClick={() => nav(`/kunden/${r.customer.id}`)}>Kunde</TB>
+        <TBMenu className="tb-narrow" items={[
+          ['Unterschrift', PenLine, () => setModal('sign')],
+          ['Anpassen', Settings2, () => setModal('adjust'), !isOpen],
+          ['Kundenakte öffnen', User, () => nav(`/kunden/${r.customer.id}`)],
+        ]} />
+        {can('manager') && r.status !== 'cancelled' && <div className="vsep" />}
         {can('manager') && r.status !== 'cancelled' && (
           <TB icon={Ban} tone="danger" onClick={async () => (await confirm({ message: 'Vertrag wirklich stornieren? Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert')}>
             Storno
@@ -106,11 +114,11 @@ export default function RentalDetail() {
       <div className="rd-grid">
         <Card title="Vertragskopf" icon={User} className="rd-a">
           <div className="frm frm-6">
-            <label>Kunde</label><div className="val" style={{ fontSize: 15 }}>{customerName(r.customer)}</div>
+            <label>Kunde</label><div className="val ellipsis" style={{ fontSize: 15 }} title={customerName(r.customer)}>{customerName(r.customer)}</div>
             <label>Kd.-Nr.</label><div className="val mono">{r.customer.customer_no || '–'}</div>
             <label>Ausgabe</label><div className="val">{fmtDateTime(r.start_at)}</div>
             <label>Telefon</label><div className="val">{r.customer.phone || '–'}</div>
-            <label>Hotel</label><div className="val">{r.customer.hotel || '–'}</div>
+            <label>Hotel</label><div className="val ellipsis" title={r.customer.hotel || ''}>{r.customer.hotel || '–'}</div>
             <label>Rückgabe bis</label><div className={`val ${r.overdue ? 'red' : ''}`}>{fmtDateTime(r.end_at)} <span className="muted small">({r.days} Tg.)</span></div>
             <label>E-Mail</label><div className="val ellipsis">{r.customer.email || '–'}</div>
             <label>Erstellt</label><div className="val">{fmtDateTime(r.created_at)}</div>
@@ -121,22 +129,26 @@ export default function RentalDetail() {
 
         <Card title={`Personen · ${r.persons.length}`} icon={Users} className="rd-b" pad={false}>
           <div className="table-wrap" style={{ maxHeight: 150 }}>
-            <table className="table">
+            <table className="table rd-persons">
               <thead>
-                <tr><th>Name</th><th className="num">Jg.</th><th className="num">Größe</th><th className="num">Gewicht</th><th className="num">Schuh</th><th className="num">Sohle</th><th>Typ</th><th>Code</th><th className="num">Z-Wert</th><th className="num">Art.</th></tr>
+                <tr>
+                  <th className="rp-name">Name</th><th className="num" style={{ width: 62 }}>Jg.</th><th className="num" style={{ width: 80 }}>Größe</th><th className="num" style={{ width: 80 }}>Gewicht</th>
+                  <th className="num" style={{ width: 64 }}>Schuh</th><th className="num" style={{ width: 84 }}>Sohle</th><th style={{ width: 70 }} className="pl-gap">Typ</th><th style={{ width: 58 }}>Code</th>
+                  <th className="num" style={{ width: 70 }}>Z-Wert</th><th className="num" style={{ width: 64 }}>Art.</th>
+                </tr>
               </thead>
               <tbody>
                 {r.persons.map((p) => (
                   <tr key={p.id}>
                     <td className="strong">{p.name}</td>
-                    <td className="num">{p.birth_year || ''}</td>
-                    <td className="num">{p.height_cm ? `${p.height_cm} cm` : ''}</td>
-                    <td className="num">{p.weight_kg ? `${p.weight_kg} kg` : ''}</td>
-                    <td className="num">{p.shoe_size || ''}</td>
-                    <td className="num">{p.sole_length_mm ? `${p.sole_length_mm} mm` : ''}</td>
-                    <td>{typeLabel[p.skier_type] || ''}</td>
-                    <td className="mono">{p.skier_code || ''}</td>
-                    <td className="num strong blue">{p.din != null ? fmtDin(p.din) : ''}</td>
+                    <td className="num">{p.birth_year || DASH}</td>
+                    <td className="num">{p.height_cm ? `${p.height_cm} cm` : DASH}</td>
+                    <td className="num">{p.weight_kg ? `${p.weight_kg} kg` : DASH}</td>
+                    <td className="num">{p.shoe_size || DASH}</td>
+                    <td className="num">{p.sole_length_mm ? `${p.sole_length_mm} mm` : DASH}</td>
+                    <td className="pl-gap">{typeLabel[p.skier_type] || DASH}</td>
+                    <td className="mono">{p.skier_code || DASH}</td>
+                    <td className="num strong blue">{p.din != null ? fmtDin(p.din) : DASH}</td>
                     <td className="num">{r.items.filter((i) => i.person_id === p.id).length}</td>
                   </tr>
                 ))}
@@ -146,26 +158,31 @@ export default function RentalDetail() {
           </div>
         </Card>
 
-        <Card title={`Artikel · ${back} von ${r.items.length} zurück`} icon={ListChecks} className="fill rd-c" pad={false}>
+        <Card title={`Artikel · ${back} von ${r.items.length} zurück`} icon={ListChecks} className="fill rd-c" pad={false}
+          actions={isOpen && (
+            <Button size="sm" icon={CheckCheck} title="Alle offenen Artikel ohne Scan zurücknehmen" onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
+              Alle zurück
+            </Button>
+          )}>
           <table className="table">
             <thead>
-              <tr><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th>Status</th><th>Schaden</th><th className="num">Preis</th><th style={{ width: 120 }} /></tr>
+              <tr><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th>Status</th><th>Schaden</th><th className="num">Preis</th><th className="row-acts" /></tr>
             </thead>
             <tbody>
               {r.items.map((i) => (
                 <tr key={i.id} className={i.returned_at ? 'row-done' : ''}>
                   <td>{personName(i.person_id)}</td>
-                  <td className="mono">{i.barcode}</td>
+                  <td className="col-barcode">{i.barcode}</td>
                   <td><CategoryChip name={i.category_name} color={i.category_color} /></td>
-                  <td className="strong">{articleLabel(i)}</td>
-                  <td className="nowrap">{i.returned_at ? <span className="green">zurück {fmtDateTime(i.returned_at)}</span> : <span className="amber strong">verliehen</span>}</td>
+                  <td className="col-article art-cell" style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}><div className="clamp-2">{nbLabel(articleLabel(i))}</div></td>
+                  <td className="nowrap">{i.returned_at ? <span className="green">zurück {fmtDateTime(i.returned_at)}</span> : <StatusBadge status="rented" />}</td>
                   <td>{i.damage_note ? <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge> : ''}</td>
                   <td className="num strong">{fmtMoney(i.price)}</td>
-                  <td className="nowrap">
+                  <td className="nowrap row-acts">
                     {!i.returned_at && isOpen && (
                       <>
-                        <Button size="sm" icon={Repeat} onClick={() => setModal({ swap: i })}>Tausch</Button>{' '}
-                        <Button size="sm" icon={Undo2} title="Zurücknehmen" onClick={() => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`)} />
+                        <Button size="sm" variant="ghost" icon={Repeat} title="Artikel tauschen" onClick={() => setModal({ swap: i })}><span className="lbl-wide">Tausch</span></Button>
+                        <Button size="sm" variant="tonal" title="Artikel zurücknehmen" onClick={() => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`)}>Zurück</Button>
                       </>
                     )}
                   </td>
@@ -194,7 +211,7 @@ export default function RentalDetail() {
                 )}
               </tbody>
             </table>
-            <div className={`lcd mt ${r.balance > 0.009 ? 'red' : ''}`}>
+            <div className={`lcd mt ${moneyTone(r.balance, 'lcd-ok')}`}>
               <small>{r.balance < -0.009 ? 'Guthaben Kunde' : 'Saldo offen'}</small>
               <b>{fmtMoney(Math.abs(r.balance))}</b>
             </div>
@@ -218,7 +235,7 @@ export default function RentalDetail() {
                     <td className={`num strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
                   </tr>
                 ))}
-                {!r.payments.length && <tr className="empty-row"><td colSpan={3}>Noch keine Zahlungen</td></tr>}
+                {!r.payments.length && <tr className="empty-row"><td colSpan={3}><EmptyState compact icon={Coins} title="Noch keine Zahlungen" /></td></tr>}
               </tbody>
             </table>
           </Card>

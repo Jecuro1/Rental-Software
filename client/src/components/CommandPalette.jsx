@@ -5,16 +5,17 @@ import { api } from '../lib/api.js';
 import { useDebounced } from '../lib/hooks.js';
 import { customerName, articleLabel, fmtDate } from '../lib/format.js';
 
+/** gleiche Namen wie Seitenleiste und Seitentitel; Taste wie in der Seitenleiste */
 const ACTIONS = [
-  ['Ausgabe / Neuer Verleih', '/', 'F2'],
+  ['Verleih', '/', 'F2'],
   ['Rückgabe', '/rueckgabe', 'F3'],
   ['Kunden', '/kunden', 'F4'],
-  ['Verträge', '/vertraege'],
-  ['Reservierungen', '/reservierungen'],
-  ['Inventar', '/inventar'],
-  ['Kasse / Tagesabschluss', '/kasse'],
-  ['Auswertungen', '/auswertungen'],
-  ['Einstellungen & Preise', '/einstellungen']
+  ['Reservierungen', '/reservierungen', 'F5'],
+  ['Verträge', '/vertraege', 'F6'],
+  ['Artikel', '/inventar', 'F7'],
+  ['Kasse', '/kasse', 'F8'],
+  ['Statistik', '/auswertungen'],
+  ['Stammdaten', '/einstellungen']
 ];
 
 /** Globale Suche (Strg+K): Kunden, Verträge, Artikel per Barcode, Funktionen */
@@ -78,7 +79,7 @@ export default function CommandPalette({ onClose }) {
               <div key={i}>
                 {head}
                 <div className={`palette-item ${i === sel ? 'sel' : ''}`} onMouseEnter={() => setSel(i)} onClick={() => { it.go(); onClose(); }}>
-                  <I size={17} /> <span>{it.label}</span> <span className="muted">{it.hint}</span>
+                  <I size={17} /> <span>{it.label}</span> {it.group === 'Funktionen' ? (it.hint ? <kbd className="kbd pal-key">{it.hint}</kbd> : null) : <span className="muted">{it.hint}</span>}
                 </div>
               </div>
             );

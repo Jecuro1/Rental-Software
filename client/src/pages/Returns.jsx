@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Undo2, AlertTriangle, Check, Wrench, FileText, ListChecks, Receipt, User, CheckCircle2, X } from 'lucide-react';
+import { Undo2, AlertTriangle, Check, Wrench, FileText, ListChecks, Receipt, User, CheckCircle2, X, CheckCheck, Inbox } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtDateTime, fmtTime, customerName, articleLabel } from '../lib/format.js';
-import { Button, Card, Input, ScanInput, CategoryChip, Badge, beep, useToast, PayMethodPicker, Segmented, SearchBox, StatusBadge, Kbd } from '../components/ui.jsx';
+import { Button, Card, Input, ScanInput, CategoryChip, Badge, beep, useToast, PayMethodPicker, Segmented, SearchBox, StatusBadge, Kbd, moneyTone, EmptyState } from '../components/ui.jsx';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 const isOver = (r) => new Date(r.end_at.replace(' ', 'T')) < new Date();
+
+/** Zeilenumbruch nur nach „·“ und nie zwischen Zahl und Einheit (z.B. „178 cm“) */
+const nbLabel = (s) => s.replace(/ · /g, '\u00a0· ').replace(/(\d) (cm|MP|mm)\b/g, '$1\u00a0$2').replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2');
 
 export default function Returns() {
   const toast = useToast();
@@ -199,7 +202,7 @@ export default function Returns() {
 
       <div className="split ret-split">
         {/* ---------- Offene Verträge ---------- */}
-        <Card title="Offene Verträge" icon={ListChecks} className="fill ret-list" pad={false}
+        <Card title={<><span className="t-long">Offene Verträge</span><span className="t-short">Offen</span></>} icon={ListChecks} className="fill ret-list" pad={false}
           actions={<Segmented value={filter} onChange={setFilter} items={[['due', 'Heute', lists.due.length], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} placeholder="Vertrag, Name, Hotel, Telefon …" /></div>
           <table className="table">
@@ -213,16 +216,16 @@ export default function Returns() {
                 return (
                   <tr key={r.id} className={`clickable ${rental?.id === r.id ? 'sel' : ''} ${over ? 'row-danger' : ''}`} onClick={() => loadRental(r.id)}>
                     <td className="mono">{r.contract_no}</td>
-                    <td className="strong">{customerName(r)}</td>
+                    <td className="strong" title={customerName(r)}>{customerName(r)}</td>
                     <td className="muted ellipsis" style={{ maxWidth: 120 }}>{r.hotel || ''}</td>
-                    <td className="nowrap">{r.end_at.slice(0, 10) === today() ? <>heute {fmtTime(r.end_at)}</> : fmtDateTime(r.end_at)}</td>
+                    <td className="nowrap">{r.end_at.slice(0, 10) === today() ? <>heute {fmtTime(r.end_at)}</> : <><span className="t-long">{fmtDateTime(r.end_at)}</span><span className="t-short">{fmtDateTime(r.end_at).replace(/^(\d\d\.\d\d\.)\d\d,/, '$1')}</span></>}</td>
                     <td className="num">{r.items_out}/{r.items}</td>
                     <td className={`num ${bal > 0.009 ? 'red strong' : 'muted'}`}>{bal > 0.009 ? fmtMoney(bal) : '–'}</td>
                   </tr>
                 );
               })}
               {!rows.length && (
-                <tr className="empty-row"><td colSpan={6}>{q ? 'Keine Treffer' : filter === 'due' ? 'Heute keine Rückgaben mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'}</td></tr>
+                <tr className="empty-row"><td colSpan={6}><EmptyState compact icon={Inbox} title={q ? 'Keine Treffer' : filter === 'due' ? 'Heute keine Rückgaben mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'} /></td></tr>
               )}
             </tbody>
           </table>
@@ -243,39 +246,39 @@ export default function Returns() {
               actions={<>
                 <StatusBadge status={rental.status} />
                 {rental.overdue && <Badge color="red" dot>überfällig</Badge>}
-                <Button size="sm" icon={FileText} onClick={() => nav(`/vertraege/${rental.id}`)}>Vertrag öffnen</Button>
+                <Button size="sm" icon={FileText} title="Vertrag öffnen" onClick={() => nav(`/vertraege/${rental.id}`)}><span className="lbl-wide">Vertrag öffnen</span></Button>
                 <Button size="sm" variant="ghost" icon={X} onClick={reset} title="Schließen (Esc)" />
               </>}>
               <div className="frm">
-                <label>Kunde</label><div className="val" style={{ fontSize: 15 }}>{customerName(rental.customer)} {rental.customer?.customer_no && <span className="muted mono small">{rental.customer.customer_no}</span>}</div>
+                <label>Kunde</label><div className="val ellipsis" style={{ fontSize: 15 }} title={customerName(rental.customer)}>{customerName(rental.customer)} {rental.customer?.customer_no && <span className="muted mono small">{rental.customer.customer_no}</span>}</div>
                 <label>Ausgabe</label><div className="val">{fmtDateTime(rental.start_at)}</div>
                 <label>Telefon</label><div className="val">{rental.customer?.phone || '–'}</div>
                 <label>Rückgabe bis</label><div className={`val ${rental.overdue ? 'red' : ''}`}>{fmtDateTime(rental.end_at)} <span className="muted small">({rental.days} Tg.)</span></div>
-                <label>Hotel</label><div className="val">{rental.customer?.hotel || '–'}</div>
+                <label>Hotel</label><div className="val ellipsis" title={rental.customer?.hotel || ''}>{rental.customer?.hotel || '–'}</div>
                 <label>Personen</label><div className="val">{rental.persons?.length || 0}</div>
                 {rental.notes && <><label>Notiz</label><div className="val span3 amber">{rental.notes}</div></>}
               </div>
             </Card>
 
             <Card title={`Artikel · ${back} von ${items.length} zurück`} icon={ListChecks} className="fill rd-items" pad={false}
-              actions={open.length > 0 && <Button size="sm" loading={busy} onClick={returnAll}>Alle {open.length} zurück <Kbd>F10</Kbd></Button>}>
+              actions={open.length > 0 && <Button size="sm" icon={CheckCheck} loading={busy} onClick={returnAll} title={`Alle ${open.length} offenen Artikel zurücknehmen (F10)`}>Alle zurück</Button>}>
               <div className="progress"><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%` }} /></div>
               <table className="table">
                 <thead>
-                  <tr><th style={{ width: 28 }} /><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th style={{ width: 90 }}>Zurück</th></tr>
+                  <tr><th style={{ width: 28 }} /><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th className="right" style={{ width: 90 }}>Zurück</th></tr>
                 </thead>
                 <tbody>
                   {items.map((i) => (
                     <tr key={i.id} className={`${i.returned_at ? 'row-done' : ''} ${flash === i.id ? 'flash-ok' : ''}`}>
                       <td><span className={`ret-check ${i.returned_at ? 'on' : ''}`}><Check size={13} strokeWidth={3} /></span></td>
-                      <td>{personName(i.person_id)}</td>
-                      <td className="mono">{i.barcode}</td>
+                      <td><span className="t-long">{personName(i.person_id)}</span><span className="t-short">{personName(i.person_id).split(' ')[0]}</span></td>
+                      <td className="col-barcode">{i.barcode}</td>
                       <td><CategoryChip name={i.category_name} color={i.category_color} /></td>
-                      <td className="strong ellipsis" style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}>
-                        {articleLabel(i)} {i.damage_note && <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge>}
+                      <td className="col-article art-cell" style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}>
+                        <div className="clamp-2">{nbLabel(articleLabel(i))} {i.damage_note && <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge>}</div>
                       </td>
-                      <td className="nowrap">
-                        {i.returned_at ? <span className="green strong">✓ {fmtTime(i.returned_at)}</span> : <Button size="sm" variant="primary" loading={busy} onClick={() => returnOne(i.barcode)}>Zurück</Button>}
+                      <td className="nowrap right">
+                        {i.returned_at ? <span className="green strong">✓ {fmtTime(i.returned_at)}</span> : <Button size="sm" variant="tonal" loading={busy} onClick={() => returnOne(i.barcode)}>Zurück</Button>}
                       </td>
                     </tr>
                   ))}
@@ -300,8 +303,8 @@ export default function Returns() {
                   <tr><td>Bezahlt</td><td className="green">{fmtMoney(rental.paid)}</td></tr>
                 </tbody>
               </table>
-              <div className={`lcd mt ${due > 0.009 ? 'red' : ''}`}>
-                <small>{refund ? 'Guthaben Kunde' : 'Offen'}</small>
+              <div className={`lcd mt ${refund ? 'lcd-neg' : moneyTone(due, 'lcd-ok')}`}>
+                <small>{refund ? 'Guthaben Kunde' : 'Saldo offen'}</small>
                 <b>{fmtMoney(refund ? -rental.balance : due)}</b>
               </div>
               {(due > 0.009 || refund) && (
@@ -327,14 +330,14 @@ export default function Returns() {
                     <b>{fmtMoney(rental.deposit)}</b> {rental.deposit_returned ? <Badge color="green">zurückgegeben</Badge> : null}
                   </div>
                   {depositOpen && (
-                    <Button variant="primary" disabled={!allBack} loading={busy} onClick={depositBack} title={allBack ? '' : 'Erst wenn alle Artikel zurück sind'}>
-                      Zurück <Kbd>F11</Kbd>
+                    <Button variant="tonal" disabled={!allBack} loading={busy} onClick={depositBack} title={allBack ? '' : 'Erst wenn alle Artikel zurück sind'}>
+                      Kaution zurück
                     </Button>
                   )}
                 </div>
               )}
               <div className="grow" />
-              <Button size="lg" className="mt w100" icon={Undo2} onClick={reset}>Nächster Kunde <Kbd>F12</Kbd></Button>
+              <Button size="lg" className="mt w100" icon={Undo2} onClick={reset} title="Nächster Kunde (F12)">Nächster Kunde</Button>
             </Card>
           </div>
         )}
