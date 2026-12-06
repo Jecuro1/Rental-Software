@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Undo2, AlertTriangle, Check, Wrench, FileText, ListChecks, Receipt, User, CheckCircle2, X, CheckCheck, Inbox } from 'lucide-react';
+import { AlertTriangle, Check, Wrench, FileText, X, CheckCheck, ScanLine } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtDateTime, fmtTime, customerName, articleLabel } from '../lib/format.js';
-import { Button, Card, Input, ScanInput, CategoryChip, Badge, beep, useToast, PayMethodPicker, Segmented, SearchBox, StatusBadge, Kbd, moneyTone, EmptyState } from '../components/ui.jsx';
+import { fmtMoney, fmtDateTime, fmtTime, customerName, articleLabel, STATUS } from '../lib/format.js';
+import { Input, ScanInput, beep, useToast, PayMethodPicker, Segmented, Kbd, Avatar } from '../components/ui.jsx';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 const isOver = (r) => new Date(r.end_at.replace(' ', 'T')) < new Date();
 
-/** Zeilenumbruch nur nach „·“ und nie zwischen Zahl und Einheit (z.B. „178 cm“) */
-const nbLabel = (s) => s.replace(/ · /g, '\u00a0· ').replace(/(\d) (cm|MP|mm)\b/g, '$1\u00a0$2').replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2');
 
 export default function Returns() {
   const toast = useToast();
@@ -29,12 +27,24 @@ export default function Returns() {
   const { data: openList } = useApi('/rentals', { filter: 'open', limit: 1000 }, ['rentals']);
 
   const [params, setParams] = useSearchParams();
+  const handled = useRef('');
   useEffect(() => {
     const id = params.get('vertrag');
-    if (id) {
-      loadRental(id);
-      setParams({}, { replace: true });
-    }
+    const scan = params.get('scan');
+    if (!id && !scan) return;
+    const key = `${id}|${scan}`;
+    setParams({}, { replace: true });
+    if (handled.current === key) return;
+    handled.current = key;
+    // von der Theke gescannt: Artikel gleich zurückbuchen – der Vertrag kommt mit der Antwort
+    if (scan) {
+      returnBarcode(scan)
+        .then(() => toast(`${scan} zurückgenommen`))
+        .catch((e) => {
+          toast.error(e);
+          if (id) loadRental(id);
+        });
+    } else loadRental(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
@@ -157,7 +167,15 @@ export default function Returns() {
   const depositOpen = !!rental && rental.deposit > 0 && !rental.deposit_returned;
   const finished = rental && allBack && due <= 0.009 && !refund && !depositOpen;
   const change = method === 'bar' && given ? Number(given) - due : null;
-  const personName = (id) => rental?.persons?.find((p) => p.id === id)?.name || '–';
+  // Artikel nach Personen gruppiert (Reihenfolge wie im Vertrag)
+  const groups = useMemo(() => {
+    if (!rental) return [];
+    const g = (rental.persons || []).map((p) => [p.id, p.name || 'Person', items.filter((i) => i.person_id === p.id)]);
+    const rest = items.filter((i) => !(rental.persons || []).some((p) => p.id === i.person_id));
+    if (rest.length) g.push([0, 'Weitere Artikel', rest]);
+    return g.filter(([, , l]) => l.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rental]);
 
   const pay = () => act(() => api.post(`/rentals/${rental.id}/pay`, { amount: due, method }), `${fmtMoney(due)} kassiert`);
   const payBack = () => act(() => api.post(`/rentals/${rental.id}/pay`, { amount: rental.balance, method }), 'Guthaben erstattet');
@@ -184,164 +202,215 @@ export default function Returns() {
   });
 
   return (
-    <div className="page fill">
-      <div className="toolbar ret-head">
-        <span className="title"><Undo2 size={18} /> Rückgabe</span>
-        <div className="vsep" />
-        <ScanInput ref={scanRef} big onScan={onScan} placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Artikel-Barcode scannen  ·  oder Vertrags-Nr. / Name / Telefon'} />
-        <Button className={damage.on ? 'dmg-on' : ''} icon={AlertTriangle} onClick={toggleDamage}>
-          {damage.on ? 'Schaden erfassen: AN' : 'Schaden erfassen'}
-        </Button>
-        {damage.on && (
-          <>
-            <Input placeholder="Was ist kaputt?" value={damage.note} onChange={(e) => setDamage({ ...damage, note: e.target.value })} style={{ width: 220 }} />
-            <Input type="number" placeholder="Gebühr €" value={damage.fee} onChange={(e) => setDamage({ ...damage, fee: e.target.value })} style={{ width: 100 }} />
-          </>
-        )}
-      </div>
+    <div className={`theke ret ${rental ? 'rental' : 'ret-idle'}`}>
+      {!rental ? (
+        <div className="home ret-home">
+          <div className="home-hero">
+            <div className="home-date">Artikel scannen – der Vertrag öffnet sich, der Artikel ist sofort zurückgebucht.</div>
+            <h1 className="home-title">Rückgabe</h1>
+            <form className={`uni ${damage.on ? 'dmg' : ''}`} onSubmit={(e) => { e.preventDefault(); const code = q.trim(); if (!code) return; setQ(''); onScan(code); }} role="search">
+              <ScanLine size={24} strokeWidth={2} className="uni-ico" />
+              <input
+                ref={scanRef}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                className="searchbox-like"
+                placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Artikel scannen – oder Vertrag, Name, Telefon'}
+                aria-label="Artikel scannen oder Vertrag suchen"
+              />
+              {q ? <button type="button" className="uni-clear" onClick={() => setQ('')}>Leeren</button> : <Kbd>Enter</Kbd>}
+            </form>
+            <DamageBar damage={damage} setDamage={setDamage} toggle={toggleDamage} />
+          </div>
 
-      <div className="split ret-split">
-        {/* ---------- Offene Verträge ---------- */}
-        <Card title={<><span className="t-long">Offene Verträge</span><span className="t-short">Offen</span></>} icon={ListChecks} className="fill ret-list" pad={false}
-          actions={<Segmented value={filter} onChange={setFilter} items={[['due', 'Heute', lists.due.length], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />}>
-          <div className="list-filter"><SearchBox value={q} onChange={setQ} placeholder="Vertrag, Name, Hotel, Telefon …" /></div>
-          <table className="table">
-            <thead>
-              <tr><th>Vertrag</th><th>Kunde</th><th>Hotel</th><th>Rückgabe bis</th><th className="num">Art.</th><th className="num">Offen</th></tr>
-            </thead>
-            <tbody>
+          <section className="surface lst ret-list">
+            <header className="lst-head">
+              <h2>Offene Verträge</h2>
+              <Segmented value={filter} onChange={setFilter} items={[['due', 'Heute fällig', lists.due.length], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />
+            </header>
+            <div className="lst-body">
               {rows.map((r) => {
                 const over = isOver(r);
                 const bal = r.total - r.paid;
                 return (
-                  <tr key={r.id} className={`clickable ${rental?.id === r.id ? 'sel' : ''} ${over ? 'row-danger' : ''}`} onClick={() => loadRental(r.id)}>
-                    <td className="mono">{r.contract_no}</td>
-                    <td className="strong" title={customerName(r)}>{customerName(r)}</td>
-                    <td className="muted ellipsis" style={{ maxWidth: 120 }}>{r.hotel || ''}</td>
-                    <td className="nowrap">{r.end_at.slice(0, 10) === today() ? <>heute {fmtTime(r.end_at)}</> : <><span className="t-long">{fmtDateTime(r.end_at)}</span><span className="t-short">{fmtDateTime(r.end_at).replace(/^(\d\d\.\d\d\.)\d\d,/, '$1')}</span></>}</td>
-                    <td className="num">{r.items_out}/{r.items}</td>
-                    <td className={`num ${bal > 0.009 ? 'red strong' : 'muted'}`}>{bal > 0.009 ? fmtMoney(bal) : '–'}</td>
-                  </tr>
+                  <button type="button" key={r.id} className="lrow" onClick={() => loadRental(r.id)}>
+                    <Avatar name={customerName(r)} size={38} />
+                    <span className="lrow-main"><b>{customerName(r)}</b><span>{r.contract_no}{r.hotel ? ` · ${r.hotel}` : ''}{r.phone ? ` · ${r.phone}` : ''}</span></span>
+                    <span className="lrow-col">{r.items_out} von {r.items} offen</span>
+                    <span className={`lrow-col ${bal > 0.009 ? 'danger strong' : 'dim'}`}>{bal > 0.009 ? `${fmtMoney(bal)} offen` : 'bezahlt'}</span>
+                    <span className={`lrow-time ${over ? 'danger' : ''}`}>{r.end_at.slice(0, 10) === today() ? `heute ${fmtTime(r.end_at)}` : fmtDateTime(r.end_at)}</span>
+                  </button>
                 );
               })}
               {!rows.length && (
-                <tr className="empty-row"><td colSpan={6}><EmptyState compact icon={Inbox} title={q ? 'Keine Treffer' : filter === 'due' ? 'Heute keine Rückgaben mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'} /></td></tr>
+                <div className="lst-empty">{q ? `Keine offenen Verträge zu „${q}“` : filter === 'due' ? 'Heute ist nichts mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'}</div>
               )}
-            </tbody>
-          </table>
-        </Card>
-
-        {/* ---------- Vertrag ---------- */}
-        {!rental ? (
-          <Card title="Vertrag" icon={FileText} className="fill">
-            <div className="ret-empty">
-              <span className="ret-ico"><Undo2 size={34} strokeWidth={1.7} /></span>
-              <b>Artikel scannen – der Vertrag öffnet sich automatisch.</b>
-              <span>Oder links einen offenen Vertrag wählen. Mit <span className="kbd">F12</span> wird der nächste Artikel als beschädigt erfasst.</span>
             </div>
-          </Card>
-        ) : (
-          <div className="ret-detail">
-            <Card title={<>Vertrag <span className="mono">{rental.contract_no}</span></>} icon={User} className="rd-head"
-              actions={<>
-                <StatusBadge status={rental.status} />
-                {rental.overdue && <Badge color="red" dot>überfällig</Badge>}
-                <Button size="sm" icon={FileText} title="Vertrag öffnen" onClick={() => nav(`/vertraege/${rental.id}`)}><span className="t-long">Vertrag öffnen</span><span className="t-short">Öffnen</span></Button>
-                <Button size="sm" variant="ghost" icon={X} onClick={reset} title="Schließen (Esc)" />
-              </>}>
-              <div className="frm">
-                <label>Kunde</label><div className="val ellipsis" style={{ fontSize: 15 }} title={customerName(rental.customer)}>{customerName(rental.customer)} {rental.customer?.customer_no && <span className="muted mono small">{rental.customer.customer_no}</span>}</div>
-                <label>Ausgabe</label><div className="val">{fmtDateTime(rental.start_at)}</div>
-                <label>Telefon</label><div className="val">{rental.customer?.phone || '–'}</div>
-                <label>Rückgabe bis</label><div className={`val ${rental.overdue ? 'red' : ''}`}>{fmtDateTime(rental.end_at)} <span className="muted small">({rental.days} Tg.)</span></div>
-                <label>Hotel</label><div className="val ellipsis" title={rental.customer?.hotel || ''}>{rental.customer?.hotel || '–'}</div>
-                <label>Personen</label><div className="val">{rental.persons?.length || 0}</div>
-                {rental.notes && <><label>Notiz</label><div className="val span3 amber">{rental.notes}</div></>}
-              </div>
-            </Card>
-
-            <Card title={`Artikel · ${back} von ${items.length} zurück`} icon={ListChecks} className="fill rd-items" pad={false}
-              actions={open.length > 0 && <Button size="sm" icon={CheckCheck} loading={busy} onClick={returnAll} title={`Alle ${open.length} offenen Artikel zurücknehmen (F10)`}>Alle zurück</Button>}>
-              <div className="progress"><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%` }} /></div>
-              <table className="table">
-                <thead>
-                  <tr><th style={{ width: 28 }} /><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th className="right" style={{ width: 90 }}>Zurück</th></tr>
-                </thead>
-                <tbody>
-                  {items.map((i) => (
-                    <tr key={i.id} className={`${i.returned_at ? 'row-done' : ''} ${flash === i.id ? 'flash-ok' : ''}`}>
-                      <td><span className={`ret-check ${i.returned_at ? 'on' : ''}`}><Check size={13} strokeWidth={3} /></span></td>
-                      <td><span className="t-long">{personName(i.person_id)}</span><span className="t-short">{personName(i.person_id).split(' ')[0]}</span></td>
-                      <td className="col-barcode">{i.barcode}</td>
-                      <td><CategoryChip name={i.category_name} color={i.category_color} /></td>
-                      <td className="col-article art-cell" style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}>
-                        <div className="clamp-2">{nbLabel(articleLabel(i))} {i.damage_note && <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge>}</div>
-                      </td>
-                      <td className="nowrap right">
-                        {i.returned_at ? <span className="green strong">✓ {fmtTime(i.returned_at)}</span> : <Button size="sm" variant="tonal" loading={busy} onClick={() => returnOne(i.barcode)}>Zurück</Button>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-
-            <Card title="Abrechnung" icon={Receipt} className="rd-sum">
-              {finished && (
-                <div className="done-banner mb">
-                  <CheckCircle2 size={22} /> Erledigt – alles zurück & bezahlt
-                </div>
-              )}
-              <table className="sum-tab">
-                <tbody>
-                  <tr><td>Miete</td><td>{fmtMoney(rental.subtotal)}</td></tr>
-                  {rental.discount_amount > 0 && <tr><td>Rabatt {rental.discount_percent} %</td><td>− {fmtMoney(rental.discount_amount)}</td></tr>}
-                  {rental.insurance_fee > 0 && <tr><td>Bruchschutz</td><td>{fmtMoney(rental.insurance_fee)}</td></tr>}
-                  {rental.late_fee > 0 && <tr className="amber"><td>Verspätung</td><td>{fmtMoney(rental.late_fee)}</td></tr>}
-                  {rental.damage_fee > 0 && <tr className="amber"><td>Schäden</td><td>{fmtMoney(rental.damage_fee)}</td></tr>}
-                  <tr className="total"><td>Gesamt</td><td>{fmtMoney(rental.total)}</td></tr>
-                  <tr><td>Bezahlt</td><td className="green">{fmtMoney(rental.paid)}</td></tr>
-                </tbody>
-              </table>
-              <div className={`lcd mt ${refund ? 'lcd-neg' : moneyTone(due, 'lcd-ok')}`}>
-                <small>{refund ? 'Guthaben Kunde' : 'Saldo offen'}</small>
-                <b>{fmtMoney(refund ? -rental.balance : due)}</b>
-              </div>
-              {(due > 0.009 || refund) && (
-                <>
-                  <div className="mt"><PayMethodPicker value={method} onChange={setMethod} /></div>
-                  {method === 'bar' && due > 0.009 && (
-                    <div className="frm one mt">
-                      <label>Gegeben</label><Input type="number" value={given} onChange={(e) => setGiven(e.target.value)} placeholder="€" />
-                      <label>Rückgeld</label><div className={`val ${change < 0 ? 'red' : 'green'}`} style={{ fontSize: 16 }}>{change == null ? '–' : fmtMoney(change)}</div>
-                    </div>
-                  )}
-                  {due > 0.009 ? (
-                    <Button variant="success" size="lg" className="mt w100" loading={busy} onClick={pay}>{fmtMoney(due)} kassieren <Kbd>F9</Kbd></Button>
-                  ) : (
-                    <Button size="lg" className="mt w100" loading={busy} onClick={payBack}>{fmtMoney(-rental.balance)} erstatten <Kbd>F9</Kbd></Button>
-                  )}
-                </>
-              )}
-              {rental.deposit > 0 && (
-                <div className="dep-box mt">
-                  <div>
-                    <div className="muted small">Kaution ({rental.deposit_type || '–'})</div>
-                    <b>{fmtMoney(rental.deposit)}</b> {rental.deposit_returned ? <Badge color="green">zurückgegeben</Badge> : null}
+          </section>
+        </div>
+      ) : (
+        <>
+          <div className="r-main">
+            <header className="cbar surface">
+              <div className="cbar-who">
+                <Avatar name={customerName(rental.customer)} size={46} />
+                <div className="cbar-txt">
+                  <div className="cbar-name">
+                    <b>{customerName(rental.customer)}</b>
+                    <span className="sr-no">{rental.contract_no}</span>
+                    {rental.overdue ? <span className="pill danger">überfällig</span> : <StatusPill status={rental.status} />}
                   </div>
-                  {depositOpen && (
-                    <Button variant="tonal" disabled={!allBack} loading={busy} onClick={depositBack} title={allBack ? '' : 'Erst wenn alle Artikel zurück sind'}>
-                      Kaution zurück
-                    </Button>
+                  <div className="cbar-meta">
+                    {[rental.customer?.phone, rental.customer?.hotel, `${rental.persons?.length || 0} ${rental.persons?.length === 1 ? 'Person' : 'Personen'}`].filter(Boolean).join('  ·  ')}
+                  </div>
+                  {rental.notes && <div className="cbar-note"><AlertTriangle size={14} /> {rental.notes}</div>}
+                </div>
+              </div>
+              <div className="period ret-period">
+                <div className="period-static">
+                  <span className="pb-l">Ausgabe {fmtDateTime(rental.start_at)}</span>
+                  <span className={`pb-v ${rental.overdue ? 'danger' : ''}`}>Rückgabe bis {fmtDateTime(rental.end_at)} · {rental.days} {rental.days === 1 ? 'Tag' : 'Tage'}</span>
+                </div>
+                <button type="button" className="btn btn-soft" onClick={() => nav(`/vertraege/${rental.id}`)} title="Vertrag öffnen"><FileText size={16} /> Vertrag</button>
+                <button type="button" className="icon-btn soft" onClick={reset} title="Schließen – nächster Kunde (Esc)"><X size={20} /></button>
+              </div>
+            </header>
+
+            <section className="cart surface">
+              <div className="cart-scan">
+                <ScanInput ref={scanRef} big onScan={onScan} placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Nächsten Artikel scannen'} />
+                <button type="button" className={`btn btn-soft btn-lg ${damage.on ? 'on-warn' : ''}`} onClick={toggleDamage} title="Nächsten Artikel als beschädigt erfassen">
+                  <AlertTriangle size={16} /> {damage.on ? 'Schaden: an' : 'Schaden'}
+                </button>
+              </div>
+              {damage.on && <DamageBar damage={damage} setDamage={setDamage} inline />}
+
+              <div className="ret-progress">
+                <div className="rp-txt"><b>{back} von {items.length}</b> zurück</div>
+                <div className="rp-bar"><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%` }} /></div>
+                {open.length > 0 && (
+                  <button type="button" className="btn btn-soft" disabled={busy} onClick={returnAll} title={`Alle ${open.length} offenen Artikel zurücknehmen (F10)`}>
+                    <CheckCheck size={16} /> Alle zurück <kbd className="kbd">F10</kbd>
+                  </button>
+                )}
+              </div>
+
+              <div className="cart-body">
+                {groups.map(([pid, name, list]) => (
+                  <section className="psec static" key={pid}>
+                    <header className="psec-head">
+                      <span className="psec-title">{name}</span>
+                      <span className="psec-meta">{list.filter((i) => i.returned_at).length} von {list.length} zurück</span>
+                    </header>
+                    <div className="psec-items">
+                      {list.map((i) => (
+                        <div key={i.id} className={`item ret-item ${i.returned_at ? 'done' : ''} ${flash === i.id ? 'flash' : ''}`}>
+                          <span className={`ret-check ${i.returned_at ? 'on' : ''}`}><Check size={14} strokeWidth={3} /></span>
+                          <span className="it-cat"><i style={{ background: i.category_color }} />{i.category_name}</span>
+                          <span className="it-art">{articleLabel(i)}{i.damage_note && <span className="pill warn"><Wrench size={12} /> {i.damage_note}</span>}</span>
+                          <span className="it-code">{i.barcode}</span>
+                          <span className="it-act">
+                            {i.returned_at ? <span className="ok-txt">zurück {fmtTime(i.returned_at)}</span> : <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={() => returnOne(i.barcode)}>Zurück</button>}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          <aside className="checkout surface">
+            <div className="co-top">
+              <span className="co-label">{refund ? 'Guthaben Kunde' : 'Saldo offen'}</span>
+              <div className={`co-amount ${due > 0.009 || refund ? '' : 'zero'}`}>{fmtMoney(refund ? -rental.balance : due)}</div>
+              <span className={`co-meta ${finished ? 'ok' : ''}`}>{finished ? 'Erledigt – alles zurück und bezahlt' : due > 0.009 ? 'bei Rückgabe zu kassieren' : refund ? 'an den Kunden auszuzahlen' : 'alles bezahlt'}</span>
+            </div>
+
+            <div className="co-body">
+              <div className="co-rows">
+                <div className="co-row"><span>Miete</span><b>{fmtMoney(rental.subtotal)}</b></div>
+                {rental.discount_amount > 0 && <div className="co-row"><span>Rabatt {rental.discount_percent} %</span><b>− {fmtMoney(rental.discount_amount)}</b></div>}
+                {rental.insurance_fee > 0 && <div className="co-row"><span>Bruchschutz</span><b>{fmtMoney(rental.insurance_fee)}</b></div>}
+                {rental.late_fee > 0 && <div className="co-row warn"><span>Verspätung</span><b>{fmtMoney(rental.late_fee)}</b></div>}
+                {rental.damage_fee > 0 && <div className="co-row warn"><span>Schäden</span><b>{fmtMoney(rental.damage_fee)}</b></div>}
+                <div className="co-row total"><span>Gesamt</span><b>{fmtMoney(rental.total)}</b></div>
+                <div className="co-row"><span>Bezahlt</span><b className="ok">{fmtMoney(rental.paid)}</b></div>
+              </div>
+
+              {(due > 0.009 || refund) && (
+                <div className="co-sec">
+                  <div className="co-sec-l">Zahlart</div>
+                  <PayMethodPicker value={method} onChange={setMethod} />
+                  {method === 'bar' && due > 0.009 && (
+                    <>
+                      <label className="co-field"><span>Gegeben</span><span className="money-in"><i>€</i><Input type="number" value={given} onChange={(e) => setGiven(e.target.value)} /></span></label>
+                      <div className="co-field"><span>Rückgeld</span><b className={`co-change ${change < 0 ? 'bad' : ''}`}>{change == null ? '–' : fmtMoney(change)}</b></div>
+                    </>
                   )}
                 </div>
               )}
-              <div className="grow" />
-              <Button size="lg" className="mt w100" icon={Undo2} onClick={reset} title="Nächster Kunde (F12)">Nächster Kunde</Button>
-            </Card>
-          </div>
-        )}
+
+              {rental.deposit > 0 && (
+                <div className="co-sec">
+                  <div className="dep-line">
+                    <div>
+                      <span className="co-sec-l">Kaution {rental.deposit_type ? `· ${rental.deposit_type}` : ''}</span>
+                      <b>{fmtMoney(rental.deposit)}</b>
+                      {rental.deposit_returned ? <span className="pill ok">zurückgegeben</span> : null}
+                    </div>
+                    {depositOpen && (
+                      <button type="button" className="btn btn-soft" disabled={!allBack || busy} onClick={depositBack} title={allBack ? 'Kaution zurückgeben (F11)' : 'Erst wenn alle Artikel zurück sind'}>
+                        Kaution zurück <kbd className="kbd">F11</kbd>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="co-foot">
+              {due > 0.009 ? (
+                <button type="button" className="btn-cta" disabled={busy} onClick={pay}><span>{fmtMoney(due)} kassieren</span><kbd>F9</kbd></button>
+              ) : refund ? (
+                <button type="button" className="btn-cta" disabled={busy} onClick={payBack}><span>{fmtMoney(-rental.balance)} erstatten</span><kbd>F9</kbd></button>
+              ) : allBack ? (
+                <button type="button" className="btn-cta" onClick={reset}><span>Nächster Kunde</span><kbd>F12</kbd></button>
+              ) : null}
+              {!(allBack && due <= 0.009 && !refund) && <button type="button" className="link-quiet" onClick={reset}>Nächster Kunde <kbd>F12</kbd></button>}
+            </div>
+          </aside>
+        </>
+      )}
+    </div>
+  );
+}
+
+function StatusPill({ status }) {
+  const [label] = STATUS[status] || [status];
+  return <span className={`pill ${status === 'closed' ? 'ok' : status === 'partial' ? 'warn' : 'accent'}`}>{label}</span>;
+}
+
+/** Schaden erfassen: kurzer Hinweis + Felder, nur wenn eingeschaltet */
+function DamageBar({ damage, setDamage, toggle, inline }) {
+  if (!inline && !damage.on) {
+    return (
+      <div className="quick">
+        <button type="button" className="quick-btn" onClick={toggle} title="Nächsten Artikel als beschädigt erfassen (F12)"><AlertTriangle size={17} /> Schaden erfassen <kbd className="kbd">F12</kbd></button>
       </div>
+    );
+  }
+  return (
+    <div className={`dmg-bar ${inline ? 'inline' : ''}`}>
+      <AlertTriangle size={17} />
+      <span className="dmg-t">Nächster Scan wird als Schaden erfasst</span>
+      <Input placeholder="Was ist kaputt?" value={damage.note} onChange={(e) => setDamage({ ...damage, note: e.target.value })} />
+      <span className="money-in dmg-fee"><i>€</i><Input type="number" placeholder="Gebühr" value={damage.fee} onChange={(e) => setDamage({ ...damage, fee: e.target.value })} /></span>
+      {!inline && <button type="button" className="btn btn-soft" onClick={toggle}>Aus</button>}
     </div>
   );
 }

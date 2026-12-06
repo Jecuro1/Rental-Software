@@ -60,7 +60,7 @@ export default function Cash() {
         {can('manager') && <TB icon={BanknoteArrowUp} fk="F11" onClick={() => setMove({ dir: -1, amount: '', text: 'Entnahme / Bankeinzahlung' })}>Entnahme</TB>}
         {can('manager') && <TB icon={Download} onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}>CSV-Export</TB>}
         <div className="vsep" />
-        <span className="muted small">Zeitraum</span>
+        <span className="muted small tb-lbl">Zeitraum</span>
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
         <span className="muted small">bis</span>
         <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
@@ -79,24 +79,28 @@ export default function Cash() {
 
       <div className="cash-grid">
         <Card title={`Kassenbuch · ${data.rows.length} Buchungen`} icon={Receipt} className="fill" pad={false}>
-          <table className="table">
-            <thead><tr><th>Zeit</th><th>Bereich</th><th>Text</th><th>Kunde</th><th>Mitarbeiter</th><th>Zahlart</th><th className="num">Betrag</th></tr></thead>
+          <table className="table t2">
+            <thead><tr><th>Zeit</th><th>Buchung</th><th>Bereich</th><th>Zahlart</th><th className="num">Betrag</th></tr></thead>
             <tbody>
               {data.rows.map((p) => (
                 <tr key={p.id} className={p.ref_type === 'rental' && p.ref_id ? 'clickable' : ''} onDoubleClick={() => p.ref_type === 'rental' && p.ref_id && nav(`/vertraege/${p.ref_id}`)}>
                   <td className="nowrap">{fmtDateTime(p.created_at)}</td>
-                  <td><Badge>{TYPE_LABEL[p.ref_type] || p.ref_type}</Badge></td>
-                  <td>{p.text}</td>
-                  <td>{[p.first_name, p.last_name].filter(Boolean).join(' ')}</td>
-                  <td className="muted">{p.user_name}</td>
-                  <td>{METHOD[p.method]}</td>
+                  <td>
+                    <span className="c2-main">{p.text}</span>
+                    {(p.first_name || p.last_name) && <span className="c2-sub">{[p.first_name, p.last_name].filter(Boolean).join(' ')}</span>}
+                  </td>
+                  <td className="nowrap"><Badge>{TYPE_LABEL[p.ref_type] || p.ref_type}</Badge></td>
+                  <td className="nowrap">
+                    <span className="c2-main">{METHOD[p.method]}</span>
+                    <span className="c2-sub">{p.user_name}</span>
+                  </td>
                   <td className={`num strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
                 </tr>
               ))}
-              {!data.rows.length && <tr className="empty-row tall"><td colSpan={7}><EmptyState icon={Receipt} title="Keine Buchungen im Zeitraum">Oben einen anderen Zeitraum wählen – Heute, Gestern, Woche oder Monat</EmptyState></td></tr>}
+              {!data.rows.length && <tr className="empty-row tall"><td colSpan={5}><EmptyState icon={Receipt} title="Keine Buchungen im Zeitraum">Oben einen anderen Zeitraum wählen – Heute, Gestern, Woche oder Monat</EmptyState></td></tr>}
             </tbody>
             {data.rows.length > 0 && (
-              <tfoot><tr><td colSpan={6}>Summe aller Buchungen</td><td className="num">{fmtMoney(data.rows.reduce((s, p) => s + p.amount, 0))}</td></tr></tfoot>
+              <tfoot><tr><td colSpan={4}>Summe aller Buchungen</td><td className="num">{fmtMoney(data.rows.reduce((s, p) => s + p.amount, 0))}</td></tr></tfoot>
             )}
           </table>
         </Card>
@@ -106,6 +110,7 @@ export default function Cash() {
             <div className={`lcd ${moneyTone(data.revenue)}`}><small>Umsatz (ohne Kaution)</small><b>{fmtMoney(data.revenue)}</b></div>
             <div className={`lcd mt ${data.cash_total < -0.009 ? 'lcd-neg' : 'soft'}`}><small>Bargeld-Saldo</small><b>{fmtMoney(data.cash_total)}</b></div>
           </Card>
+          {data.rows.length > 0 && <>
           <Card title="Nach Zahlart" icon={CreditCard}>
             <table className="sum-tab"><tbody>
               {Object.entries(data.by_method).map(([k, v]) => <tr key={k}><td>{METHOD[k] || k}</td><td>{fmtMoney(v)}</td></tr>)}
@@ -129,6 +134,7 @@ export default function Cash() {
               </tbody>
             </table>
           </Card>
+          </>}
         </div>
       </div>
 

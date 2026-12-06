@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
-import { customerName, fmtMoney, fmtDate, fmtDateTime } from '../lib/format.js';
+import { customerName, fmtMoney, fmtDate } from '../lib/format.js';
 import { Card, Badge, SearchBox, StatusBadge, TB, Tabs, useToast, useConfirm } from '../components/ui.jsx';
 import { CustomerFields, EMPTY_CUSTOMER } from '../components/CustomerModal.jsx';
 
@@ -126,24 +126,20 @@ export default function Customers() {
       <div className="split cust-split">
         <Card title={`Kundenliste · ${rows.length}${rows.length >= 300 ? '+' : ''}`} icon={Users} className="fill cust-list" pad={false}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} onKeyDown={onSearchKey} autoFocus placeholder="Name, Telefon, E-Mail, Hotel, Kd.-Nr. …" /></div>
-          <table className="table">
-            <thead><tr><th>Kd.-Nr.</th><th>Name<span className="cl-sub-h"> · Hotel, Ort</span></th><th>Telefon</th><th>Hotel</th><th>Ort</th><th className="num" title="Laufende (offene) Verträge – Anzahl">Laufend</th></tr></thead>
+          <table className="table t2">
+            <thead><tr><th>Kunde</th><th>Telefon</th><th className="num" title="Laufende (offene) Verträge – Anzahl">Laufend</th></tr></thead>
             <tbody>
               {rows.map((c) => (
                 <tr key={c.id} className={`clickable ${sel === c.id && !isNew ? 'sel' : ''} ${c.blocked ? 'row-danger' : ''}`} onClick={() => select(c.id)} onDoubleClick={() => !c.blocked && nav(`/?customer=${c.id}`)}>
-                  <td className="mono">{c.customer_no}</td>
-                  <td className="strong cl-name">
-                    {customerName(c)}{c.blocked ? ' ⛔' : ''}
-                    {/* bei schmalem Bildschirm entfallen die Spalten Hotel/Ort – die Angaben stehen dann hier unter dem Namen */}
-                    {(c.hotel || c.city) && <span className="cl-sub" title={[c.hotel, c.city].filter(Boolean).join(' · ')}>{[c.hotel, c.city].filter(Boolean).join(' · ')}</span>}
+                  <td>
+                    <b className="c2-main">{customerName(c)}{c.blocked ? ' · gesperrt' : ''}</b>
+                    <span className="c2-sub" title={[c.customer_no, c.hotel, c.city].filter(Boolean).join(' · ')}>{[c.customer_no, c.hotel, c.city].filter(Boolean).join(' · ')}</span>
                   </td>
                   <td className="nowrap">{c.phone || ''}</td>
-                  <td className="ellipsis" style={{ maxWidth: 130 }} title={c.hotel || undefined}>{c.hotel || ''}</td>
-                  <td className="ellipsis" style={{ maxWidth: 110 }} title={c.city || undefined}>{c.city || ''}</td>
                   <td className="num">{c.open_rentals > 0 ? <span title={`${c.open_rentals} laufende Verträge`}><Badge color="blue">{c.open_rentals}</Badge></span> : ''}</td>
                 </tr>
               ))}
-              {!rows.length && <tr className="empty-row"><td colSpan={6}>{q ? <>Kein Kunde gefunden – <button className="link-btn" onClick={newCustomer}>„{q}“ neu anlegen (Enter)</button></> : 'Noch keine Kunden'}</td></tr>}
+              {!rows.length && <tr className="empty-row"><td colSpan={3}>{q ? <>Kein Kunde gefunden – <button className="link-btn" onClick={newCustomer}>„{q}“ neu anlegen (Enter)</button></> : 'Noch keine Kunden'}</td></tr>}
             </tbody>
           </table>
         </Card>
@@ -171,36 +167,34 @@ export default function Customers() {
               actions={st && <span className="muted small">{st.rentals} Verleihe · Umsatz <b>{fmtMoney(st.revenue)}</b> · Kunde seit {fmtDate(detail.created_at)}</span>}>
               {tab === 'rentals' ? (
                 <table className="table">
-                  <thead><tr><th>Vertrag</th><th>Status</th><th>Ausgabe</th><th>Rückgabe</th><th className="num">Artikel</th><th className="num">Gesamt</th><th className="num">Offen</th></tr></thead>
+                  <thead><tr><th>Vertrag</th><th>Status</th><th>Zeitraum</th><th className="num">Artikel</th><th className="num">Gesamt</th><th className="num">Offen</th></tr></thead>
                   <tbody>
                     {detail.rentals.map((r) => (
                       <tr key={r.id} className="clickable" onDoubleClick={() => nav(`/vertraege/${r.id}`)} onClick={() => nav(`/vertraege/${r.id}`)}>
                         <td className="mono">{r.contract_no}</td>
                         <td><StatusBadge status={r.status} /></td>
-                        <td>{fmtDateTime(r.start_at)}</td>
-                        <td>{fmtDateTime(r.end_at)}</td>
+                        <td className="nowrap">{fmtDate(r.start_at)} – {fmtDate(r.end_at)}</td>
                         <td className="num">{r.items}</td>
                         <td className="num strong">{fmtMoney(r.total)}</td>
                         <td className={`num ${r.total - r.paid > 0.009 ? 'red strong' : 'muted'}`}>{r.total - r.paid > 0.009 ? fmtMoney(r.total - r.paid) : '–'}</td>
                       </tr>
                     ))}
-                    {!detail.rentals.length && <tr className="empty-row"><td colSpan={7}>Noch keine Verträge</td></tr>}
+                    {!detail.rentals.length && <tr className="empty-row"><td colSpan={6}>Noch keine Verträge</td></tr>}
                   </tbody>
                 </table>
               ) : (
                 <table className="table">
-                  <thead><tr><th>Reservierung</th><th>Status</th><th>Von</th><th>Bis</th><th className="num">Geschätzt</th></tr></thead>
+                  <thead><tr><th>Reservierung</th><th>Status</th><th>Zeitraum</th><th className="num">Geschätzt</th></tr></thead>
                   <tbody>
                     {detail.reservations.map((r) => (
                       <tr key={r.id} className="clickable" onClick={() => nav(`/reservierungen?id=${r.id}`)}>
                         <td className="mono">{r.reservation_no}</td>
                         <td><StatusBadge status={r.status} /></td>
-                        <td>{fmtDateTime(r.start_at)}</td>
-                        <td>{fmtDateTime(r.end_at)}</td>
+                        <td className="nowrap">{fmtDate(r.start_at)} – {fmtDate(r.end_at)}</td>
                         <td className="num">{fmtMoney(r.estimated_total)}</td>
                       </tr>
                     ))}
-                    {!detail.reservations.length && <tr className="empty-row"><td colSpan={5}>Keine Reservierungen</td></tr>}
+                    {!detail.reservations.length && <tr className="empty-row"><td colSpan={4}>Keine Reservierungen</td></tr>}
                   </tbody>
                 </table>
               )}

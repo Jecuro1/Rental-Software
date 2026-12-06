@@ -61,24 +61,26 @@ export function useFKeys(actions) {
   useEffect(() => () => ctx?.register({}), [ctx]);
 }
 
-/** Aktionsleiste: zeigt die gewünschten Tasten (Standard: alle) als Knöpfe mit Tasten-Chip */
+/**
+ * Tastenbelegung als ruhige Liste (z.B. in der F1-Hilfe): zeigt die aktuell belegten Tasten der Maske
+ * mit Beschriftung. Unbelegte Tasten erscheinen nicht; gerade nicht verfügbare sind gedämpft.
+ */
 export function FKeyBar({ keys = FKEYS }) {
   const { run, glob } = useContext(Ctx);
   const view = useContext(ViewCtx);
   const globals = glob.current;
+  const rows = keys
+    .map((k) => [k, view[k] || (globals[k] && viewOf({ [k]: globals[k] })[k])])
+    .filter(([, a]) => a);
+  if (!rows.length) return <div className="fk-list is-empty">In dieser Maske sind keine Aktionstasten belegt.</div>;
   return (
-    <div className="fkeys no-print">
-      {keys.map((k) => {
-        const p = view[k];
-        const a = p || (globals[k] && viewOf({ [k]: globals[k] })[k]);
-        if (!a) return <button key={k} className="fkey free" disabled title={`${k}: in dieser Maske nicht belegt`}><kbd>{k}</kbd></button>;
-        return (
-          <button key={k} className={`fkey ${p ? 'ctx' : ''} ${a.go ? 'go' : ''}`} disabled={a.disabled} onClick={() => run(k)} title={`${k}: ${a.label}`}>
-            <kbd>{k}</kbd>
-            <span>{a.label}</span>
-          </button>
-        );
-      })}
+    <div className="fk-list no-print">
+      {rows.map(([k, a]) => (
+        <button key={k} type="button" className={`fk-row ${a.disabled ? 'off' : ''}`} disabled={a.disabled} onClick={() => run(k)} title={a.disabled ? 'gerade nicht verfügbar' : undefined}>
+          <kbd className="kbd">{k}</kbd>
+          <span>{a.label}</span>
+        </button>
+      ))}
     </div>
   );
 }

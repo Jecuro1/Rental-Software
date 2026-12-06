@@ -106,38 +106,40 @@ export default function Inventory() {
           title={<>{catName || 'Alle Artikel'} · {rows.length}</>} icon={Package}
           actions={<Segmented value={status} onChange={setStatus} items={[['', 'Aktiv', counts['']], ...ART_STATUS.map(([k, l]) => [k, l, counts[k] || 0, k === 'defect' ? 'red' : null])]} />}>
           <div className="list-filter row gap"><SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe, Seriennr. …  (↑ ↓ wählen, Enter öffnet)" autoFocus /></div>
-          <table className="table">
+          <table className="table t2">
             <thead>
               <tr>
                 <th style={{ width: 28 }}>
                   <input type="checkbox" checked={rows.length > 0 && selected.size === rows.length} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((a) => a.id)) : new Set())} />
                 </th>
-                <th>Barcode</th><th>Kategorie</th><th>Marke</th><th>Modell</th><th className="num">Länge</th><th>Größe</th><th>Saison</th><th>Zustand</th><th>Lagerplatz</th><th>Status</th><th className="num">Einsätze</th><th className="num">Umsatz</th>
+                <th>Artikel</th><th>Kategorie</th><th>Zustand · Lager</th><th>Status</th><th className="num">Umsatz</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((a) => (
                 <tr key={a.id} className={`clickable ${cur === a.id ? 'sel' : ''} ${['retired', 'sold'].includes(a.status) ? 'row-muted' : ''}`} onClick={() => setCur(a.id)} onDoubleClick={() => openArticle(a)}>
                   <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} /></td>
-                  <td className="col-barcode">{a.barcode}</td>
-                  <td><CategoryChip name={a.category_name} color={a.category_color} /></td>
-                  <td className="strong">{a.brand}</td>
-                  <td>{a.model}</td>
-                  <td className="num">{a.length_cm ? `${a.length_cm} cm` : ''}</td>
-                  <td>{a.size}</td>
-                  <td className="muted">{a.season}</td>
-                  <td className="muted">{a.condition}</td>
-                  <td className="muted">{a.location}</td>
-                  <td><StatusBadge status={a.status} /></td>
-                  <td className="num">{a.rental_count}</td>
-                  <td className="num">{fmtMoney(a.revenue)}</td>
+                  <td>
+                    <b className="c2-main">{[a.brand, a.model].filter(Boolean).join(' ') || a.category_name}</b>
+                    <span className="c2-sub">{[a.barcode, a.length_cm ? `${a.length_cm} cm` : '', a.size ? `Gr. ${a.size}` : '', a.season].filter(Boolean).join(' · ')}</span>
+                  </td>
+                  <td className="nowrap"><CategoryChip name={a.category_name} color={a.category_color} /></td>
+                  <td>
+                    <span className="c2-main">{a.condition || '–'}</span>
+                    {a.location && <span className="c2-sub">{a.location}</span>}
+                  </td>
+                  <td className="nowrap"><StatusBadge status={a.status} /></td>
+                  <td className="num nowrap">
+                    <span className="c2-main">{fmtMoney(a.revenue)}</span>
+                    <span className="c2-sub">{a.rental_count || 0}× verliehen</span>
+                  </td>
                 </tr>
               ))}
-              {!rows.length && <tr className="empty-row"><td colSpan={13}>{loading ? 'Lade …' : 'Keine Artikel'}</td></tr>}
+              {!rows.length && <tr className="empty-row"><td colSpan={6}>{loading ? 'Lade …' : 'Keine Artikel'}</td></tr>}
             </tbody>
             {rows.length > 0 && (
               <tfoot>
-                <tr><td colSpan={11}>{rows.length} Artikel{selected.size ? ` · ${selected.size} markiert` : ''}</td><td className="num">{rows.reduce((s, a) => s + (a.rental_count || 0), 0)}</td><td className="num">{fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</td></tr>
+                <tr><td colSpan={5}>{rows.length} Artikel{selected.size ? ` · ${selected.size} markiert` : ''} · {rows.reduce((s, a) => s + (a.rental_count || 0), 0)} Einsätze</td><td className="num">{fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</td></tr>
               </tfoot>
             )}
           </table>
@@ -219,10 +221,10 @@ function ArticleModal({ value, cats, onClose }) {
       )}
       {tab === 'history' && (
         <table className="table">
-          <thead><tr><th>Vertrag</th><th>Kunde</th><th>Ausgabe</th><th>Rückgabe</th><th>Bemerkung</th><th className="right">Preis</th></tr></thead>
+          <thead><tr><th>Vertrag</th><th>Kunde</th><th>Zeitraum</th><th>Bemerkung</th><th className="right">Preis</th></tr></thead>
           <tbody>
             {(a.history || []).map((h) => (
-              <tr key={h.id}><td className="mono">{h.contract_no}</td><td>{h.first_name} {h.last_name}</td><td>{fmtDateTime(h.issued_at)}</td><td>{fmtDateTime(h.returned_at)}</td><td className="amber">{h.damage_note}</td><td className="right">{fmtMoney(h.price)}</td></tr>
+              <tr key={h.id}><td className="mono">{h.contract_no}</td><td>{h.first_name} {h.last_name}</td><td className="nowrap">{fmtDateTime(h.issued_at)} – {fmtDateTime(h.returned_at)}</td><td className="amber">{h.damage_note}</td><td className="right">{fmtMoney(h.price)}</td></tr>
             ))}
           </tbody>
         </table>

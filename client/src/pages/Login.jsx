@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { LogIn, KeyRound, MountainSnow, CheckCircle2, Server, Info } from 'lucide-react';
+import { LogIn, KeyRound, CheckCircle2, Server, Info } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { Button, Input, Modal, Field } from '../components/ui.jsx';
+import { Button, Input, Modal, Field, BrandMark } from '../components/ui.jsx';
 
 export default function Login() {
   const { login } = useAuth();
@@ -45,16 +45,16 @@ export default function Login() {
       <div className="login-win">
         <aside className="login-side">
           <div className="login-brand">
-            <span className="logo"><MountainSnow size={26} strokeWidth={2} /></span>
+            <BrandMark size={44} />
             <div>
               <b>AlpinRent</b>
               <span>{info.company_name || 'Verleih-Software'}</span>
             </div>
           </div>
-          <div className="login-claim">Verleih, Rückgabe und Kasse – alles an einem Platz.</div>
+          <div className="login-claim">Verleih, Rückgabe und Kasse – ruhig an einem Platz.</div>
           <div className="login-feats">
             <div><CheckCircle2 size={17} /> Läuft lokal auf Ihrem Server – keine Cloud</div>
-            <div><CheckCircle2 size={17} /> Scanner & Funktionstasten F1 – F12</div>
+            <div><CheckCircle2 size={17} /> Scannen oder suchen – ein Feld für alles</div>
             <div><CheckCircle2 size={17} /> Alle Kassenplätze live verbunden</div>
           </div>
           <div className="grow" />

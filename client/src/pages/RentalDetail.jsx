@@ -6,14 +6,13 @@ import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtDin, fmtDateTime, fmtTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS, SKIER_TYPES } from '../lib/format.js';
-import { Button, Card, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm, TB, TBMenu, moneyTone, EmptyState } from '../components/ui.jsx';
+import { Button, Card, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm, TB, TBMenu, moneyTone, EmptyState, Avatar } from '../components/ui.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 
 export const openPrint = (url) => window.open(url, '_blank', 'width=900,height=1000');
 
 /** Zeilenumbruch nur nach „·“ und nie zwischen Zahl und Einheit */
-const nbLabel = (s) => s.replace(/ · /g, '\u00a0· ').replace(/(\d) (cm|MP|mm)\b/g, '$1\u00a0$2').replace(/(\p{L})-(\p{L})/gu, '$1\u2011$2');
 
 const typeLabel = Object.fromEntries(SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1]]));
 /** leerer Wert in Nur-Lese-Tabellen: gedämpfter Strich */
@@ -112,47 +111,49 @@ export default function RentalDetail() {
       </div>
 
       <div className="rd-grid">
-        <Card title="Vertragskopf" icon={User} className="rd-a">
-          <div className="frm frm-6">
-            <label>Kunde</label><div className="val ellipsis" style={{ fontSize: 15 }} title={customerName(r.customer)}>{customerName(r.customer)}</div>
-            <label>Kd.-Nr.</label><div className="val mono">{r.customer.customer_no || '–'}</div>
-            <label>Ausgabe</label><div className="val">{fmtDateTime(r.start_at)}</div>
-            <label>Telefon</label><div className="val">{r.customer.phone || '–'}</div>
-            <label>Hotel</label><div className="val ellipsis" title={r.customer.hotel || ''}>{r.customer.hotel || '–'}</div>
-            <label>Rückgabe bis</label><div className={`val ${r.overdue ? 'red' : ''}`}>{fmtDateTime(r.end_at)} <span className="muted small">({r.days} Tg.)</span></div>
-            <label>E-Mail</label><div className="val ellipsis">{r.customer.email || '–'}</div>
-            <label>Erstellt</label><div className="val">{fmtDateTime(r.created_at)}</div>
-            <label>Von</label><div className="val">{r.user_name || '–'} · {r.branch_name || '–'}</div>
-            {r.notes && <><label>Notiz</label><div className="val amber" style={{ gridColumn: 'span 5' }}>{r.notes}</div></>}
+        {/* Vertragskopf als ruhige Kundenleiste (wie Theke und Rückgabe) – lässt der Artikelliste Platz */}
+        <header className="cbar surface rd-a">
+          <div className="cbar-who">
+            <Avatar name={customerName(r.customer)} size={46} />
+            <div className="cbar-txt">
+              <div className="cbar-name">
+                <b title={customerName(r.customer)}>{customerName(r.customer)}</b>
+                {r.customer.customer_no && <span className="sr-no">{r.customer.customer_no}</span>}
+              </div>
+              <div className="cbar-meta" title={[r.customer.phone, r.customer.email, r.customer.hotel].filter(Boolean).join(' · ')}>
+                {[r.customer.phone, r.customer.email, r.customer.hotel].filter(Boolean).join('  ·  ') || 'keine Kontaktdaten'}
+              </div>
+              {r.notes && <div className="cbar-note">{r.notes}</div>}
+            </div>
           </div>
-        </Card>
+          <div className="period ret-period">
+            <div className="period-static">
+              <span className="pb-l">Ausgabe {fmtDateTime(r.start_at)} · erstellt von {r.user_name || '–'} · {r.branch_name || '–'}</span>
+              <span className={`pb-v ${r.overdue ? 'danger' : ''}`}>Rückgabe bis {fmtDateTime(r.end_at)} · {r.days} {r.days === 1 ? 'Tag' : 'Tage'}</span>
+            </div>
+          </div>
+        </header>
 
         <Card title={`Personen · ${r.persons.length}`} icon={Users} className="rd-b" pad={false}>
           <div className="table-wrap" style={{ maxHeight: 150 }}>
             <table className="table rd-persons">
               <thead>
-                <tr>
-                  <th className="rp-name">Name</th><th className="num" style={{ width: 62 }}>Jg.</th><th className="num" style={{ width: 80 }}>Größe</th><th className="num" style={{ width: 80 }}>Gewicht</th>
-                  <th className="num" style={{ width: 64 }}>Schuh</th><th className="num" style={{ width: 84 }}>Sohle</th><th style={{ width: 70 }} className="pl-gap">Typ</th><th style={{ width: 58 }}>Code</th>
-                  <th className="num" style={{ width: 70 }}>Z-Wert</th><th className="num" style={{ width: 64 }}>Art.</th>
-                </tr>
+                <tr><th className="rp-name">Name</th><th>Maße &amp; Fahrkönnen</th><th style={{ width: 70 }}>Code</th><th className="num" style={{ width: 90 }}>Z-Wert</th><th className="num" style={{ width: 90 }}>Artikel</th></tr>
               </thead>
               <tbody>
-                {r.persons.map((p) => (
-                  <tr key={p.id}>
-                    <td className="strong">{p.name}</td>
-                    <td className="num">{p.birth_year || DASH}</td>
-                    <td className="num">{p.height_cm ? `${p.height_cm} cm` : DASH}</td>
-                    <td className="num">{p.weight_kg ? `${p.weight_kg} kg` : DASH}</td>
-                    <td className="num">{p.shoe_size || DASH}</td>
-                    <td className="num">{p.sole_length_mm ? `${p.sole_length_mm} mm` : DASH}</td>
-                    <td className="pl-gap">{typeLabel[p.skier_type] || DASH}</td>
-                    <td className="mono">{p.skier_code || DASH}</td>
-                    <td className="num strong blue">{p.din != null ? fmtDin(p.din) : DASH}</td>
-                    <td className="num">{r.items.filter((i) => i.person_id === p.id).length}</td>
-                  </tr>
-                ))}
-                {!r.persons.length && <tr className="empty-row"><td colSpan={10}>Keine Personen</td></tr>}
+                {r.persons.map((p) => {
+                  const m = [p.birth_year && `Jg. ${p.birth_year}`, p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${p.weight_kg} kg`, p.shoe_size && `Schuh ${p.shoe_size}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, typeLabel[p.skier_type] && `Typ ${typeLabel[p.skier_type]}`].filter(Boolean);
+                  return (
+                    <tr key={p.id}>
+                      <td className="strong nowrap">{p.name}</td>
+                      <td className={m.length ? 'nowrap' : 'muted'}>{m.length ? m.join(' · ') : 'keine Angaben'}</td>
+                      <td>{p.skier_code || DASH}</td>
+                      <td className="num strong blue">{p.din != null ? fmtDin(p.din) : DASH}</td>
+                      <td className="num">{r.items.filter((i) => i.person_id === p.id).length}</td>
+                    </tr>
+                  );
+                })}
+                {!r.persons.length && <tr className="empty-row"><td colSpan={5}>Keine Personen</td></tr>}
               </tbody>
             </table>
           </div>
@@ -164,19 +165,22 @@ export default function RentalDetail() {
               Alle zurück
             </Button>
           )}>
-          <table className="table">
+          <table className="table t2">
             <thead>
-              <tr><th>Person</th><th>Barcode</th><th>Kategorie</th><th>Artikel</th><th>Status</th><th>Schaden</th><th className="num">Preis</th><th className="row-acts" /></tr>
+              <tr><th>Artikel</th><th>Kategorie</th><th>Status</th><th className="num">Preis</th><th className="row-acts" /></tr>
             </thead>
             <tbody>
               {r.items.map((i) => (
                 <tr key={i.id} className={i.returned_at ? 'row-done' : ''}>
-                  <td>{personName(i.person_id)}</td>
-                  <td className="col-barcode">{i.barcode}</td>
-                  <td><CategoryChip name={i.category_name} color={i.category_color} /></td>
-                  <td className="col-article art-cell" style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}><div className="clamp-2">{nbLabel(articleLabel(i))}</div></td>
-                  <td className="nowrap">{i.returned_at ? <span className="green">zurück {fmtDateTime(i.returned_at)}</span> : <StatusBadge status="rented" />}</td>
-                  <td>{i.damage_note ? <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge> : ''}</td>
+                  <td style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}>
+                    <b className="c2-main">{articleLabel(i)}</b>
+                    <span className="c2-sub">{[i.barcode, personName(i.person_id)].filter(Boolean).join(' · ')}</span>
+                  </td>
+                  <td className="nowrap"><CategoryChip name={i.category_name} color={i.category_color} /></td>
+                  <td className="nowrap">
+                    {i.returned_at ? <span className="green">zurück {fmtDateTime(i.returned_at)}</span> : <StatusBadge status="rented" />}
+                    {i.damage_note ? <> <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge></> : null}
+                  </td>
                   <td className="num strong">{fmtMoney(i.price)}</td>
                   <td className="nowrap row-acts">
                     {!i.returned_at && isOpen && (
@@ -190,7 +194,7 @@ export default function RentalDetail() {
               ))}
             </tbody>
             <tfoot>
-              <tr><td colSpan={6}>{r.items.length} Artikel</td><td className="num">{fmtMoney(r.items.reduce((s, i) => s + i.price, 0))}</td><td /></tr>
+              <tr><td colSpan={3}>{r.items.length} Artikel</td><td className="num">{fmtMoney(r.items.reduce((s, i) => s + i.price, 0))}</td><td /></tr>
             </tfoot>
           </table>
         </Card>

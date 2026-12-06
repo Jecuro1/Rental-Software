@@ -78,11 +78,10 @@ export default function Rentals() {
         <div className="list-filter filter-row">
           <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …  (↑ ↓ wählen, Enter öffnet)" autoFocus />
         </div>
-        <table className="table">
+        <table className="table t2">
           <thead>
             <tr>
-              <th>Vertrag</th><th>Status</th><th>Kunde</th><th>Telefon</th><th>Hotel</th><th>Ausgabe</th><th>Rückgabe bis</th>
-              <th className="num">Tage</th><th className="num">Pers.</th><th className="num">Artikel</th><th className="num">Gesamt</th><th className="num">Offen</th>
+              <th>Kunde · Vertrag</th><th>Zeitraum</th><th>Umfang</th><th>Status</th><th className="num">Gesamt</th><th className="num">Offen</th>
             </tr>
           </thead>
           <tbody>
@@ -94,32 +93,36 @@ export default function Rentals() {
               return (
                 <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${over ? 'row-danger' : ''} ${r.status === 'cancelled' || r.status === 'closed' ? 'row-muted' : ''}`}
                   onClick={() => setSel(r.id)} onDoubleClick={() => open(r)}>
-                  <td className="mono">{r.contract_no}</td>
                   <td>
+                    <b className="c2-main">{customerName(r)}</b>
+                    <span className="c2-sub">{[r.contract_no, r.phone, r.hotel].filter(Boolean).join(' · ')}</span>
+                  </td>
+                  <td className="nowrap">
+                    <span className="c2-main">{fmtDateTime(r.start_at)} – {fmtDateTime(r.end_at)}</span>
+                    <span className="c2-sub">{r.days} {r.days === 1 ? 'Tag' : 'Tage'}</span>
+                  </td>
+                  <td className="nowrap">
+                    <span className="c2-main">{r.items_out > 0 && r.items_out < r.items ? `${r.items_out} von ${r.items} Artikel offen` : `${r.items} Artikel`}</span>
+                    <span className="c2-sub">{r.persons} {r.persons === 1 ? 'Person' : 'Personen'}</span>
+                  </td>
+                  <td className="nowrap">
                     <StatusBadge status={r.status} />
                     {over && <> <Badge color="red">überfällig</Badge></>}
                     {today && <> <Badge color="amber">heute</Badge></>}
                   </td>
-                  <td className="strong">{customerName(r)}</td>
-                  <td className="nowrap">{r.phone || ''}</td>
-                  <td className="ellipsis" style={{ maxWidth: 160 }}>{r.hotel || ''}</td>
-                  <td className="nowrap">{fmtDateTime(r.start_at)}</td>
-                  <td className="nowrap">{fmtDateTime(r.end_at)}</td>
-                  <td className="num">{r.days}</td>
-                  <td className="num">{r.persons}</td>
-                  <td className="num">{r.items_out > 0 && r.items_out < r.items ? `${r.items_out}/${r.items}` : r.items}</td>
                   <td className="num strong">{fmtMoney(r.total)}</td>
                   <td className={`num ${bal > 0.009 ? 'red strong' : 'muted'}`}>{bal > 0.009 ? fmtMoney(bal) : '–'}</td>
                 </tr>
               );
             })}
-            {!rows.length && <tr className="empty-row"><td colSpan={12}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verträge in dieser Ansicht">Filter oben ändern oder die Suche leeren</EmptyState>}</td></tr>}
+            {!rows.length && <tr className="empty-row"><td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verträge in dieser Ansicht">Filter oben ändern oder die Suche leeren</EmptyState>}</td></tr>}
           </tbody>
           {rows.length > 0 && (
             <tfoot>
               <tr>
-                <td colSpan={9}>{rows.length} Verträge{rows.length >= 500 ? ' (max. 500 – Suche eingrenzen)' : ''}</td>
-                <td className="num">{sum.items}</td>
+                <td colSpan={2}>{rows.length} Verträge{rows.length >= 500 ? ' (max. 500 – Suche eingrenzen)' : ''}</td>
+                <td className="nowrap">{sum.items} Artikel</td>
+                <td />
                 <td className="num">{fmtMoney(sum.total)}</td>
                 <td className={`num ${sum.open > 0.009 ? 'red' : 'muted'}`}>{sum.open > 0.009 ? fmtMoney(sum.open) : '–'}</td>
               </tr>

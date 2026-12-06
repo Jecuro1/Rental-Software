@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, forwardRef } from 'react';
-import { X, Loader2, CheckCircle2, AlertTriangle, Info, CreditCard, Banknote, FileText, Clock, MoreHorizontal, ChevronDown } from 'lucide-react';
+import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS } from '../lib/format.js';
 
@@ -44,20 +44,52 @@ export function Field({ label, hint, children, className = '', span }) {
   );
 }
 
-export function Card({ title, actions, children, className = '', pad = true, icon: Icon }) {
+export function Card({ title, actions, children, className = '', pad = true }) {
+  // Kartenköpfe ohne Symbol – ruhige Überschrift, Aktionen rechts
   return (
     <section className={`card ${className}`}>
       {(title || actions) && (
         <header className="card-head">
           <h3>
-            {Icon && <span className="card-ico"><Icon size={15} strokeWidth={2} /></span>}
             <span className="card-title">{title}</span>
           </h3>
-          <div className="row gap-s">{actions}</div>
+          <div className="row gap-s card-acts">{actions}</div>
         </header>
       )}
-      <div className={pad ? 'card-body' : ''}>{children}</div>
+      <div className={pad ? 'card-body' : 'card-flush'}>{children}</div>
     </section>
+  );
+}
+
+/**
+ * Schwebendes Feld an einem Auslöser (Zeitraum, Maße, Kategorien …).
+ * Schließt bei Klick daneben und mit Esc. align: 'left' | 'right'
+ */
+export function Popover({ open, onClose, children, align = 'left', className = '', width }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e) => {
+      if (ref.current && !ref.current.parentElement?.contains(e.target) && !e.target.closest?.('.modal-backdrop')) onClose?.();
+    };
+    const key = (e) => {
+      if (e.key === 'Escape' && !document.querySelector('.modal-backdrop')) {
+        e.stopPropagation();
+        onClose?.();
+      }
+    };
+    window.addEventListener('mousedown', down);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('mousedown', down);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div ref={ref} className={`popover pop-${align} ${className}`} style={width ? { width } : undefined} role="dialog">
+      {children}
+    </div>
   );
 }
 
@@ -174,6 +206,19 @@ export function Barcode({ value, height = 40, width = 1.6, fontSize = 12, displa
     }
   }, [value, height, width, fontSize, displayValue]);
   return <svg ref={ref} className="barcode" />;
+}
+
+/** Markenzeichen: Berggipfel als Inline-SVG (offline, keine Bilder) */
+export function BrandMark({ size = 30 }) {
+  return (
+    <span className="brand-mark" style={{ width: size, height: size }} aria-hidden="true">
+      <svg viewBox="0 0 24 24" width={size * 0.62} height={size * 0.62} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="m3 19 6.2-10.5a1 1 0 0 1 1.7 0L17 19" />
+        <path d="m13.6 13.2 1.9-3a1 1 0 0 1 1.7 0L21 19" />
+        <path d="m7.4 11.6 1.6 1.4 1.6-1.2 1.4 1.2" />
+      </svg>
+    </span>
+  );
 }
 
 /* ---------------- Toasts ---------------- */
@@ -393,14 +438,14 @@ export function moneyTone(amount, zero = 'lcd-zero') {
   return v > 0.009 ? 'lcd-due' : v < -0.009 ? 'lcd-neg' : zero;
 }
 
-/** Große Zahlart-Knöpfe */
+/** Zahlart als ruhiger Segment-Umschalter (nur Text) */
 export function PayMethodPicker({ value, onChange, withLater }) {
-  const opts = [['karte', 'Karte', CreditCard], ['bar', 'Bar', Banknote], ['rechnung', 'Rechnung', FileText], ...(withLater ? [['later', 'Später', Clock]] : [])];
+  const opts = [['karte', 'Karte'], ['bar', 'Bar'], ['rechnung', 'Rechnung'], ...(withLater ? [['later', 'Später']] : [])];
   return (
-    <div className="pay-methods" style={{ gridTemplateColumns: `repeat(${opts.length}, 1fr)` }}>
-      {opts.map(([v, l, I]) => (
-        <button key={v} type="button" className={`pay-method ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
-          <I size={19} strokeWidth={1.9} /> {l}
+    <div className="pay-methods" role="radiogroup" aria-label="Zahlart">
+      {opts.map(([v, l]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} className={`pay-method ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
+          {l}
         </button>
       ))}
     </div>

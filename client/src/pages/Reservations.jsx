@@ -19,7 +19,7 @@ export default function Reservations() {
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState('week');
   const [q, setQ] = useState('');
-  const [showAvail, setShowAvail] = useState(true);
+  const [showAvail, setShowAvail] = useState(false);
   const dq = useDebounced(q);
   const { data, loading, reload } = useApi('/reservations', filter === 'all' ? { q: dq, all: 1 } : { q: dq }, ['reservations']);
   const [edit, setEdit] = useState(null);
@@ -112,9 +112,9 @@ export default function Reservations() {
             ? [v, l, counts.today, null, counts.late > 0 && <span className="n red">+{counts.late}</span>, counts.late > 0 ? `${counts.today} heute, ${counts.late} überfällig (Abholung vor heute)` : undefined]
             : [v, l, v === 'tomorrow' ? counts.tomorrow : null])} />}>
           <div className="list-filter"><SearchBox value={q} onChange={setQ} placeholder="Name, Res.-Nr., Hotel …  (↑ ↓ wählen, Enter = Ausgeben)" /></div>
-          <table className="table">
+          <table className="table t2">
             <thead>
-              <tr><th>Abholung</th><th>Res.-Nr.</th><th>Kunde</th><th>Hotel</th><th>Positionen</th><th className="num">Stk.</th><th>Rückgabe</th><th>Quelle</th><th>Status</th><th className="num">Betrag</th><th className="num">Anzahlung</th></tr>
+              <tr><th>Abholung</th><th>Kunde</th><th>Positionen</th><th>Status</th><th className="num">Betrag</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => {
@@ -123,21 +123,27 @@ export default function Reservations() {
                 const late = isActive && d < todayKey;
                 return (
                   <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${!isActive ? 'row-muted' : late ? 'row-late' : ''}`} onClick={() => setSel(r.id)} onDoubleClick={() => isActive && nav(`/?reservation=${r.id}`)}>
-                    <td className="nowrap" title={late ? 'Abholung überfällig' : undefined}>{d === todayKey ? <b>heute {fmtTime(r.start_at)}</b> : d === tomorrowKey ? <>morgen {fmtTime(r.start_at)}</> : fmtWeekday(r.start_at) + ' ' + fmtTime(r.start_at)}</td>
-                    <td className="mono">{r.reservation_no}</td>
-                    <td className="strong">{customerName(r)}</td>
-                    <td className="ellipsis" style={{ maxWidth: 130 }}>{r.hotel || ''}</td>
-                    <td className="muted" style={{ maxWidth: 0, width: '100%', minWidth: 120 }} title={r.summary}><div className="ellipsis pos-sum">{r.summary || '–'}</div></td>
-                    <td className="num">{r.qty}</td>
-                    <td className="nowrap">{fmtDateTime(r.end_at)}</td>
-                    <td>{r.source}</td>
-                    <td><StatusBadge status={r.status} /></td>
-                    <td className="num">{fmtMoney(r.estimated_total)}</td>
-                    <td className={`num ${r.prepaid > 0 ? 'green' : ''}`}>{r.prepaid > 0 ? fmtMoney(r.prepaid) : ''}</td>
+                    <td className="nowrap" title={late ? 'Abholung überfällig' : undefined}>
+                      <span className="c2-main">{d === todayKey ? <b>heute {fmtTime(r.start_at)}</b> : d === tomorrowKey ? <>morgen {fmtTime(r.start_at)}</> : fmtWeekday(r.start_at) + ' ' + fmtTime(r.start_at)}</span>
+                      <span className="c2-sub">bis {fmtDateTime(r.end_at)}</span>
+                    </td>
+                    <td>
+                      <b className="c2-main">{customerName(r)}</b>
+                      <span className="c2-sub">{[r.reservation_no, r.hotel, r.source].filter(Boolean).join(' · ')}</span>
+                    </td>
+                    <td style={{ maxWidth: 0, width: '100%', minWidth: 160 }} title={r.summary}>
+                      <span className="c2-main">{r.summary || '–'}</span>
+                      <span className="c2-sub">{r.qty} Artikel</span>
+                    </td>
+                    <td className="nowrap"><StatusBadge status={r.status} /></td>
+                    <td className="num nowrap">
+                      <span className="c2-main">{fmtMoney(r.estimated_total)}</span>
+                      {r.prepaid > 0 && <span className="c2-sub green">{fmtMoney(r.prepaid)} angezahlt</span>}
+                    </td>
                   </tr>
                 );
               })}
-              {!rows.length && <tr className="empty-row"><td colSpan={11}>{loading ? 'Lade …' : <EmptyState icon={CalendarDays} title="Keine Reservierungen in diesem Zeitraum">Mit F10 eine neue Reservierung anlegen</EmptyState>}</td></tr>}
+              {!rows.length && <tr className="empty-row"><td colSpan={5}>{loading ? 'Lade …' : <EmptyState icon={CalendarDays} title="Keine Reservierungen in diesem Zeitraum">Mit F10 eine neue Reservierung anlegen</EmptyState>}</td></tr>}
             </tbody>
           </table>
         </Card>
@@ -158,15 +164,16 @@ export default function Reservations() {
                 {cur.notes && <><label>Notiz</label><div className="val amber">{cur.notes}</div></>}
               </div>
               <table className="table mt">
-                <thead><tr><th>Person</th><th>Kategorie</th><th className="num">Stk.</th><th className="num">cm/kg</th><th className="num">Schuh</th></tr></thead>
+                <thead><tr><th>Person</th><th>Kategorie</th><th className="num">Stk.</th></tr></thead>
                 <tbody>
                   {cur.lines.map((l) => (
                     <tr key={l.id}>
-                      <td>{l.person_name || '–'}</td>
-                      <td><span className="cat-chip" style={{ '--c': l.category_color }}>{l.category_name}</span></td>
+                      <td>
+                        <span className="c2-main">{l.person_name || '–'}</span>
+                        {(l.height_cm || l.weight_kg || l.shoe_size) && <span className="c2-sub">{[l.height_cm && `${l.height_cm} cm`, l.weight_kg && `${l.weight_kg} kg`, l.shoe_size && `Schuh ${l.shoe_size}`].filter(Boolean).join(' · ')}</span>}
+                      </td>
+                      <td className="nowrap"><span className="cat-chip" style={{ '--c': l.category_color }}>{l.category_name}</span></td>
                       <td className="num strong">{l.quantity}</td>
-                      <td className="num muted">{[l.height_cm, l.weight_kg].filter(Boolean).join('/')}</td>
-                      <td className="num muted">{l.shoe_size || ''}</td>
                     </tr>
                   ))}
                 </tbody>
