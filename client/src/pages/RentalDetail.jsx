@@ -1,28 +1,40 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, ArrowLeft, User, Settings2, FileText, Users, ListChecks, Receipt, Coins, Wrench, CheckCheck } from 'lucide-react';
+import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, PenLine, ArrowLeft, User, Settings2, CheckCheck, AlertTriangle, Plus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtDin, fmtDateTime, fmtTime, customerName, articleLabel, toInput, addDays, daysBetween, PAY_METHODS, SKIER_TYPES } from '../lib/format.js';
-import { Button, Card, Input, Modal, ScanInput, CategoryChip, StatusBadge, Badge, Spinner, useToast, useConfirm, TB, TBMenu, moneyTone, EmptyState, Avatar } from '../components/ui.jsx';
+import { fmtMoney, fmtDin, customerName, toInput, addDays, daysBetween, SKIER_TYPES } from '../lib/format.js';
+import { toDate, dayTime, dueText, useNow } from '../lib/when.js';
+import { Button, Field, Input, Modal, ScanInput, StatusBadge, Spinner, useToast, useConfirm, TB, TBMenu, Avatar } from '../components/ui.jsx';
+import { DateTimeField } from '../components/ListKit.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
+import ItemLine, { groupByPerson } from '../components/ItemLine.jsx';
+import { MoneyRows, DepositInfo, PaymentList, hasDeposit } from '../components/RentalMoney.jsx';
 
 export const openPrint = (url) => window.open(url, '_blank', 'width=900,height=1000');
 
-/** Zeilenumbruch nur nach „·“ und nie zwischen Zahl und Einheit */
-
 const typeLabel = Object.fromEntries(SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1]]));
-/** leerer Wert in Nur-Lese-Tabellen: gedämpfter Strich */
-const DASH = <span className="dash">–</span>;
+
+/** Maße einer Person als eine Zeile („Jg. 1979 · 182 cm · 84 kg · Schuh 44 · Sohle 305 mm · Typ III“) */
+const measures = (p) =>
+  [
+    p.birth_year && `Jg. ${p.birth_year}`,
+    p.height_cm && `${p.height_cm} cm`,
+    p.weight_kg && `${p.weight_kg} kg`,
+    p.shoe_size && `Schuh ${String(p.shoe_size).replace('.', ',')}`,
+    p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`,
+    typeLabel[p.skier_type] && `Typ ${typeLabel[p.skier_type]}`
+  ].filter(Boolean).join(' · ');
 
 export default function RentalDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
+  const now = useNow();
   const { can, settings } = useAuth();
   const [params, setParams] = useSearchParams();
   const { data: r, setData, loading } = useApi(`/rentals/${id}`, null, ['rentals']);
@@ -75,25 +87,28 @@ export default function RentalDetail() {
     }
   };
 
-  const methodLabel = Object.fromEntries(PAY_METHODS);
-  const personName = (pid) => r.persons.find((p) => p.id === pid)?.name || '–';
   const back = r.items.filter((i) => i.returned_at).length;
+  const allBack = r.items.length > 0 && back === r.items.length;
+  const late = isOpen && toDate(r.end_at) < now;
+  const sum = r.items.reduce((s, i) => s + i.price, 0);
+  const groups = groupByPerson(r, true);
+  const returnOne = (i) => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`);
+  const bal = r.balance;
 
   return (
     <div className="page fill">
-      <div className={`toolbar ${r.overdue ? 'tight' : ''}`}>
+      <div className="toolbar">
         <TB icon={ArrowLeft} onClick={() => nav(-1)} fk="Esc">Zurück</TB>
         <div className="vsep" />
-        <span className="title"><FileText size={18} /> <span className="tl-word">Vertrag</span> <span className="mono">{r.contract_no}</span></span>
+        <span className="title">Vertrag <span className="mono">{r.contract_no}</span></span>
         <StatusBadge status={r.status} />
-        {r.overdue && <Badge color="red" dot>überfällig</Badge>}
         <div className="vsep" />
         <TB icon={Printer} fk="F9" onClick={print}>Drucken</TB>
         <TB icon={CalendarPlus} fk="F10" disabled={!isOpen} onClick={extend}>Verlängern</TB>
         <TB icon={Undo2} fk="F11" disabled={!isOpen} onClick={() => nav(`/rueckgabe?vertrag=${r.id}`)}>Rückgabe</TB>
         <TB icon={PlusCircle} fk="F12" disabled={!isOpen} onClick={() => setModal('add')}>Artikel hinzufügen</TB>
         <div className="tb-spacer" />
-        {/* Nebenaktionen: breit nebeneinander, kompakt (≤ 1500 px) gesammelt hinter „Mehr“ – immer eine Knopfform */}
+        {/* Nebenaktionen: breit nebeneinander, kompakt (≤ 1600 px) gesammelt hinter „Mehr“ – immer eine Knopfform */}
         <TB icon={PenLine} className="tb-wide" onClick={() => setModal('sign')}>Unterschrift</TB>
         <TB icon={Settings2} className="tb-wide" disabled={!isOpen} onClick={() => setModal('adjust')}>Anpassen</TB>
         <TB icon={User} className="tb-wide" title="Kundenakte öffnen" onClick={() => nav(`/kunden/${r.customer.id}`)}>Kunde</TB>
@@ -104,18 +119,18 @@ export default function RentalDetail() {
         ]} />
         {can('manager') && r.status !== 'cancelled' && <div className="vsep" />}
         {can('manager') && r.status !== 'cancelled' && (
-          <TB icon={Ban} tone="danger" onClick={async () => (await confirm({ message: 'Vertrag wirklich stornieren? Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert')}>
+          <TB icon={Ban} tone="danger" onClick={async () => (await confirm({ title: 'Vertrag stornieren?', message: 'Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert')}>
             Storno
           </TB>
         )}
       </div>
 
+      {/* gleiche Aufteilung wie Theke und Rückgabe: Kundenleiste + Positionen links, Abrechnung rechts */}
       <div className="rd-grid">
-        {/* Vertragskopf als ruhige Kundenleiste (wie Theke und Rückgabe) – lässt der Artikelliste Platz */}
-        <header className="cbar surface rd-a">
-          <div className="cbar-who">
-            <Avatar name={customerName(r.customer)} size={46} />
-            <div className="cbar-txt">
+        <div className="r-main">
+          <header className="cbar surface">
+            <div className="cbar-who">
+              <Avatar name={customerName(r.customer)} size={44} />
               <div className="cbar-name">
                 <b title={customerName(r.customer)}>{customerName(r.customer)}</b>
                 {r.customer.customer_no && <span className="sr-no">{r.customer.customer_no}</span>}
@@ -123,150 +138,104 @@ export default function RentalDetail() {
               <div className="cbar-meta" title={[r.customer.phone, r.customer.email, r.customer.hotel].filter(Boolean).join(' · ')}>
                 {[r.customer.phone, r.customer.email, r.customer.hotel].filter(Boolean).join('  ·  ') || 'keine Kontaktdaten'}
               </div>
-              {r.notes && <div className="cbar-note">{r.notes}</div>}
+              {r.notes && <div className="cbar-note" title={r.notes}><AlertTriangle size={14} /> <span>{r.notes}</span></div>}
             </div>
-          </div>
-          <div className="period ret-period">
-            <div className="period-static">
-              <span className="pb-l">Ausgabe {fmtDateTime(r.start_at)} · erstellt von {r.user_name || '–'} · {r.branch_name || '–'}</span>
-              <span className={`pb-v ${r.overdue ? 'danger' : ''}`}>Rückgabe bis {fmtDateTime(r.end_at)} · {r.days} {r.days === 1 ? 'Tag' : 'Tage'}</span>
-            </div>
-          </div>
-        </header>
-
-        <Card title={`Personen · ${r.persons.length}`} icon={Users} className="rd-b" pad={false}>
-          <div className="table-wrap" style={{ maxHeight: 150 }}>
-            <table className="table rd-persons">
-              <thead>
-                <tr><th className="rp-name">Name</th><th>Maße &amp; Fahrkönnen</th><th style={{ width: 70 }}>Code</th><th className="num" style={{ width: 90 }}>Z-Wert</th><th className="num" style={{ width: 90 }}>Artikel</th></tr>
-              </thead>
-              <tbody>
-                {r.persons.map((p) => {
-                  const m = [p.birth_year && `Jg. ${p.birth_year}`, p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${p.weight_kg} kg`, p.shoe_size && `Schuh ${p.shoe_size}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, typeLabel[p.skier_type] && `Typ ${typeLabel[p.skier_type]}`].filter(Boolean);
-                  return (
-                    <tr key={p.id}>
-                      <td className="strong nowrap">{p.name}</td>
-                      <td className={m.length ? 'nowrap' : 'muted'}>{m.length ? m.join(' · ') : 'keine Angaben'}</td>
-                      <td>{p.skier_code || DASH}</td>
-                      <td className="num strong blue">{p.din != null ? fmtDin(p.din) : DASH}</td>
-                      <td className="num">{r.items.filter((i) => i.person_id === p.id).length}</td>
-                    </tr>
-                  );
-                })}
-                {!r.persons.length && <tr className="empty-row"><td colSpan={5}>Keine Personen</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        <Card title={`Artikel · ${back} von ${r.items.length} zurück`} icon={ListChecks} className="fill rd-c" pad={false}
-          actions={isOpen && (
-            <Button size="sm" icon={CheckCheck} title="Alle offenen Artikel ohne Scan zurücknehmen" onClick={async () => (await confirm({ message: 'Alle offenen Artikel ohne Scan zurücknehmen?', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
-              Alle zurück
-            </Button>
-          )}>
-          <table className="table t2">
-            <thead>
-              <tr><th>Artikel</th><th>Kategorie</th><th>Status</th><th className="num">Preis</th><th className="row-acts" /></tr>
-            </thead>
-            <tbody>
-              {r.items.map((i) => (
-                <tr key={i.id} className={i.returned_at ? 'row-done' : ''}>
-                  <td style={{ maxWidth: 0, width: '100%' }} title={articleLabel(i)}>
-                    <b className="c2-main">{articleLabel(i)}</b>
-                    <span className="c2-sub">{[i.barcode, personName(i.person_id)].filter(Boolean).join(' · ')}</span>
-                  </td>
-                  <td className="nowrap"><CategoryChip name={i.category_name} color={i.category_color} /></td>
-                  <td className="nowrap">
-                    {i.returned_at ? <span className="green">zurück {fmtDateTime(i.returned_at)}</span> : <StatusBadge status="rented" />}
-                    {i.damage_note ? <> <Badge color="amber"><Wrench size={11} /> {i.damage_note}</Badge></> : null}
-                  </td>
-                  <td className="num strong">{fmtMoney(i.price)}</td>
-                  <td className="nowrap row-acts">
-                    {!i.returned_at && isOpen && (
-                      <>
-                        <Button size="sm" variant="ghost" icon={Repeat} title="Artikel tauschen" onClick={() => setModal({ swap: i })}><span className="lbl-wide">Tausch</span></Button>
-                        <Button size="sm" variant="tonal" title="Artikel zurücknehmen" onClick={() => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`)}>Zurück</Button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr><td colSpan={3}>{r.items.length} Artikel</td><td className="num">{fmtMoney(r.items.reduce((s, i) => s + i.price, 0))}</td><td /></tr>
-            </tfoot>
-          </table>
-        </Card>
-
-        <div className="rd-side">
-          <Card title="Abrechnung" icon={Receipt}>
-            <table className="sum-tab">
-              <tbody>
-                <tr><td>Miete</td><td>{fmtMoney(r.subtotal)}</td></tr>
-                {r.discount_amount > 0 && <tr><td>Rabatt {r.discount_percent} %</td><td>− {fmtMoney(r.discount_amount)}</td></tr>}
-                {r.insurance ? <tr><td>Bruchschutz</td><td>{fmtMoney(r.insurance_fee)}</td></tr> : null}
-                {r.late_fee > 0 && <tr className="amber"><td>Verspätung</td><td>{fmtMoney(r.late_fee)}</td></tr>}
-                {r.damage_fee > 0 && <tr className="amber"><td>Schäden</td><td>{fmtMoney(r.damage_fee)}</td></tr>}
-                <tr className="total"><td>Gesamt</td><td>{fmtMoney(r.total)}</td></tr>
-                <tr><td>Bezahlt</td><td className="green">{fmtMoney(r.paid)}</td></tr>
-                {r.deposit > 0 && (
-                  <tr><td>Kaution ({r.deposit_type || '–'})</td><td>{fmtMoney(r.deposit)} {r.deposit_returned ? <Badge color="green">zurück</Badge> : <Badge color="amber">hinterlegt</Badge>}</td></tr>
-                )}
-              </tbody>
-            </table>
-            <div className={`lcd mt ${moneyTone(r.balance, 'lcd-ok')}`}>
-              <small>{r.balance < -0.009 ? 'Guthaben Kunde' : 'Saldo offen'}</small>
-              <b>{fmtMoney(Math.abs(r.balance))}</b>
-            </div>
-            {Math.abs(r.balance) > 0.009 && r.status !== 'cancelled' && (
-              <div className="mt">
-                <PaymentBox due={r.balance} busy={busy} onPay={(p) => act(() => api.post(`/rentals/${r.id}/pay`, p), 'Zahlung gebucht')} />
+            <div className="period">
+              <div className="period-static">
+                <span className="pb-l">Ausgabe {dayTime(r.start_at, now)} · {r.days} {r.days === 1 ? 'Tag' : 'Tage'}</span>
+                <span className={`pb-v ${late ? 'danger' : allBack && r.status === 'closed' ? 'ok' : ''}`}>
+                  {isOpen ? dueText(r.end_at, now) : r.status === 'cancelled' ? `storniert${r.closed_at ? ` · ${dayTime(r.closed_at, now)}` : ''}` : `alles zurück${r.closed_at ? ` · ${dayTime(r.closed_at, now)}` : ''}`}
+                </span>
               </div>
-            )}
-            {r.deposit > 0 && !r.deposit_returned && (
-              <Button className="mt w100" icon={Coins} loading={busy} onClick={() => act(() => api.post(`/rentals/${r.id}/deposit-return`), 'Kaution zurückgegeben')}>Kaution zurückgeben</Button>
-            )}
-          </Card>
-          <Card title="Zahlungen" icon={Coins} pad={false} className="fill">
-            <table className="table">
-              <thead><tr><th>Zeit</th><th>Art</th><th className="num">Betrag</th></tr></thead>
-              <tbody>
-                {r.payments.map((p) => (
-                  <tr key={p.id} title={`${p.text || ''} · ${p.user_name || ''}`}>
-                    <td className="nowrap">{fmtDateTime(p.created_at).slice(0, 6)} {fmtTime(p.created_at)}</td>
-                    <td>{methodLabel[p.method] || p.method}{p.ref_type !== 'rental' ? <span className="muted small"> · {p.ref_type === 'deposit' ? 'Kaution' : 'Kaution zurück'}</span> : null}</td>
-                    <td className={`num strong ${p.amount < 0 ? 'red' : ''}`}>{fmtMoney(p.amount)}</td>
-                  </tr>
-                ))}
-                {!r.payments.length && <tr className="empty-row"><td colSpan={3}><EmptyState compact icon={Coins} title="Noch keine Zahlungen" /></td></tr>}
-              </tbody>
-            </table>
-          </Card>
-          {r.signature && (
-            <Card title="Unterschrift" icon={PenLine}>
-              <img src={r.signature} alt="Unterschrift" style={{ width: '100%', maxHeight: 90, objectFit: 'contain', background: 'white', border: '1px solid var(--border)' }} />
-            </Card>
-          )}
+            </div>
+          </header>
+
+          <section className="cart surface rd-items">
+            <header className="td-head">
+              <h2>Artikel <span>· {back} von {r.items.length} zurück</span></h2>
+              {isOpen && (
+                <Button size="sm" icon={CheckCheck} className="td-head-end" title="Alle offenen Artikel ohne Scan zurücknehmen" onClick={async () => (await confirm({ title: 'Alle zurücknehmen?', message: 'Alle offenen Artikel werden ohne Scan zurückgebucht.', ok: 'Zurücknehmen' })) && act(() => api.post(`/rentals/${r.id}/return-all`), 'Alle Artikel zurückgenommen')}>
+                  Alle zurück
+                </Button>
+              )}
+            </header>
+            <div className="cart-body ig-list scroll-fade fade-b">
+              {groups.map((g) => {
+                const m = g.person ? measures(g.person) : '';
+                return (
+                  <section className="ig" key={g.id}>
+                    <header className="ig-head with-side">
+                      <span className="ig-name">{g.name}</span>
+                      <span className="ig-meta">
+                        {g.person && <span className="ig-ms" title={m}>{m || 'keine Maße'}</span>}
+                        {g.person?.skier_code && <span className="ig-code">Code {g.person.skier_code}</span>}
+                        {g.person?.din != null && <span className="zchip" title="Z-Wert (Bindungseinstellung)">Z {fmtDin(g.person.din)}</span>}
+                      </span>
+                      <span className="ig-side">{g.items.length ? fmtMoney(g.items.reduce((t, i) => t + i.price, 0)) : ''}</span>
+                    </header>
+                    {g.items.map((i) => (
+                      <ItemLine
+                        key={i.id}
+                        it={i}
+                        now={now}
+                        busy={busy}
+                        price={i.price}
+                        onReturn={isOpen ? returnOne : undefined}
+                        actions={isOpen && <button type="button" className="il-act" title="Artikel tauschen" onClick={() => setModal({ swap: i })}><Repeat size={14} /> Tausch</button>}
+                      />
+                    ))}
+                    {!g.items.length && <div className="ig-empty">Keine Artikel</div>}
+                  </section>
+                );
+              })}
+            </div>
+            <footer className="rd-sum"><span>{r.items.length} Artikel</span><b>{fmtMoney(sum)}</b></footer>
+          </section>
         </div>
+
+        <aside className="checkout surface">
+          <div className="co-top">
+            <span className="co-label">{bal < -0.009 ? 'Guthaben Kunde' : bal > 0.009 ? 'Saldo offen' : 'Saldo'}</span>
+            <div className={`co-amount ${Math.abs(bal) > 0.009 ? '' : 'zero'}`}>{fmtMoney(Math.abs(bal))}</div>
+            <span className={`co-meta ${Math.abs(bal) <= 0.009 ? 'ok' : ''}`}>{Math.abs(bal) <= 0.009 ? 'alles bezahlt' : bal < 0 ? 'an den Kunden auszuzahlen' : 'noch zu kassieren'}</span>
+          </div>
+          <div className="co-body scroll-fade">
+            <MoneyRows r={r} />
+            {Math.abs(bal) > 0.009 && r.status !== 'cancelled' && (
+              <PaymentBox due={bal} busy={busy} onPay={(p) => act(() => api.post(`/rentals/${r.id}/pay`, p), 'Zahlung gebucht')} />
+            )}
+            {hasDeposit(r) && (
+              <DepositInfo r={r}>
+                {!r.deposit_returned && <Button className="w100" loading={busy} onClick={() => act(() => api.post(`/rentals/${r.id}/deposit-return`), 'Kaution zurückgegeben')}>Kaution zurückgeben</Button>}
+              </DepositInfo>
+            )}
+            <PaymentList payments={r.payments} now={now} />
+            <div className="co-sec">
+              <div className="co-sec-l">Unterschrift</div>
+              {r.signature ? (
+                <button type="button" className="co-sig" onClick={() => setModal('sign')} title="Neu unterschreiben lassen"><img src={r.signature} alt="Unterschrift" /></button>
+              ) : (
+                <button type="button" className="co-add" onClick={() => setModal('sign')}><Plus size={14} /> Unterschrift erfassen</button>
+              )}
+            </div>
+            <div className="co-made" title={r.branch_name ? `Filiale ${r.branch_name}` : undefined}>Angelegt {dayTime(r.created_at, now)} von {r.user_name || '–'}</div>
+          </div>
+        </aside>
       </div>
 
-      <Modal open={modal === 'adjust'} onClose={() => setModal(null)} title="Vertrag anpassen" width={460}>
-        <DiscountEdit r={r} onSave={(body) => act(() => api.put(`/rentals/${r.id}`, body), 'Gespeichert')} />
-      </Modal>
+      <AdjustModal open={modal === 'adjust'} r={r} busy={busy} onClose={() => setModal(null)} onSave={(body) => act(() => api.put(`/rentals/${r.id}`, body), 'Gespeichert')} />
 
-      <Modal open={modal === 'extend'} onClose={() => setModal(null)} title="Mietdauer verlängern" width={420}
-        footer={<><Button onClick={() => setModal(null)}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={() => act(() => api.post(`/rentals/${r.id}/extend`, { end_at: extendTo }), 'Verlängert')}>Verlängern</Button></>}>
-        <div className="frm one">
-          <label>Neues Mietende</label><Input type="datetime-local" value={extendTo} onChange={(e) => setExtendTo(e.target.value)} />
-          <label>Neue Dauer</label><div className="val">{extendTo ? daysBetween(r.start_at, extendTo) : '–'} Tage</div>
+      <Modal open={modal === 'extend'} onClose={() => setModal(null)} title="Mietdauer verlängern" width={540}
+        footer={<><span className="foot-note">Preise werden nach Staffel neu berechnet.</span><div className="grow" /><Button variant="ghost" onClick={() => setModal(null)}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={!extendTo} onClick={() => act(() => api.post(`/rentals/${r.id}/extend`, { end_at: extendTo }), 'Verlängert')}>Verlängern</Button></>}>
+        <div className="form-grid g2">
+          <Field label="Neues Mietende"><DateTimeField label="Neues Mietende" value={extendTo} onChange={setExtendTo} /></Field>
+          <Field label="Neue Dauer"><div className="field-val">{extendTo ? daysBetween(r.start_at, extendTo) : '–'} Tage <small>bisher {daysBetween(r.start_at, r.end_at)}</small></div></Field>
         </div>
-        <div className="muted small mt">Preise werden nach Staffel neu berechnet.</div>
       </Modal>
 
-      <Modal open={modal === 'add'} onClose={() => setModal(null)} title="Artikel zum Vertrag hinzufügen">
+      <Modal open={modal === 'add'} onClose={() => setModal(null)} title="Artikel zum Vertrag hinzufügen"
+        footer={<><span className="foot-note">Wird der ersten Person zugeordnet und für die Restlaufzeit berechnet.</span><div className="grow" /><Button variant="primary" onClick={() => setModal(null)}>Fertig</Button></>}>
         <ScanInput onScan={(code) => act(() => api.post(`/rentals/${r.id}/items`, { barcode: code }), `${code} hinzugefügt`)} />
-        <p className="muted small mt">Wird der ersten Person zugeordnet und für die Restlaufzeit berechnet.</p>
       </Modal>
 
       <Modal open={!!modal?.swap} onClose={() => setModal(null)} title={`Tauschen: ${modal?.swap?.barcode} (${modal?.swap?.category_name})`}>
@@ -282,17 +251,22 @@ export default function RentalDetail() {
   );
 }
 
-function DiscountEdit({ r, onSave }) {
+/** Vertrag anpassen: Rabatt, Bruchschutz, Notiz – Speichern rechts unten wie in allen Dialogen */
+function AdjustModal({ open, r, busy, onClose, onSave }) {
   const [d, setD] = useState(r.discount_percent);
   const [ins, setIns] = useState(!!r.insurance);
   const [notes, setNotes] = useState(r.notes || '');
-  useEffect(() => { setD(r.discount_percent); setIns(!!r.insurance); setNotes(r.notes || ''); }, [r]);
+  useEffect(() => { setD(r.discount_percent); setIns(!!r.insurance); setNotes(r.notes || ''); }, [r, open]);
+  const save = () => onSave({ discount_percent: Number(d), insurance: ins, notes });
   return (
-    <div className="frm one">
-      <label>Rabatt %</label><Input type="number" value={d} onChange={(e) => setD(e.target.value)} />
-      <label>Bruchschutz</label><label className="check"><input type="checkbox" checked={ins} onChange={(e) => setIns(e.target.checked)} /> Versicherung</label>
-      <label>Notiz</label><Input value={notes} onChange={(e) => setNotes(e.target.value)} />
-      <span /><Button variant="primary" onClick={() => onSave({ discount_percent: Number(d), insurance: ins, notes })}>Speichern</Button>
-    </div>
+    <Modal open={open} onClose={onClose} title="Vertrag anpassen" width={520}
+      footer={<><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={save}>Speichern</Button></>}>
+      <form className="form-grid g2" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <button type="submit" hidden />
+        <Field label="Rabatt"><span className="unit-in"><Input type="number" min="0" max="100" autoFocus value={d} onChange={(e) => setD(e.target.value)} /><i>%</i></span></Field>
+        <Field label="Bruchschutz"><label className="check field-check"><input type="checkbox" checked={ins} onChange={(e) => setIns(e.target.checked)} /> Versicherung</label></Field>
+        <Field label="Notiz zum Vertrag" span={2}><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+      </form>
+    </Modal>
   );
 }

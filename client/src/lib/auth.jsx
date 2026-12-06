@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken } from './api.js';
+import { setDraftOwner } from './drafts.js';
 
 const AuthCtx = createContext(null);
 
@@ -7,17 +8,22 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState({});
+  // Entwürfe „In Arbeit“ gehören dem angemeldeten Benutzer – vor dem Neuzeichnen umschalten
+  const applyUser = (u) => {
+    setDraftOwner(u?.id ?? null);
+    setUser(u);
+  };
 
   const loadSettings = () => api.get('/settings').then(setSettings).catch(() => {});
 
   useEffect(() => {
-    const onLogout = () => setUser(null);
+    const onLogout = () => applyUser(null);
     window.addEventListener('alpinrent:logout', onLogout);
     if (getToken()) {
       api
         .get('/auth/me')
         .then((u) => {
-          setUser(u);
+          applyUser(u);
           loadSettings();
         })
         .catch(() => setToken(null))
@@ -28,12 +34,12 @@ export function AuthProvider({ children }) {
 
   const login = ({ token, user }) => {
     setToken(token);
-    setUser(user);
+    applyUser(user);
     loadSettings();
   };
   const logout = () => {
     setToken(null);
-    setUser(null);
+    applyUser(null);
   };
   const can = (role) => ({ staff: 1, manager: 2, admin: 3 })[user?.role] >= ({ staff: 1, manager: 2, admin: 3 })[role];
 

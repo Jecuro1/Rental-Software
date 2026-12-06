@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, forwardRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS } from '../lib/format.js';
@@ -162,7 +163,8 @@ export function Modal({ open, onClose, title, children, footer, width = 560 }) {
     return () => window.removeEventListener('keydown', h);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // direkt in <body>: Scrollbereiche mit Fade (Maske) würden den Dialog sonst mit abschneiden
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className="modal" style={{ maxWidth: width }}>
         <header className="modal-head">
@@ -174,15 +176,16 @@ export function Modal({ open, onClose, title, children, footer, width = 560 }) {
         <div className="modal-body">{children}</div>
         {footer && <footer className="modal-foot">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
 export function Tabs({ tabs, value, onChange }) {
   return (
-    <div className="tabs">
+    <div className="tabs" role="tablist">
       {tabs.map(([v, label, count]) => (
-        <button key={v} className={`tab ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
+        <button key={v} type="button" role="tab" aria-selected={value === v} className={`tab ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
           {label}
           {count != null && <span className="tab-count">{count}</span>}
         </button>
@@ -308,14 +311,14 @@ export function ConfirmProvider({ children }) {
         width={440}
         footer={
           <>
-            <Button onClick={() => close(false)}>Abbrechen</Button>
+            <Button variant="ghost" onClick={() => close(false)}>Abbrechen</Button>
             <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus>
               {state?.ok || 'OK'}
             </Button>
           </>
         }
       >
-        <p>{state?.message}</p>
+        {state?.message && <p>{state.message}</p>}
       </Modal>
     </ConfirmCtx.Provider>
   );
@@ -325,8 +328,11 @@ export const useConfirm = () => useContext(ConfirmCtx);
 
 /* ---------------- Scan-Eingabe ---------------- */
 
-/** Eingabefeld für Barcode-Scanner (Scanner arbeitet wie eine Tastatur + Enter) */
-export const ScanInput = forwardRef(function ScanInput({ onScan, placeholder = 'Barcode scannen oder eingeben …', autoFocus = true, big }, ref) {
+/**
+ * Eingabefeld für Barcode-Scanner (Scanner arbeitet wie eine Tastatur + Enter).
+ * children: Zusatz rechts im Feld (z. B. Scan-Ziel „für Lena“); kbd={false} blendet den Enter-Hinweis aus.
+ */
+export const ScanInput = forwardRef(function ScanInput({ onScan, placeholder = 'Barcode scannen oder eingeben …', autoFocus = true, big, children, kbd = true, onKeyDown }, ref) {
   const [v, setV] = useState('');
   return (
     <form
@@ -341,8 +347,9 @@ export const ScanInput = forwardRef(function ScanInput({ onScan, placeholder = '
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8" />
       </svg>
-      <input ref={ref} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" spellCheck={false} />
-      <Kbd>Enter</Kbd>
+      <input ref={ref} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={onKeyDown} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" spellCheck={false} />
+      {children}
+      {kbd && <Kbd>Enter</Kbd>}
     </form>
   );
 });
@@ -429,15 +436,6 @@ export function Avatar({ name = '', color, size = 40 }) {
   );
 }
 
-/**
- * Darstellung einer Summenkarte nach Betrag: offen (> 0) betont, Guthaben/negativ (< 0) Bernstein,
- * 0 ruhig – neutral ('lcd-zero') oder als „alles bezahlt" ('lcd-ok').
- */
-export function moneyTone(amount, zero = 'lcd-zero') {
-  const v = Number(amount) || 0;
-  return v > 0.009 ? 'lcd-due' : v < -0.009 ? 'lcd-neg' : zero;
-}
-
 /** Zahlart als ruhiger Segment-Umschalter (nur Text) */
 export function PayMethodPicker({ value, onChange, withLater }) {
   const opts = [['karte', 'Karte'], ['bar', 'Bar'], ['rechnung', 'Rechnung'], ...(withLater ? [['later', 'Später']] : [])];
@@ -474,17 +472,26 @@ export function TB({ icon: Icon, children, fk, tone, compact, short, className =
 }
 
 /**
- * „Mehr“-Knopf der Werkzeugleiste: selten benutzte Aktionen als Liste.
- * items = [[text, Icon, fn, disabled]] – gleiche Aktionen wie die breiten Knöpfe.
+ * „Mehr“-Knopf: selten benutzte Aktionen als Liste. Schließt bei Klick daneben und mit Esc.
+ * items = [[text, Icon, fn, disabled, danger]]; up: Liste öffnet nach oben (Knopf am unteren Rand).
  */
-export function TBMenu({ label = 'Mehr', icon: Icon = MoreHorizontal, items, className = '' }) {
+export function TBMenu({ label = 'Mehr', icon: Icon = MoreHorizontal, items, className = '', up }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return;
     const h = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    const k = (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+    };
     window.addEventListener('mousedown', h);
-    return () => window.removeEventListener('mousedown', h);
+    window.addEventListener('keydown', k, true);
+    return () => {
+      window.removeEventListener('mousedown', h);
+      window.removeEventListener('keydown', k, true);
+    };
   }, [open]);
   const visible = items.filter(Boolean);
   if (!visible.length) return null;
@@ -496,9 +503,9 @@ export function TBMenu({ label = 'Mehr', icon: Icon = MoreHorizontal, items, cla
         <ChevronDown size={14} strokeWidth={2.2} className="tb-caret" />
       </button>
       {open && (
-        <div className="menu" role="menu">
-          {visible.map(([text, ItemIcon, fn, disabled], i) => (
-            <button key={i} type="button" role="menuitem" disabled={disabled} onClick={() => { setOpen(false); fn(); }}>
+        <div className={`menu ${up ? 'up' : ''}`} role="menu">
+          {visible.map(([text, ItemIcon, fn, disabled, danger], i) => (
+            <button key={i} type="button" role="menuitem" className={danger ? 'danger' : ''} disabled={disabled} onClick={() => { setOpen(false); fn(); }}>
               {ItemIcon && <ItemIcon size={16} />} {text}
             </button>
           ))}

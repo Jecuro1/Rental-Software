@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogIn, KeyRound, CheckCircle2, Server, Info } from 'lucide-react';
+import { LogIn, KeyRound, Info } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { Button, Input, Modal, Field, BrandMark } from '../components/ui.jsx';
@@ -42,24 +42,14 @@ export default function Login() {
 
   return (
     <div className="login-page">
-      <div className="login-win">
-        <aside className="login-side">
-          <div className="login-brand">
-            <BrandMark size={44} />
-            <div>
-              <b>AlpinRent</b>
-              <span>{info.company_name || 'Verleih-Software'}</span>
-            </div>
+      <div className="login-col">
+        <div className="login-brand">
+          <BrandMark size={44} />
+          <div>
+            <b>AlpinRent</b>
+            <span>{info.company_name || 'Verleih-Software'}</span>
           </div>
-          <div className="login-claim">Verleih, Rückgabe und Kasse – ruhig an einem Platz.</div>
-          <div className="login-feats">
-            <div><CheckCircle2 size={17} /> Läuft lokal auf Ihrem Server – keine Cloud</div>
-            <div><CheckCircle2 size={17} /> Scannen oder suchen – ein Feld für alles</div>
-            <div><CheckCircle2 size={17} /> Alle Kassenplätze live verbunden</div>
-          </div>
-          <div className="grow" />
-          <div className="login-server"><Server size={15} /> Lokaler Server</div>
-        </aside>
+        </div>
         <main className="login-main">
           <h2>Anmelden</h2>
           <p>Mit Ihrem Benutzerkonto an diesem Arbeitsplatz anmelden.</p>
@@ -85,6 +75,7 @@ export default function Login() {
             <p className="login-hint"><Info size={14} /><span><span>Erstanmeldung: <b>admin</b> / <b>admin</b></span><small>Danach das Passwort unter Stammdaten ändern.</small></span></p>
           </form>
         </main>
+        <div className="login-foot"><i /> Läuft lokal auf Ihrem Server – keine Cloud</div>
       </div>
       <Modal open={!!pinUser} onClose={() => setPinUser(null)} title={`PIN für ${pinUser?.display_name}`} width={320}>
         <form onSubmit={pinLogin} className="col gap">

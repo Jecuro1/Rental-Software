@@ -4,10 +4,12 @@ import { LogOut, Moon, Sun, Search, CircleHelp } from 'lucide-react';
 import { useAuth } from './lib/auth.jsx';
 import { LiveProvider, useLiveStatus } from './lib/live.jsx';
 import { useApi, useHotkey } from './lib/hooks.js';
-import { FKeyProvider, FKeyBar } from './lib/fkeys.jsx';
+import { useDrafts } from './lib/drafts.js';
+import { FKeyProvider } from './lib/fkeys.jsx';
 import { ROLE_LABEL } from './lib/format.js';
-import { Spinner, Kbd, Modal, Popover, BrandMark } from './components/ui.jsx';
+import { Spinner, Kbd, Popover, BrandMark } from './components/ui.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
+import HelpDialog from './components/HelpDialog.jsx';
 import Login from './pages/Login.jsx';
 import NewRental from './pages/NewRental.jsx';
 import Returns from './pages/Returns.jsx';
@@ -71,18 +73,26 @@ function Shell() {
   }, [theme]);
   useHotkey('ctrl+k', () => setPalette(true));
 
+  // „Theke“ (Reiter, F2, Marke) führt immer zum Startzustand – ein offener Verleih wird dabei zur Seite gelegt
+  const HOME = { home: true };
   const globals = { F1: { label: 'Hilfe', fn: () => setHelp(true) } };
-  for (const [k, to, label] of MODULES) globals[k] = { label, fn: () => nav(to) };
+  for (const [k, to, label] of MODULES) globals[k] = { label, fn: () => nav(to, to === '/' ? { state: HOME } : undefined) };
 
   const k = dash?.kpi || {};
   const isActive = (to) => (to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(to));
   const extra = [...(can('manager') ? [['/auswertungen', 'Statistik']] : []), ['/einstellungen', 'Stammdaten']];
 
+  // Verleihe in Arbeit: auf anderen Masken (und neben einem offenen Verleih) als Chip – die Startseite zeigt sie selbst
+  const { list: drafts, active } = useDrafts();
+  const parked = drafts.filter((d) => d.id !== active);
+  const showDrafts = parked.length > 0 && !(loc.pathname === '/' && !active);
+  const one = parked.length === 1 ? parked[0] : null;
+
   return (
     <FKeyProvider globals={globals}>
       <div className="app">
         <header className="topbar no-print">
-          <NavLink to="/" className="brand" title="AlpinRent – Theke (F2)">
+          <NavLink to="/" state={HOME} className="brand" title="AlpinRent – Theke (F2)">
             <BrandMark />
             <b>AlpinRent</b>
           </NavLink>
@@ -91,19 +101,31 @@ function Shell() {
             {MODULES.map(([fk, to, label]) => {
               const badge = to === '/rueckgabe' ? k.overdue : 0;
               return (
-                <NavLink key={to} to={to} className={`tn ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})${badge ? ` · ${badge} überfällig` : ''}`}>
+                <NavLink key={to} to={to} state={to === '/' ? HOME : undefined} className={`tn ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})${badge ? ` · ${badge} überfällig` : ''}`}>
                   {label}
                   {badge ? <span className="tn-badge" aria-label={`${badge} überfällig`}>{badge}</span> : null}
                 </NavLink>
               );
             })}
-            <span className="tn-gap" />
+            <span className="tn-sep" aria-hidden="true" />
             {extra.map(([to, label]) => (
-              <NavLink key={to} to={to} className={`tn tn-quiet ${isActive(to) ? 'active' : ''}`}>{label}</NavLink>
+              <NavLink key={to} to={to} className={`tn ${isActive(to) ? 'active' : ''}`}>{label}</NavLink>
             ))}
           </nav>
 
           <div className="tb-right">
+            {showDrafts && (
+              <button
+                type="button"
+                className="tb-draft"
+                aria-label={one ? `In Arbeit: ${one.name} – fortsetzen` : `In Arbeit: ${parked.length} Verleihe`}
+                onClick={() => nav('/', { state: one ? { resume: one.id } : HOME })}
+                title={one ? `Verleih in Arbeit: ${one.name} · ${one.items} Artikel – fortsetzen` : `${parked.length} Verleihe in Arbeit – auf der Theke fortsetzen`}
+              >
+                <i /> <span className="tb-draft-l">In Arbeit</span> <b>{one ? one.name : `${parked.length} Verleihe`}</b>
+                {one && <span className="tb-draft-n">{one.items}</span>}
+              </button>
+            )}
             <button className="tb-search" onClick={() => setPalette(true)} title="Kunde, Vertrag oder Barcode suchen (Strg + K)">
               <Search size={16} strokeWidth={2} /> <span>Suchen</span> <Kbd>Strg K</Kbd>
             </button>
@@ -151,24 +173,7 @@ function Shell() {
         </main>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
-      <Modal open={help} onClose={() => setHelp(false)} title="Hilfe & Tastenkürzel" width={640}>
-        <div className="help-grid">
-          <section>
-            <h4>Überall</h4>
-            <div className="fk-list">
-              <div className="fk-row"><Kbd>F1</Kbd><span>Diese Hilfe</span></div>
-              {MODULES.map(([fk, , label]) => <div key={fk} className="fk-row"><Kbd>{fk}</Kbd><span>{label}</span></div>)}
-              <div className="fk-row"><Kbd>Strg K</Kbd><span>Suche: Kunde, Vertrag, Barcode</span></div>
-              <div className="fk-row"><Kbd>Esc</Kbd><span>Fenster schließen</span></div>
-            </div>
-          </section>
-          <section>
-            <h4>In dieser Maske</h4>
-            <FKeyBar keys={['F9', 'F10', 'F11', 'F12']} />
-            <p className="help-note">Auf der Theke: ins große Feld scannen oder tippen – <Kbd>↑</Kbd> <Kbd>↓</Kbd> wählen, <Kbd>Enter</Kbd> übernimmt.</p>
-          </section>
-        </div>
-      </Modal>
+      <HelpDialog open={help} onClose={() => setHelp(false)} modules={MODULES} />
     </FKeyProvider>
   );
 }

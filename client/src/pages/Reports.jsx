@@ -1,21 +1,47 @@
 import { useState } from 'react';
+import { Download } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
-import { fmtMoney, fmtDate, toDateInput, addDays, articleLabel } from '../lib/format.js';
-import { Card, Input, Spinner, CategoryChip, TB } from '../components/ui.jsx';
-import { BarChart3, Download, Euro, FileText, Calculator, CalendarClock, Layers, Tags, Users, Globe, Trophy, Archive } from 'lucide-react';
+import { useFKeys } from '../lib/fkeys.jsx';
+import { fmtMoney, fmtDate, toDateInput, addDays } from '../lib/format.js';
+import { dayDiff, toDate, useNow } from '../lib/when.js';
+import { Card, Spinner, CategoryChip, Segmented } from '../components/ui.jsx';
+import { RangeChip, rangeLabel, listStamp } from '../components/ListKit.jsx';
 import { BarChart, BarLabels, HBars } from '../components/Charts.jsx';
+import CatIcon from '../components/CatIcon.jsx';
+import { COUNTRIES } from '../components/CustomerModal.jsx';
 import { TYPE_LABEL } from './Cash.jsx';
 
+/** Schnellwahl: n Tage bis heute */
+const SEGS = [['0', 'Heute'], ['7', '7 Tage'], ['30', '30 Tage'], ['180', 'Saison']];
+const COUNTRY = Object.fromEntries(COUNTRIES);
+const SHORT = 10; // Tabellen zeigen zuerst 10 Zeilen
+
+const span = (days) => [toDateInput(addDays(new Date(), -days)), toDateInput(new Date())];
+const artName = (a) => [a.brand, a.model].filter(Boolean).join(' ') || a.category;
+const artSub = (a) => [a.barcode, a.length_cm ? `${a.length_cm} cm` : '', a.size].filter(Boolean).join(' · ');
+
 export default function Reports() {
-  const [from, setFrom] = useState(toDateInput(addDays(new Date(), -30)));
-  const [to, setTo] = useState(toDateInput(new Date()));
+  const now = useNow();
+  const [[from, to], setRange] = useState(() => span(30));
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const [more, setMore] = useState({});
   const { data } = useApi('/reports', { from, to }, ['payments']);
   const { data: cats } = useApi('/categories', null, ['categories']);
-  const preset = (days) => { setFrom(toDateInput(addDays(new Date(), -days))); setTo(toDateInput(new Date())); };
-  // nur Anzeige: welcher Schnellzeitraum entspricht gerade Von/Bis?
-  const isPreset = (days) => to === toDateInput(new Date()) && from === toDateInput(addDays(new Date(), -days));
-  if (!data) return <Spinner />;
+  useFKeys({ F12: { label: 'Zeitraum', fn: () => setRangeOpen((v) => !v) } });
+  const seg = SEGS.find(([d]) => { const [a, b] = span(Number(d)); return a === from && b === to; })?.[0];
+
+  const head = (
+    <div className="toolbar">
+      <span className="title">Statistik</span>
+      <Segmented value={seg || ''} onChange={(d) => setRange(span(Number(d)))} items={SEGS.map(([d, l]) => [d, l])} />
+      <RangeChip from={from} to={to} onChange={(f, t) => setRange([f, t])} open={rangeOpen} setOpen={setRangeOpen} title="Auswertung im Zeitraum" fixed label={seg ? '' : rangeLabel(from, to)} />
+      <div className="tb-spacer" />
+      <button type="button" className="btn btn-quiet" onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}><Download size={17} /> Kassenbuch als CSV</button>
+    </div>
+  );
+  if (!data) return <div className="page fill">{head}<Spinner /></div>;
+
   const t = data.totals;
   // Kategoriefarben aus den Stammdaten (auch für Kategorien ohne Umsatz im Zeitraum)
   const catColor = Object.fromEntries([...(cats || []), ...(data.byCategory || [])].filter((c) => c.color).map((c) => [c.name, c.color]));
@@ -26,75 +52,94 @@ export default function Reports() {
     const k = toDateInput(d);
     byDay.push({ day: k, amount: amounts[k] || 0 });
   }
+  const income = byDay.reduce((s, d) => s + d.amount, 0);
+  const dm = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+  const period = data.from === data.to ? fmtDate(data.from) : `${fmtDate(data.from)} – ${fmtDate(data.to)}`;
+  const cut = (key, list) => (more[key] ? list : list.slice(0, SHORT));
+  const moreBtn = (key, list) => list.length > SHORT && (
+    <button type="button" className="link-btn rep-more" onClick={() => setMore({ ...more, [key]: !more[key] })}>{more[key] ? 'Weniger zeigen' : `Alle ${list.length} zeigen`}</button>
+  );
+  const ago = (at) => {
+    const d = dayDiff(toDate(at), now);
+    return d <= 0 ? 'heute' : d === 1 ? 'gestern' : `vor ${d} Tagen`;
+  };
 
   return (
-    <div className="page">
-      <div className="toolbar">
-        <span className="title"><BarChart3 size={18} /> Statistik</span>
-        <div className="vsep" />
-        <span className="muted small">Von</span>
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
-        <span className="muted small">bis</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
-        <div className="segmented">
-          <button className={isPreset(0) ? 'active' : ''} onClick={() => preset(0)}>Heute</button>
-          <button className={isPreset(7) ? 'active' : ''} onClick={() => preset(7)}>7 Tage</button>
-          <button className={isPreset(30) ? 'active' : ''} onClick={() => preset(30)}>30 Tage</button>
-          <button className={isPreset(180) ? 'active' : ''} onClick={() => preset(180)}>Saison</button>
+    <div className="page fill">
+      {head}
+      {/* Karten scrollen unter dem stehenden Kopf – mit Fade am Schnittrand */}
+      <div className="rep-body scroll-fade">
+        <section className="kpi-strip surface">
+          <div className="kpi"><span>Mietumsatz</span><b>{fmtMoney(t.revenue)}</b><small>Verträge mit Beginn im Zeitraum</small></div>
+          <div className="kpi"><span>Verträge</span><b>{t.rentals}</b><small>{period}</small></div>
+          <div className="kpi"><span>Ø Vertragswert</span><b>{fmtMoney(t.avg_value)}</b><small>je Vertrag</small></div>
+          <div className="kpi"><span>Ø Mietdauer</span><b>{String(t.avg_days ?? '–').replace('.', ',')} <em>Tage</em></b><small>je Vertrag</small></div>
+        </section>
+
+        <div className="rep-grid rep-2">
+          <Card title={<>Einnahmen pro Tag <span className="head-sub muted">{fmtMoney(income)} · alle Bereiche</span></>}>
+            <BarChart data={byDay} height={210} labelFn={dm} />
+            <BarLabels data={byDay} labelFn={dm} />
+          </Card>
+          <Card title="Einnahmen nach Bereich">
+            <HBars data={data.byType.map((x) => ({ name: TYPE_LABEL[x.ref_type] || x.ref_type, revenue: x.amount }))} />
+          </Card>
         </div>
-        <div className="grow" />
-        <TB icon={Download} onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}>Kassenbuch CSV</TB>
+        <div className="rep-grid rep-3">
+          <Card title="Umsatz je Kategorie"><HBars data={data.byCategory} /></Card>
+          <Card title="Nach Mitarbeiter"><HBars data={data.byUser} /></Card>
+          <Card title="Nach Herkunftsland"><HBars data={data.byCountry.map((x) => ({ ...x, name: COUNTRY[x.country] || x.country }))} /></Card>
+        </div>
+        <div className="rep-grid rep-2e">
+          <Card title={<>Top-Artikel <span className="head-sub muted">Umsatz seit Anschaffung</span></>} pad={false}>
+            <table className="table t2 lst-table">
+              <thead><tr><th style={{ width: '46%' }}>Artikel</th><th>Kategorie</th><th className="num">Einsätze</th><th className="num">Umsatz</th><th className="num">Amort.</th></tr></thead>
+              <tbody>
+                {cut('top', data.topArticles).map((a) => (
+                  <tr key={a.id}>
+                    <td className="cl-flex"><ArtCell a={a} /></td>
+                    <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} /></td>
+                    <td className="num">{a.rental_count}</td>
+                    <td className="num strong">{fmtMoney(a.revenue)}</td>
+                    <td className="num">{a.roi != null ? `${a.roi} %` : <span className="dash">–</span>}</td>
+                  </tr>
+                ))}
+                {!data.topArticles.length && <tr className="empty-row slim"><td colSpan={5}>Noch keine Artikel</td></tr>}
+              </tbody>
+            </table>
+            {moreBtn('top', data.topArticles)}
+          </Card>
+          <Card title={<>Ladenhüter <span className="head-sub muted">am längsten nicht verliehen</span></>} pad={false}>
+            <table className="table t2 lst-table">
+              <thead><tr><th style={{ width: '50%' }}>Artikel</th><th>Kategorie</th><th className="num">Zuletzt verliehen</th></tr></thead>
+              <tbody>
+                {cut('idle', data.idle).map((a) => (
+                  <tr key={a.id}>
+                    <td className="cl-flex"><ArtCell a={a} /></td>
+                    <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} /></td>
+                    <td className="num nowrap">
+                      {a.last_rental ? <><span className="c2-main">{ago(a.last_rental)}</span><span className="c2-sub">{listStamp(a.last_rental, now, false)}</span></> : <span className="muted">noch nie</span>}
+                    </td>
+                  </tr>
+                ))}
+                {!data.idle.length && <tr className="empty-row slim"><td colSpan={3}>Alle Artikel sind unterwegs</td></tr>}
+              </tbody>
+            </table>
+            {moreBtn('idle', data.idle)}
+          </Card>
+        </div>
       </div>
-      <div className="stat-row">
-        {/* Kennzahlen: neutrale Symbolkachel wie in den Kartenköpfen, die große Zahl trägt die Hierarchie */}
-        <div className="stat-box"><span>Mietumsatz (Verträge)</span><b>{fmtMoney(t.revenue)}</b><i className="card-ico"><Euro size={15} strokeWidth={2} /></i></div>
-        <div className="stat-box"><span>Verträge</span><b>{t.rentals}</b><i className="card-ico"><FileText size={15} strokeWidth={2} /></i></div>
-        <div className="stat-box"><span>Ø Vertragswert</span><b>{fmtMoney(t.avg_value)}</b><i className="card-ico"><Calculator size={15} strokeWidth={2} /></i></div>
-        <div className="stat-box"><span>Ø Mietdauer</span><b>{String(t.avg_days ?? '–').replace('.', ',')} Tage</b><i className="card-ico"><CalendarClock size={15} strokeWidth={2} /></i></div>
-      </div>
-      <div className="grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
-        <Card title="Einnahmen pro Tag (alle Bereiche)" icon={BarChart3}>
-          <BarChart data={byDay} height={200} labelFn={(d) => d.slice(8, 10) + '.' + d.slice(5, 7)} />
-          <BarLabels data={byDay} labelFn={(d) => d.slice(8, 10) + '.' + d.slice(5, 7)} />
-        </Card>
-        <Card title="Einnahmen nach Bereich" icon={Layers}>
-          <HBars data={data.byType.map((x) => ({ name: TYPE_LABEL[x.ref_type] || x.ref_type, revenue: x.amount }))} />
-        </Card>
-      </div>
-      <div className="grid g3">
-        <Card title="Umsatz je Kategorie" icon={Tags}><HBars data={data.byCategory} /></Card>
-        <Card title="Nach Mitarbeiter" icon={Users}><HBars data={data.byUser} /></Card>
-        <Card title="Nach Herkunftsland" icon={Globe}><HBars data={data.byCountry} label="country" /></Card>
-      </div>
-      <div className="grid g2">
-        <Card title="Top-Artikel (Umsatz gesamt)" icon={Trophy} pad={false}>
-          <table className="table">
-            <thead><tr><th>Artikel</th><th>Kategorie</th><th className="num">Einsätze</th><th className="num">Umsatz</th><th className="num">Amort.</th></tr></thead>
-            <tbody>
-              {data.topArticles.map((a) => (
-                <tr key={a.id}>
-                  <td className="ellipsis rep-art" title={articleLabel(a)}><span className="col-barcode">{a.barcode}</span> <span className="col-article">{articleLabel(a)}</span></td>
-                  <td><CategoryChip name={a.category} color={catColor[a.category]} /></td>
-                  <td className="num">{a.rental_count}</td><td className="num strong">{fmtMoney(a.revenue)}</td><td className="num">{a.roi != null ? `${a.roi} %` : <span className="dash">–</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-        <Card title="Ladenhüter (am längsten nicht verliehen)" icon={Archive} pad={false}>
-          <table className="table">
-            <thead><tr><th>Artikel</th><th>Kategorie</th><th>Zuletzt verliehen</th></tr></thead>
-            <tbody>
-              {data.idle.map((a) => (
-                <tr key={a.id}>
-                  <td className="ellipsis rep-art" title={articleLabel(a)}><span className="col-barcode">{a.barcode}</span> <span className="col-article">{articleLabel(a)}</span></td>
-                  <td><CategoryChip name={a.category} color={catColor[a.category]} /></td>
-                  <td className={a.last_rental ? '' : 'muted'}>{a.last_rental ? fmtDate(a.last_rental) : 'noch nie'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+    </div>
+  );
+}
+
+function ArtCell({ a }) {
+  return (
+    <div className="who">
+      <span className="hist-ico"><CatIcon name={a.category} size={18} /></span>
+      <div className="who-t">
+        <b className="c2-main">{artName(a)}</b>
+        <span className="c2-sub">{artSub(a)}</span>
       </div>
     </div>
   );

@@ -1,15 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Plus, Download, Tags, ScanLine, Layers, Package, Pencil } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Download, Tags, ScanLine, Layers, Package, ChevronRight, X } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { articleLabel, fmtMoney, fmtDate, fmtDateTime, STATUS } from '../lib/format.js';
-import { Button, Card, Input, Select, Modal, StatusBadge, CategoryChip, ScanInput, Barcode, Tabs, useToast, beep, SearchBox, Segmented, TB } from '../components/ui.jsx';
+import { articleLabel, fmtMoney, customerName, STATUS } from '../lib/format.js';
+import { useNow } from '../lib/when.js';
+import { Button, Field, Input, Select, Modal, StatusBadge, CategoryChip, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState } from '../components/ui.jsx';
+import { DateField, listStamp } from '../components/ListKit.jsx';
+import CatIcon from '../components/CatIcon.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 const ART_STATUS = Object.entries(STATUS).filter(([k]) => ['available', 'rented', 'service', 'defect', 'retired', 'sold'].includes(k)).map(([k, [l]]) => [k, l]);
+const isActive = (a) => !['retired', 'sold'].includes(a.status);
+/** Filter im Kopf: Aktiv (alles außer Archiv), einzelne Zustände, Archiv = ausgeschieden + verkauft */
+const FILTERS = [
+  ['', 'Aktiv', isActive],
+  ['available', 'Verfügbar', (a) => a.status === 'available'],
+  ['rented', 'Verliehen', (a) => a.status === 'rented'],
+  ['service', 'Service', (a) => a.status === 'service'],
+  ['defect', 'Defekt', (a) => a.status === 'defect', 'red'],
+  ['archive', 'Archiv', (a) => !isActive(a), null, 'Ausgeschieden und verkauft']
+];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const artName = (a) => [a.brand, a.model].filter(Boolean).join(' ') || a.category_name;
+const artSub = (a) => [a.barcode, a.length_cm ? `${a.length_cm} cm` : '', a.size ? `Gr. ${a.size}` : '', a.season].filter(Boolean).join(' · ');
+/** frei/gesamt: ruhig, knapp (≤ 25 %) bernstein, nichts frei rot – wie „Jetzt frei“ auf der Theke */
+const freeTone = (c) => (!c.total ? '' : !c.available ? 'red' : c.available / c.total <= 0.25 ? 'amber' : '');
 
 export default function Inventory() {
   const { can } = useAuth();
@@ -31,15 +49,8 @@ export default function Inventory() {
     if (id) api.get(`/articles/${id}`).then(setEdit);
   }, [params]);
 
-  const counts = useMemo(() => {
-    const n = { '': 0 };
-    for (const a of data || []) {
-      n[a.status] = (n[a.status] || 0) + 1;
-      if (!['retired', 'sold'].includes(a.status)) n['']++;
-    }
-    return n;
-  }, [data]);
-  const rows = useMemo(() => (data || []).filter((a) => (status ? a.status === status : !['retired', 'sold'].includes(a.status))), [data, status]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k, , fn]) => [k, (data || []).filter(fn).length])), [data]);
+  const rows = useMemo(() => (data || []).filter(FILTERS.find(([k]) => k === status)[2]), [data, status]);
   const groups = useMemo(() => {
     const g = new Map();
     for (const c of cats || []) {
@@ -50,6 +61,10 @@ export default function Inventory() {
     return [...g.entries()];
   }, [cats]);
 
+  useEffect(() => {
+    if (rows.length && !rows.some((a) => a.id === cur)) setCur(rows[0].id);
+  }, [rows, cur]);
+
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const labelIds = selected.size ? [...selected] : cur ? [cur] : [];
   const printLabels = () => openPrint(`/print/labels?ids=${labelIds.join(',')}`);
@@ -57,93 +72,144 @@ export default function Inventory() {
   const newArticle = () => setEdit({ status: 'available', condition: 'gut', category_id: cat || '' });
 
   useRowNav(rows, cur, setCur, openArticle);
+  // F9 Hauptaktion · F10 Neu · F11 Nebenaktion · F12 Schalter (wie in allen Listen)
   useFKeys({
     F9: { label: 'Bearbeiten', fn: () => openArticle(rows.find((a) => a.id === cur)), disabled: !cur },
     F10: { label: 'Neuer Artikel', fn: newArticle, disabled: !can('manager') },
     F11: { label: 'Etiketten', fn: printLabels, disabled: !labelIds.length },
-    F12: { label: 'Lager-Scan', fn: () => setScanMode(true) },
+    F12: { label: 'Lager-Scan', fn: () => setScanMode(true) }
   });
 
-  const tot = (cats || []).reduce((s, c) => ({ total: s.total + c.total, available: s.available + c.available, rented: s.rented + c.rented, service: s.service + c.in_service }), { total: 0, available: 0, rented: 0, service: 0 });
-  const catName = (cats || []).find((c) => c.id == cat)?.name;
+  const tot = (cats || []).reduce((s, c) => ({ total: s.total + c.total, available: s.available + c.available }), { total: 0, available: 0 });
+  const catObj = (cats || []).find((c) => c.id == cat);
+  const allSel = rows.length > 0 && rows.every((a) => selected.has(a.id));
 
   return (
     <div className="page fill">
       <div className="toolbar">
-        <span className="title"><Package size={18} /> Artikel</span>
-        <div className="vsep" />
-        {/* gleiche Reihenfolge und Worte wie die Aktionsleiste unten (F9 → F12) */}
-        <TB icon={Pencil} fk="F9" disabled={!cur} onClick={() => openArticle(rows.find((a) => a.id === cur))}>Bearbeiten</TB>
-        {can('manager') && <TB icon={Plus} fk="F10" onClick={newArticle}>Neuer Artikel</TB>}
-        <TB icon={Tags} fk="F11" disabled={!labelIds.length} onClick={printLabels}>{selected.size ? `${selected.size} Etiketten` : 'Etiketten'}</TB>
-        <TB icon={ScanLine} fk="F12" onClick={() => setScanMode(true)}>Lager-Scan</TB>
-        {can('manager') && <TB icon={Layers} onClick={() => setBulk(true)}>Serienanlage</TB>}
-        {can('manager') && <TB icon={Download} onClick={() => api.download('/articles/export.csv')}>CSV-Export</TB>}
+        <span className="title">Artikel</span>
+        <Segmented value={status} onChange={setStatus} items={FILTERS.map(([k, l, , tone, title]) => [k, l, data ? counts[k] : null, tone, null, title])} />
+        <div className="tb-spacer" />
+        <button type="button" className="btn btn-quiet" onClick={() => setScanMode(true)} title="Status per Scanner setzen (Lager, Werkstatt)">
+          <ScanLine size={17} /> Lager-Scan <Kbd>F12</Kbd>
+        </button>
+        <TBMenu items={[
+          [selected.size ? `${selected.size} Etiketten drucken` : 'Etikett drucken', Tags, printLabels, !labelIds.length],
+          can('manager') && ['Serienanlage', Layers, () => setBulk(true)],
+          can('manager') && ['Artikelliste als CSV', Download, () => api.download('/articles/export.csv')]
+        ]} />
+        {can('manager') && <button type="button" className="btn btn-head" onClick={newArticle}><Plus size={17} /> Neuer Artikel <Kbd>F10</Kbd></button>}
       </div>
 
-      <div className="split split-3">
-        <Card title="Kategorien" icon={Layers} className="fill" pad={false}>
-          <div className="cat-list">
-            <button className={!cat ? 'active' : ''} onClick={() => setCat('')}>
-              <span>Alle Kategorien</span><span>{tot.available}/{tot.total}</span>
+      <div className="inv-grid">
+        <nav className="card inv-cats" aria-label="Kategorien">
+          <div className="cat-list scroll-fade">
+            <button type="button" className={!cat ? 'active' : ''} onClick={() => setCat('')}>
+              <span className="cl-ico"><Package size={17} /></span>
+              <span className="grow">Alle Kategorien</span>
+              <span className="cl-n"><b>{tot.available}</b>/{tot.total}</span>
             </button>
             {groups.map(([g, list]) => (
-              <div key={g}>
+              <div key={g} className="cat-sec">
                 <div className="cat-group">{g}</div>
                 {list.map((c) => (
-                  <button key={c.id} className={cat == c.id ? 'active' : ''} onClick={() => setCat(cat == c.id ? '' : c.id)} title={`${c.available} frei · ${c.rented} verliehen · ${c.in_service} Service`}>
-                    <i style={{ background: c.color }} />
+                  <button type="button" key={c.id} className={cat == c.id ? 'active' : ''} onClick={() => setCat(cat == c.id ? '' : c.id)} title={`${c.available} frei · ${c.rented} verliehen · ${c.in_service} Service/Defekt`}>
+                    <span className="cl-ico"><CatIcon name={c.name} size={17} /></span>
                     <span className="grow">{c.name}</span>
-                    <span><b className={c.available ? 'green' : 'red'}>{c.available}</b>/{c.total}</span>
+                    <span className="cl-n"><b className={freeTone(c)}>{c.available}</b>/{c.total}</span>
                   </button>
                 ))}
               </div>
             ))}
           </div>
-        </Card>
+        </nav>
 
-        <Card className="fill" pad={false}
-          title={<>{catName || 'Alle Artikel'} · {rows.length}</>} icon={Package}
-          actions={<Segmented value={status} onChange={setStatus} items={[['', 'Aktiv', counts['']], ...ART_STATUS.map(([k, l]) => [k, l, counts[k] || 0, k === 'defect' ? 'red' : null])]} />}>
-          <div className="list-filter row gap"><SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe, Seriennr. …  (↑ ↓ wählen, Enter öffnet)" autoFocus /></div>
-          <table className="table t2">
-            <thead>
-              <tr>
-                <th style={{ width: 28 }}>
-                  <input type="checkbox" checked={rows.length > 0 && selected.size === rows.length} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((a) => a.id)) : new Set())} />
-                </th>
-                <th>Artikel</th><th>Kategorie</th><th>Zustand · Lager</th><th>Status</th><th className="num">Umsatz</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((a) => (
-                <tr key={a.id} className={`clickable ${cur === a.id ? 'sel' : ''} ${['retired', 'sold'].includes(a.status) ? 'row-muted' : ''}`} onClick={() => setCur(a.id)} onDoubleClick={() => openArticle(a)}>
-                  <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} /></td>
-                  <td>
-                    <b className="c2-main">{[a.brand, a.model].filter(Boolean).join(' ') || a.category_name}</b>
-                    <span className="c2-sub">{[a.barcode, a.length_cm ? `${a.length_cm} cm` : '', a.size ? `Gr. ${a.size}` : '', a.season].filter(Boolean).join(' · ')}</span>
-                  </td>
-                  <td className="nowrap"><CategoryChip name={a.category_name} color={a.category_color} /></td>
-                  <td>
-                    <span className="c2-main">{a.condition || '–'}</span>
-                    {a.location && <span className="c2-sub">{a.location}</span>}
-                  </td>
-                  <td className="nowrap"><StatusBadge status={a.status} /></td>
-                  <td className="num nowrap">
-                    <span className="c2-main">{fmtMoney(a.revenue)}</span>
-                    <span className="c2-sub">{a.rental_count || 0}× verliehen</span>
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && <tr className="empty-row"><td colSpan={6}>{loading ? 'Lade …' : 'Keine Artikel'}</td></tr>}
-            </tbody>
-            {rows.length > 0 && (
-              <tfoot>
-                <tr><td colSpan={5}>{rows.length} Artikel{selected.size ? ` · ${selected.size} markiert` : ''} · {rows.reduce((s, a) => s + (a.rental_count || 0), 0)} Einsätze</td><td className="num">{fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</td></tr>
-              </tfoot>
+        <section className="card lst">
+          <div className="lst-head">
+            <SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe, Seriennr. …" autoFocus />
+            {catObj && (
+              <span className="chip-wrap">
+                <button type="button" className="chip-btn on" onClick={() => setCat('')} title="Kategorie aufheben">
+                  <CatIcon name={catObj.name} size={17} /><span>{catObj.name}</span>
+                </button>
+                <button type="button" className="chip-x" title="Kategorie aufheben" aria-label="Kategorie aufheben" onClick={() => setCat('')}><X size={15} strokeWidth={2.2} /></button>
+              </span>
             )}
-          </table>
-        </Card>
+            {selected.size > 0 && (
+              <span className="sel-note">
+                <b>{selected.size} markiert</b>
+                <button type="button" className="link-btn" onClick={printLabels}>Etiketten drucken</button>
+                <button type="button" className="link-btn quiet" onClick={() => setSelected(new Set())}>Aufheben</button>
+              </span>
+            )}
+            <span className="lst-count">{loading && !data ? 'Lade …' : plural(rows.length, 'Artikel', 'Artikel')}</span>
+          </div>
+          <div className="lst-scroll has-foot">
+            <table className="table t2 lst-table">
+              <thead>
+                <tr>
+                  <th className="ck-col">
+                    <input type="checkbox" aria-label="Alle markieren" checked={allSel} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((a) => a.id)) : new Set())} />
+                  </th>
+                  <th style={{ width: '38%' }}>Artikel</th>
+                  <th>Kategorie · Zustand</th>
+                  <th>Status</th>
+                  <th className="num">Umsatz</th>
+                  <th className="ra-col"><span className="sr-only">Aktion</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((a) => (
+                  <tr key={a.id} className={`clickable ${cur === a.id ? 'sel' : ''} ${selected.has(a.id) ? 'marked' : ''} ${isActive(a) ? '' : 'row-muted'} ${a.status === 'defect' ? 'is-over' : ''}`}
+                    onClick={() => setCur(a.id)} onDoubleClick={() => openArticle(a)}>
+                    <td className="ck-col" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" aria-label={`${a.barcode} markieren`} checked={selected.has(a.id)} onChange={() => toggle(a.id)} />
+                    </td>
+                    <td className="cl-flex">
+                      <div className="who">
+                        <span className="hist-ico"><CatIcon name={a.category_name} size={18} /></span>
+                        <div className="who-t">
+                          <b className="c2-main">{artName(a)}</b>
+                          <span className="c2-sub">{artSub(a)}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="cl-flex">
+                      <span className="c2-main"><CategoryChip name={a.category_name} color={a.category_color} /></span>
+                      <span className="c2-sub">{[a.condition, a.location].filter(Boolean).join(' · ') || '–'}</span>
+                    </td>
+                    <td className="nowrap"><StatusBadge status={a.status} /></td>
+                    <td className="num nowrap">
+                      <span className="c2-main">{fmtMoney(a.revenue)}</span>
+                      <span className="c2-sub">{a.rental_count ? `${a.rental_count}× verliehen` : a.status === 'rented' ? 'erster Einsatz' : 'noch nie verliehen'}</span>
+                    </td>
+                    <td className="ra-col">
+                      <button type="button" className="btn btn-sm ra" title="Artikel öffnen (Enter)" onClick={(e) => { e.stopPropagation(); openArticle(a); }}>Öffnen <ChevronRight size={15} /></button>
+                    </td>
+                  </tr>
+                ))}
+                {!rows.length && (
+                  <tr className="empty-row">
+                    <td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={Package} title="Keine Artikel in dieser Ansicht">{q || cat ? 'Suche oder Kategorie anpassen' : 'Oben einen anderen Filter wählen'}</EmptyState>}</td>
+                  </tr>
+                )}
+              </tbody>
+              {rows.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td />
+                    <td colSpan={3}>
+                      <span className="c2-main">{plural(rows.length, 'Artikel', 'Artikel')} · {plural(rows.reduce((s, a) => s + (a.rental_count || 0), 0), 'Einsatz', 'Einsätze')}</span>
+                      <span className="c2-sub lst-keys">↑ ↓ wählen · Enter öffnet · F11 Etiketten</span>
+                    </td>
+                    <td className="num nowrap">{fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</td>
+                    <td />
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </section>
       </div>
 
       <ArticleModal value={edit} cats={cats} onClose={() => { setEdit(null); if (params.get('id')) setParams({}); }} />
@@ -153,15 +219,23 @@ export default function Inventory() {
   );
 }
 
+/** Feld mit Einheit rechts im Feld */
+const Unit = ({ u, ...p }) => (
+  <span className="unit-in"><Input type="number" {...p} /><i>{u}</i></span>
+);
+
 function ArticleModal({ value, cats, onClose }) {
   const toast = useToast();
+  const nav = useNavigate();
+  const now = useNow();
   const { can } = useAuth();
   const [a, setA] = useState(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('data');
   useEffect(() => { setA(value); setTab('data'); }, [value]);
   if (!a) return null;
-  const f = (k) => ({ value: a[k] ?? '', onChange: (e) => setA({ ...a, [k]: e.target.value }), disabled: !can('manager') });
+  const ro = !can('manager');
+  const f = (k) => ({ value: a[k] ?? '', onChange: (e) => setA({ ...a, [k]: e.target.value }), disabled: ro });
 
   const save = async () => {
     setBusy(true);
@@ -177,84 +251,131 @@ function ArticleModal({ value, cats, onClose }) {
     }
   };
 
+  const stats = a.id && [
+    plural(a.rental_count || 0, 'Einsatz', 'Einsätze'),
+    plural(a.rental_days || 0, 'Miettag', 'Miettage'),
+    `Umsatz ${fmtMoney(a.revenue)}`,
+    a.purchase_price > 0 && `Amortisation ${Math.round((a.revenue / a.purchase_price) * 100)} %`,
+    a.last_service_at && `Letzter Service ${listStamp(a.last_service_at, now, false)}`
+  ].filter(Boolean);
+
   return (
     <Modal
       open
       onClose={onClose}
-      title={a.id ? `Artikel ${a.barcode}` : 'Neuer Artikel'}
-      width={780}
-      footer={<>{a.id && <Button icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett</Button>}<div className="grow" /><Button onClick={onClose}>{can('manager') ? 'Abbrechen' : 'Schließen'}</Button>{can('manager') && <Button variant="primary" loading={busy} onClick={save}>Speichern</Button>}</>}
+      title={a.id ? artName(a) : 'Neuer Artikel'}
+      width={820}
+      footer={
+        <>
+          {a.id && <Button variant="quiet" icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett drucken</Button>}
+          <div className="grow" />
+          <Button variant="ghost" onClick={onClose}>{ro ? 'Schließen' : 'Abbrechen'}</Button>
+          {!ro && <Button variant="primary" loading={busy} onClick={save}>Speichern</Button>}
+        </>
+      }
     >
       {a.id && (
-        <div className="row between mb art-tabs">
+        <div className="art-head">
           <Tabs tabs={[['data', 'Stammdaten'], ['history', 'Verleih-Historie', a.history?.length], ['service', 'Werkstatt', a.services?.length]]} value={tab} onChange={setTab} />
-          <div style={{ color: 'var(--text)' }}><Barcode value={a.barcode} height={34} /></div>
+          <Barcode value={a.barcode} height={34} />
         </div>
       )}
       {tab === 'data' && (
-        <>
-          <div className="frm">
-            <label>Barcode *</label><Input autoFocus={!a.id} {...f('barcode')} />
-            <label>Kategorie *</label><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} />
-            <label>Marke</label><Input {...f('brand')} />
-            <label>Modell</label><Input {...f('model')} />
-            <label>Länge cm</label><Input type="number" {...f('length_cm')} />
-            <label>Größe</label><Input {...f('size')} placeholder="z.B. 27,5 MP / M / L" />
-            <label>Seriennummer</label><Input {...f('serial_no')} />
-            <label>Saison</label><Input {...f('season')} placeholder="2026/27" />
-            <label>Kaufdatum</label><Input type="date" {...f('purchase_date')} />
-            <label>Einkaufspreis</label><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span>
-            <label>Status</label><Select options={ART_STATUS} {...f('status')} disabled={a.status === 'rented' || !can('manager')} />
-            <label>Zustand</label><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} />
-            <label>Lagerplatz</label><Input {...f('location')} />
-            <span /><span />
-            <label>Notizen</label><textarea className="input span3" rows={2} {...f('notes')} />
+        <form onSubmit={(e) => { e.preventDefault(); if (!ro) save(); }}>
+          <button type="submit" hidden />
+          <div className="form-grid g4">
+            <Field label="Barcode *"><Input autoFocus={!a.id} {...f('barcode')} /></Field>
+            <Field label="Kategorie *"><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
+            <Field label="Marke"><Input {...f('brand')} /></Field>
+            <Field label="Modell"><Input {...f('model')} /></Field>
+            <Field label="Länge"><Unit u="cm" {...f('length_cm')} /></Field>
+            <Field label="Größe"><Input {...f('size')} placeholder="z. B. 27,5 MP / M" /></Field>
+            <Field label="Saison"><Input {...f('season')} placeholder="2026/27" /></Field>
+            <Field label="Seriennummer"><Input {...f('serial_no')} /></Field>
+            <Field label="Status" hint={a.status === 'rented' ? 'folgt der Rückgabe' : undefined}>
+              <Select options={ART_STATUS} {...f('status')} disabled={a.status === 'rented' || ro} />
+            </Field>
+            <Field label="Zustand"><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} /></Field>
+            <Field label="Lagerplatz"><Input {...f('location')} placeholder="z. B. Regal A3" /></Field>
+            <Field label="Kaufdatum"><DateField value={a.purchase_date || ''} disabled={ro} onChange={(v) => setA({ ...a, purchase_date: v })} /></Field>
+            <Field label="Einkaufspreis"><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span></Field>
+            <Field label="Notizen" span={3}><Input {...f('notes')} placeholder="z. B. Kratzer am Belag" /></Field>
           </div>
-          {a.id && (
-            <div className="row gap-l mt muted small">
-              <span>{a.rental_count} Einsätze</span><span>{a.rental_days} Miettage</span><span>Umsatz {fmtMoney(a.revenue)}</span>
-              {a.purchase_price > 0 && <span>Amortisation {Math.round((a.revenue / a.purchase_price) * 100)} %</span>}
-              <span>Letzter Service {fmtDate(a.last_service_at)}</span>
-            </div>
-          )}
-        </>
+          {stats && <div className="art-stats">{stats.map((s) => <span key={s}>{s}</span>)}</div>}
+        </form>
       )}
       {tab === 'history' && (
-        <table className="table">
-          <thead><tr><th>Vertrag</th><th>Kunde</th><th>Zeitraum</th><th>Bemerkung</th><th className="right">Preis</th></tr></thead>
-          <tbody>
-            {(a.history || []).map((h) => (
-              <tr key={h.id}><td className="mono">{h.contract_no}</td><td>{h.first_name} {h.last_name}</td><td className="nowrap">{fmtDateTime(h.issued_at)} – {fmtDateTime(h.returned_at)}</td><td className="amber">{h.damage_note}</td><td className="right">{fmtMoney(h.price)}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="art-tab-scroll scroll-fade">
+          <table className="table t2">
+            <thead><tr><th>Vertrag</th><th>Zeitraum</th><th>Bemerkung</th><th className="num">Preis</th></tr></thead>
+            <tbody>
+              {(a.history || []).map((h) => (
+                <tr key={h.id} className="clickable" title="Vertrag öffnen" onClick={() => { onClose(); nav(`/vertraege/${h.rental_id}`); }}>
+                  <td>
+                    <b className="c2-main">{customerName(h)}</b>
+                    <span className="c2-sub">{h.contract_no}</span>
+                  </td>
+                  <td className="nowrap">
+                    <span className="c2-main">{listStamp(h.issued_at || h.start_at, now, false)} → {h.returned_at ? listStamp(h.returned_at, now, false) : 'unterwegs'}</span>
+                    <span className="c2-sub">{h.returned_at ? 'zurück' : `Rückgabe ${listStamp(h.end_at, now)}`}</span>
+                  </td>
+                  <td className={h.damage_note ? 'amber' : 'muted'}>{h.damage_note || '–'}</td>
+                  <td className="num">{fmtMoney(h.price)}</td>
+                </tr>
+              ))}
+              {!a.history?.length && <tr className="empty-row slim"><td colSpan={4}><EmptyState compact icon={Package} title="Noch nie verliehen" /></td></tr>}
+            </tbody>
+          </table>
+        </div>
       )}
       {tab === 'service' && (
-        <table className="table">
-          <thead><tr><th>Auftrag</th><th>Erstellt</th><th>Fertig</th><th>Notiz</th><th>Status</th></tr></thead>
-          <tbody>
-            {(a.services || []).map((s) => (
-              <tr key={s.id}><td className="mono">{s.order_no}</td><td>{fmtDateTime(s.created_at)}</td><td>{fmtDateTime(s.done_at)}</td><td>{s.notes}</td><td><StatusBadge status={s.status} /></td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="art-tab-scroll scroll-fade">
+          <table className="table t2">
+            <thead><tr><th>Auftrag</th><th>Zeitraum</th><th>Notiz</th><th>Status</th></tr></thead>
+            <tbody>
+              {(a.services || []).map((s) => (
+                <tr key={s.id}>
+                  <td className="nowrap"><b className="c2-main">{s.order_no}</b></td>
+                  <td className="nowrap">
+                    <span className="c2-main">{listStamp(s.created_at, now)}</span>
+                    <span className="c2-sub">{s.done_at ? `fertig ${listStamp(s.done_at, now)}` : 'in Arbeit'}</span>
+                  </td>
+                  <td className="cl-flex">{s.notes || '–'}</td>
+                  <td className="nowrap"><StatusBadge status={s.status} /></td>
+                </tr>
+              ))}
+              {!a.services?.length && <tr className="empty-row slim"><td colSpan={4}><EmptyState compact icon={Package} title="Keine Werkstatt-Aufträge" /></td></tr>}
+            </tbody>
+          </table>
+        </div>
       )}
     </Modal>
   );
 }
 
+const EMPTY_BULK = { count: 10, start_barcode: '', category_id: '', brand: '', model: '', length_cm: '', sizes: '', season: '', purchase_price: '' };
+
 function BulkModal({ open, cats, onClose }) {
   const toast = useToast();
-  const [b, setB] = useState({ count: 10, start_barcode: '', category_id: '', brand: '', model: '', length_cm: '', sizes: '', season: '', purchase_price: '' });
+  const confirm = useConfirm();
+  const [b, setB] = useState(EMPTY_BULK);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) setB(EMPTY_BULK); }, [open]);
   const f = (k) => ({ value: b[k], onChange: (e) => setB({ ...b, [k]: e.target.value }) });
+  // wie der Server: Anzahl je Größe × Größen (ohne Größen: Anzahl)
+  const sizes = String(b.sizes).split(',').map((s) => s.trim()).filter(Boolean).length || 1;
+  const n = Math.min(Number(b.count) || 0, 1000) * sizes;
+  const ready = b.category_id && b.start_barcode && n > 0;
   const save = async () => {
+    if (!ready) return toast.error('Kategorie, Start-Barcode und Anzahl angeben');
     setBusy(true);
     try {
       const r = await api.post('/articles/bulk', b);
       toast(`${r.length} Artikel angelegt`);
-      if (r.length && confirm('Etiketten jetzt drucken?')) openPrint(`/print/labels?ids=${r.map((x) => x.id).join(',')}`);
       onClose();
+      if (r.length && (await confirm({ title: 'Etiketten drucken?', message: `${plural(r.length, 'Artikel wurde', 'Artikel wurden')} angelegt (${r[0].barcode}${r.length > 1 ? ` bis ${r.at(-1).barcode}` : ''}).`, ok: 'Etiketten drucken' }))) {
+        openPrint(`/print/labels?ids=${r.map((x) => x.id).join(',')}`);
+      }
     } catch (e) {
       toast.error(e);
     } finally {
@@ -262,52 +383,68 @@ function BulkModal({ open, cats, onClose }) {
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Serienanlage" width={720}
-      footer={<><Button onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} onClick={save}>Anlegen</Button></>}>
-      <div className="frm">
-        <label>Kategorie *</label><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} />
-        <label>Start-Barcode *</label><Input {...f('start_barcode')} placeholder="z.B. SKI2027-0001" />
-        <label>Anzahl je Größe</label><Input type="number" {...f('count')} />
-        <label>Marke</label><Input {...f('brand')} />
-        <label>Modell</label><Input {...f('model')} />
-        <label>Länge cm</label><Input type="number" {...f('length_cm')} />
-        <label>Größen (Komma)</label><Input {...f('sizes')} placeholder="z.B. 25,5 MP, 26,5 MP" />
-        <label>Saison</label><Input {...f('season')} />
-        <label>EK-Preis</label><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span>
-      </div>
-      <p className="muted small mt">Für Neuware einer Saison: Barcodes werden fortlaufend vergeben, belegte Nummern werden übersprungen.</p>
+    <Modal open={open} onClose={onClose} title="Serienanlage" width={760}
+      footer={<><span className="foot-note">Barcodes fortlaufend – belegte werden übersprungen.</span><div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={!ready} onClick={save}>{n > 0 ? `${plural(n, 'Artikel', 'Artikel')} anlegen` : 'Anlegen'}</Button></>}>
+      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <button type="submit" hidden />
+        <div className="form-grid g4">
+          <Field label="Kategorie *"><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
+          <Field label="Start-Barcode *" span={2}><Input autoFocus {...f('start_barcode')} placeholder="z. B. SKI2027-0001" /></Field>
+          <Field label="Anzahl je Größe"><Input type="number" min="1" {...f('count')} /></Field>
+          <Field label="Marke"><Input {...f('brand')} /></Field>
+          <Field label="Modell"><Input {...f('model')} /></Field>
+          <Field label="Länge"><Unit u="cm" {...f('length_cm')} /></Field>
+          <Field label="Saison"><Input {...f('season')} placeholder="2026/27" /></Field>
+          <Field label="Größen" hint="mit Komma trennen – je Größe die gewählte Anzahl" span={3}><Input {...f('sizes')} placeholder="z. B. 25,5 MP, 26,5 MP" /></Field>
+          <Field label="Einkaufspreis je Stück"><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span></Field>
+        </div>
+      </form>
     </Modal>
   );
 }
 
+const SCAN_TARGETS = [['available', 'Verfügbar'], ['service', 'In Service'], ['defect', 'Defekt'], ['retired', 'Ausscheiden']];
+
 /** Schnell-Statusänderung per Scanner im Lager / in der Werkstatt */
 function StatusScanModal({ open, onClose }) {
   const toast = useToast();
+  const now = useNow();
   const [target, setTarget] = useState('available');
   const [log, setLog] = useState([]);
+  useEffect(() => { if (open) setLog([]); }, [open]);
   return (
-    <Modal open={open} onClose={onClose} title="Lager-Scan: Status setzen" width={620}>
-      <div className="segmented mb">
-        {[['available', 'Verfügbar'], ['service', 'In Service'], ['defect', 'Defekt'], ['retired', 'Ausscheiden']].map(([v, l]) => (
-          <button key={v} className={target === v ? 'active' : ''} onClick={() => setTarget(v)}>{l}</button>
-        ))}
+    <Modal open={open} onClose={onClose} title="Lager-Scan" width={640}
+      footer={<><span className="foot-note">{log.length ? `${plural(log.length, 'Artikel', 'Artikel')} geändert` : 'Jeder Scan setzt den gewählten Status.'}</span><div className="grow" /><Button variant="primary" onClick={onClose}>Fertig</Button></>}>
+      <div className="field mb">
+        <span className="field-label">Status setzen auf</span>
+        <Segmented value={target} onChange={setTarget} items={SCAN_TARGETS.map(([v, l]) => [v, l])} />
       </div>
       <ScanInput
+        big
+        placeholder="Artikel scannen …"
         onScan={async (code) => {
           try {
             const a = await api.post('/articles/status', { barcode: code, status: target });
-            setLog((l) => [{ ...a, at: new Date() }, ...l].slice(0, 20));
+            setLog((l) => [{ ...a, at: new Date() }, ...l].slice(0, 30));
             beep();
           } catch (e) {
             toast.error(e);
           }
         }}
       />
-      <div className="mt">
-        {log.map((a, i) => (
-          <div key={i} className="list-item"><span className="mono">{a.barcode}</span><span className="grow">{articleLabel(a)}</span><StatusBadge status={a.status} /></div>
-        ))}
-      </div>
+      {log.length > 0 && (
+        <div className="scan-log scroll-fade">
+          {log.map((a, i) => (
+            <div key={i} className="scan-log-row">
+              <span className="grow">
+                <b>{articleLabel(a) || a.barcode}</b>
+                <small>{a.barcode} · {listStamp(a.at, now).slice(-5)}</small>
+              </span>
+              <StatusBadge status={a.status} />
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }

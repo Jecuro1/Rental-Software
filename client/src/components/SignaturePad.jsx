@@ -58,9 +58,9 @@ export default function SignaturePad({ onSave, onCancel }) {
       </div>
       {/* gleiche Fußleiste wie alle Dialoge */}
       <div className="sig-foot">
-        <Button onClick={clear}>Löschen</Button>
+        <Button variant="quiet" onClick={clear}>Löschen</Button>
         <div className="grow" />
-        {onCancel && <Button onClick={onCancel}>Abbrechen</Button>}
+        {onCancel && <Button variant="ghost" onClick={onCancel}>Abbrechen</Button>}
         <Button variant="primary" onClick={() => onSave(dirty.current ? ref.current.toDataURL('image/png') : null)}>Unterschrift übernehmen</Button>
       </div>
     </div>

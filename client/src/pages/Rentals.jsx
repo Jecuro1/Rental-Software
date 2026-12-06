@@ -1,23 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Undo2, FileText, Printer, FolderOpen, RefreshCw } from 'lucide-react';
+import { Plus, Undo2, Printer, RefreshCw, ChevronRight, FileText } from 'lucide-react';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtDateTime, customerName } from '../lib/format.js';
-import { StatusBadge, Badge, SearchBox, Segmented, TB, Card, Input, EmptyState } from '../components/ui.jsx';
+import { fmtMoney, customerName } from '../lib/format.js';
+import { toDate, dayDiff, since, useNow } from '../lib/when.js';
+import { Badge, StatusBadge, SearchBox, Segmented, TBMenu, EmptyState, Kbd } from '../components/ui.jsx';
+import { RangeChip, Who, listStamp } from '../components/ListKit.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
-const isoToday = () => new Date().toLocaleDateString('sv-SE');
-/** Kartentitel je Filter (nur Anzeige) */
-const LIST_TITLE = { open: 'Offene Verträge', due_today: 'Heute fällig', overdue: 'Überfällig', unpaid: 'Unbezahlt', closed: 'Abgeschlossen', all: 'Alle Verträge' };
+const OPEN = ['active', 'partial'];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** Zustand einer Zeile: überfällig (rot), heute fällig (bernstein), offen, erledigt (gedämpft) */
+function rowState(r, now) {
+  const isOpen = OPEN.includes(r.status);
+  const end = toDate(r.end_at);
+  const over = isOpen && end < now;
+  const today = isOpen && !over && dayDiff(now, end) === 0;
+  return { isOpen, over, today, done: !isOpen };
+}
 
 export default function Rentals() {
   const nav = useNavigate();
+  const now = useNow();
   const [params, setParams] = useSearchParams();
   const filter = params.get('filter') || 'open';
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [rangeOpen, setRangeOpen] = useState(false);
   const dq = useDebounced(q);
   const { data, loading, reload } = useApi('/rentals', { filter: filter === 'all' ? '' : filter, q: dq, from, to, limit: 500 }, ['rentals']);
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'payments']);
@@ -25,111 +37,129 @@ export default function Rentals() {
   const [sel, setSel] = useState(null);
   const rows = useMemo(() => data || [], [data]);
   const cur = rows.find((r) => r.id === sel);
-  const now = new Date();
 
   useEffect(() => {
     if (rows.length && !rows.some((r) => r.id === sel)) setSel(rows[0].id);
   }, [rows, sel]);
 
   const open = (r) => r && nav(`/vertraege/${r.id}`);
-  const curOpen = cur && ['active', 'partial'].includes(cur.status);
+  const giveBack = (r) => r && nav(`/rueckgabe?vertrag=${r.id}`);
+  const print = (r) => r && openPrint(`/print/contract/${r.id}`);
+  const curOpen = cur && OPEN.includes(cur.status);
   useRowNav(rows, sel, setSel, open);
+  // F9 Hauptaktion · F10 Neu · F11 Nebenaktion · F12 Schalter (wie in allen Listen)
   useFKeys({
     F9: { label: 'Öffnen', fn: () => open(cur), disabled: !cur },
-    F10: { label: 'Rückgabe', fn: () => nav(`/rueckgabe?vertrag=${cur.id}`), disabled: !curOpen },
-    F11: { label: 'Drucken', fn: () => openPrint(`/print/contract/${cur.id}`), disabled: !cur },
-    F12: { label: 'Neuer Verleih', fn: () => nav('/') },
+    F10: { label: 'Neuer Verleih', fn: () => nav('/') },
+    F11: { label: 'Rückgabe', fn: () => giveBack(cur), disabled: !curOpen },
+    F12: { label: 'Zeitraum', fn: () => setRangeOpen((v) => !v) }
   });
 
-  const sum = rows.reduce((s, r) => ({ total: s.total + r.total, open: s.open + Math.max(0, r.total - r.paid), items: s.items + r.items }), { total: 0, open: 0, items: 0 });
+  const sum = rows.reduce((s, r) => ({ total: s.total + (r.status === 'cancelled' ? 0 : r.total), open: s.open + Math.max(0, r.total - r.paid), items: s.items + r.items }), { total: 0, open: 0, items: 0 });
 
   return (
     <div className="page fill">
       <div className="toolbar">
-        <span className="title"><FileText size={18} /> Verträge</span>
-        <div className="vsep" />
-        {/* gleiche Reihenfolge und Worte wie die Aktionsleiste unten (F9 → F12) */}
-        <TB icon={FolderOpen} fk="F9" disabled={!cur} onClick={() => open(cur)}>Öffnen</TB>
-        <TB icon={Undo2} fk="F10" disabled={!curOpen} onClick={() => nav(`/rueckgabe?vertrag=${cur.id}`)}>Rückgabe</TB>
-        <TB icon={Printer} fk="F11" disabled={!cur} onClick={() => openPrint(`/print/contract/${cur.id}`)}>Drucken</TB>
-        <TB icon={Plus} fk="F12" onClick={() => nav('/')}>Neuer Verleih</TB>
-        <div className="vsep" />
+        <span className="title">Verträge</span>
         <Segmented value={filter} onChange={(f) => setParams({ filter: f })} items={[
           ['open', 'Offen', k.open_rentals],
           ['due_today', 'Heute fällig', k.due_today],
           ['overdue', 'Überfällig', k.overdue, 'red'],
           ['unpaid', 'Unbezahlt', k.unpaid_count],
           ['closed', 'Abgeschlossen'],
-          ['all', 'Alle'],
+          ['all', 'Alle']
         ]} />
         <div className="tb-spacer" />
-        <TB icon={RefreshCw} className="icon-only" title="Liste aktualisieren" onClick={reload}>Aktualisieren</TB>
+        <TBMenu items={[
+          ['Vertrag drucken', Printer, () => print(cur), !cur],
+          ['Liste aktualisieren', RefreshCw, reload]
+        ]} />
+        <button type="button" className="btn btn-head" onClick={() => nav('/')}><Plus size={17} /> Neuer Verleih <Kbd>F10</Kbd></button>
       </div>
-      <Card className="fill rentals-list" pad={false} icon={FileText} title={`${LIST_TITLE[filter] || 'Verträge'} · ${rows.length}`}
-        actions={
-          <div className="date-range">
-            <span className="muted small">Ausgabe von</span>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 140 }} />
-            <span className="muted small">bis</span>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 140 }} />
-            {(from || to) && <button className="link-btn" onClick={() => { setFrom(''); setTo(''); }}>Zeitraum löschen</button>}
-          </div>
-        }>
-        <div className="list-filter filter-row">
-          <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …  (↑ ↓ wählen, Enter öffnet)" autoFocus />
+
+      <section className="card lst">
+        <div className="lst-head">
+          <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …" autoFocus />
+          <RangeChip from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} open={rangeOpen} setOpen={setRangeOpen} title="Ausgabe im Zeitraum" />
+          <span className="lst-count">{loading && !data ? 'Lade …' : `${plural(rows.length, 'Vertrag', 'Verträge')}${rows.length >= 500 ? ' (max. – Suche eingrenzen)' : ''}`}</span>
         </div>
-        <table className="table t2">
-          <thead>
-            <tr>
-              <th>Kunde · Vertrag</th><th>Zeitraum</th><th>Umfang</th><th>Status</th><th className="num">Gesamt</th><th className="num">Offen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const isOpen = ['active', 'partial'].includes(r.status);
-              const over = isOpen && new Date(r.end_at.replace(' ', 'T')) < now;
-              const today = isOpen && !over && r.end_at.slice(0, 10) === isoToday();
-              const bal = r.total - r.paid;
-              return (
-                <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${over ? 'row-danger' : ''} ${r.status === 'cancelled' || r.status === 'closed' ? 'row-muted' : ''}`}
-                  onClick={() => setSel(r.id)} onDoubleClick={() => open(r)}>
-                  <td>
-                    <b className="c2-main">{customerName(r)}</b>
-                    <span className="c2-sub">{[r.contract_no, r.phone, r.hotel].filter(Boolean).join(' · ')}</span>
-                  </td>
-                  <td className="nowrap">
-                    <span className="c2-main">{fmtDateTime(r.start_at)} – {fmtDateTime(r.end_at)}</span>
-                    <span className="c2-sub">{r.days} {r.days === 1 ? 'Tag' : 'Tage'}</span>
-                  </td>
-                  <td className="nowrap">
-                    <span className="c2-main">{r.items_out > 0 && r.items_out < r.items ? `${r.items_out} von ${r.items} Artikel offen` : `${r.items} Artikel`}</span>
-                    <span className="c2-sub">{r.persons} {r.persons === 1 ? 'Person' : 'Personen'}</span>
-                  </td>
-                  <td className="nowrap">
-                    <StatusBadge status={r.status} />
-                    {over && <> <Badge color="red">überfällig</Badge></>}
-                    {today && <> <Badge color="amber">heute</Badge></>}
-                  </td>
-                  <td className="num strong">{fmtMoney(r.total)}</td>
-                  <td className={`num ${bal > 0.009 ? 'red strong' : 'muted'}`}>{bal > 0.009 ? fmtMoney(bal) : '–'}</td>
-                </tr>
-              );
-            })}
-            {!rows.length && <tr className="empty-row"><td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verträge in dieser Ansicht">Filter oben ändern oder die Suche leeren</EmptyState>}</td></tr>}
-          </tbody>
-          {rows.length > 0 && (
-            <tfoot>
+        <div className="lst-scroll has-foot">
+          <table className="table t2 lst-table">
+            <thead>
               <tr>
-                <td colSpan={2}>{rows.length} Verträge{rows.length >= 500 ? ' (max. 500 – Suche eingrenzen)' : ''}</td>
-                <td className="nowrap">{sum.items} Artikel</td>
-                <td />
-                <td className="num">{fmtMoney(sum.total)}</td>
-                <td className={`num ${sum.open > 0.009 ? 'red' : 'muted'}`}>{sum.open > 0.009 ? fmtMoney(sum.open) : '–'}</td>
+                <th style={{ width: '30%' }}>Kunde · Vertrag</th>
+                <th>Status</th>
+                <th>Zeitraum</th>
+                <th>Umfang</th>
+                <th className="num">Betrag</th>
+                <th className="ra-col"><span className="sr-only">Aktion</span></th>
               </tr>
-            </tfoot>
-          )}
-        </table>
-      </Card>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const st = rowState(r, now);
+                const bal = r.total - r.paid;
+                const end = toDate(r.end_at);
+                return (
+                  <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${st.over ? 'is-over' : ''} ${st.done ? 'row-muted' : ''}`}
+                    onClick={() => setSel(r.id)} onDoubleClick={() => open(r)}>
+                    <td className="cl-flex">
+                      <Who name={customerName(r)} sub={[r.contract_no, r.phone, r.hotel].filter(Boolean).join(' · ')} />
+                    </td>
+                    <td className="nowrap">
+                      {st.over ? <Badge color="red" dot>Überfällig</Badge> : st.today ? <Badge color="amber" dot>Heute fällig</Badge> : <StatusBadge status={r.status} />}
+                    </td>
+                    <td className="nowrap">
+                      <span className="c2-main">{listStamp(r.start_at, now)} → {listStamp(r.end_at, now)}</span>
+                      <span className={`c2-sub ${st.over ? 'red' : st.today ? 'amber' : ''}`}>
+                        {plural(r.days, 'Tag', 'Tage')}{st.over ? ` · überfällig ${since(end, now)}` : st.today ? ` · Rückgabe heute ${listStamp(r.end_at, now).slice(-5)}` : ''}
+                      </span>
+                    </td>
+                    <td className="nowrap">
+                      <span className="c2-main">{r.status === 'partial' ? `${r.items - r.items_out} von ${r.items} zurück` : plural(r.items, 'Artikel', 'Artikel')}</span>
+                      <span className="c2-sub">{plural(r.persons, 'Person', 'Personen')}</span>
+                    </td>
+                    <td className="num nowrap">
+                      <span className="c2-main strong">{fmtMoney(r.total)}</span>
+                      <span className={`c2-sub ${bal > 0.009 ? 'red' : bal < -0.009 ? 'amber' : ''}`}>
+                        {r.status === 'cancelled' ? 'storniert' : bal > 0.009 ? `${fmtMoney(bal)} offen` : bal < -0.009 ? `${fmtMoney(-bal)} Guthaben` : 'bezahlt'}
+                      </span>
+                    </td>
+                    <td className="ra-col">
+                      {st.isOpen ? (
+                        <button type="button" className="btn btn-sm ra" title="Rückgabe öffnen (F11)" onClick={(e) => { e.stopPropagation(); giveBack(r); }}><Undo2 size={15} /> Rücknehmen</button>
+                      ) : (
+                        <button type="button" className="btn btn-sm ra" title="Vertrag öffnen (Enter)" onClick={(e) => { e.stopPropagation(); open(r); }}>Öffnen <ChevronRight size={15} /></button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {!rows.length && (
+                <tr className="empty-row">
+                  <td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verträge in dieser Ansicht">{q || from || to ? 'Suche oder Zeitraum anpassen' : 'Oben einen anderen Filter wählen'}</EmptyState>}</td>
+                </tr>
+              )}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colSpan={3}>
+                    <span className="c2-main">{plural(rows.length, 'Vertrag', 'Verträge')}</span>
+                    <span className="c2-sub lst-keys">↑ ↓ wählen · Enter öffnet · F11 Rückgabe</span>
+                  </td>
+                  <td className="nowrap">{plural(sum.items, 'Artikel', 'Artikel')}</td>
+                  <td className="num nowrap">
+                    <span className="c2-main">{fmtMoney(sum.total)}</span>
+                    <span className={`c2-sub ${sum.open > 0.009 ? 'red' : ''}`}>{sum.open > 0.009 ? `${fmtMoney(sum.open)} offen` : 'alles bezahlt'}</span>
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

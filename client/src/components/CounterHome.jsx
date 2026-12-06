@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, UserPlus, CalendarPlus, PackageSearch, FileText, CalendarDays, Check, CornerDownLeft } from 'lucide-react';
+import { Search, UserPlus, CalendarPlus, PackageSearch, Check, Undo2, PackageCheck, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useApi, useDebounced } from '../lib/hooks.js';
-import { fmtTime, fmtWeekday, customerName, articleLabel, STATUS } from '../lib/format.js';
-import { Avatar, Kbd, beep, useToast } from './ui.jsx';
+import { useApi } from '../lib/hooks.js';
+import { useDrafts } from '../lib/drafts.js';
+import { fmtTime, customerName } from '../lib/format.js';
+import { toDate, isoDay, shortDay, since, until, useNow } from '../lib/when.js';
+import { Kbd, Segmented, useToast } from './ui.jsx';
+import { useUniSearch, UniResults, useTall, LIMITS_TALL, LIMITS_LOW } from './UniSearch.jsx';
+import TodayRow, { intoRows, rowKeys } from './TodayRow.jsx';
 
-const toDate = (s) => new Date(String(s).replace(' ', 'T'));
-const isoDay = (d) => d.toLocaleDateString('sv-SE');
-const OPEN_RENTAL = ['active', 'partial'];
+const OPEN_RES = ['open', 'confirmed'];
 
 function greeting(h) {
   if (h < 11) return 'Guten Morgen';
@@ -17,24 +19,12 @@ function greeting(h) {
   return 'Guten Abend';
 }
 
-/** Treffer der Suche zu einer flachen Liste (für ↑/↓) – Gruppen in fester Reihenfolge */
-function flatten(r, term) {
-  if (!r) return [];
-  const out = [];
-  r.customers.forEach((d) => out.push({ group: 'Kunden', kind: 'customer', d }));
-  // offene Verträge zuerst – die braucht die Theke (Rückgabe), abgeschlossene danach
-  [...r.rentals].sort((a, b) => OPEN_RENTAL.includes(b.status) - OPEN_RENTAL.includes(a.status)).forEach((d) => out.push({ group: 'Verträge', kind: 'rental', d }));
-  r.reservations.forEach((d) => out.push({ group: 'Reservierungen', kind: 'reservation', d }));
-  r.articles.forEach((d) => out.push({ group: 'Artikel', kind: 'article', d }));
-  if (!/^\d+$/.test(term)) out.push({ group: '', kind: 'new', d: { term } });
-  return out;
-}
-
 /**
- * Startzustand der Theke: ein großes Feld für alles (Scanner oder Tastatur) und darunter der heutige Tag –
- * Abholungen, Rückgaben, Überfälliges. Tippen zeigt sofort gruppierte Treffer an derselben Stelle.
+ * Startzustand der Theke: ein großes Feld für alles (Scanner oder Tastatur) und darunter EINE Liste „Heute“ –
+ * Verleihe in Arbeit, Abholungen, Rückgaben, Überfälliges. Tippen zeigt sofort gruppierte Treffer an derselben Stelle
+ * (gemeinsame Suche mit Strg+K: components/UniSearch.jsx).
  */
-export default function CounterHome({ onCustomer, onReservation, onArticle, onNewCustomer, onWithoutBarcode, inputRef }) {
+export default function CounterHome({ onCustomer, onReservation, onArticle, onNewCustomer, onWithoutBarcode, onResume, inputRef }) {
   const nav = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
@@ -42,152 +32,74 @@ export default function CounterHome({ onCustomer, onReservation, onArticle, onNe
   const ref = inputRef || ownRef;
   const [q, setQ] = useState('');
   const term = q.trim();
-  const dq = useDebounced(term, 150);
-  const [res, setRes] = useState(null);
-  const [resQ, setResQ] = useState('');
-  const [sel, setSel] = useState(0);
-  const [moved, setMoved] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const tall = useTall();
+  const s = useUniSearch(term, tall ? LIMITS_TALL : LIMITS_LOW);
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'reservations', 'articles']);
-
-  const search = async (t) => {
-    const [customers, rentals, reservations, articles] = await Promise.all([
-      api.get('/customers', { q: t, limit: 5 }),
-      api.get('/rentals', { q: t, limit: 5 }),
-      api.get('/reservations', { q: t }),
-      api.get('/articles', { q: t, limit: 5, all: 1 })
-    ]);
-    return { customers, rentals, reservations: reservations.slice(0, 4), articles };
-  };
-
-  useEffect(() => {
-    if (dq.length < 2) {
-      setRes(null);
-      setResQ('');
-      return;
-    }
-    let alive = true;
-    search(dq)
-      .then((r) => {
-        if (!alive) return;
-        setRes(r);
-        setResQ(dq);
-        setSel(0);
-        setMoved(false);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dq]);
-
-  const showing = term.length >= 2 && res && resQ === dq;
-  const items = useMemo(() => (showing ? flatten(res, resQ) : []), [showing, res, resQ]);
 
   const clear = () => {
     setQ('');
-    setRes(null);
-    setResQ('');
+    s.reset();
   };
 
-  const choose = async (it) => {
-    if (!it) return;
-    const d = it.d;
+  /** Aktion einer Trefferzeile auf der Theke ausführen */
+  const exec = async (go) => {
+    if (!go) return;
+    if (go.expand) return s.expand(go.expand);
     clear();
-    if (it.kind === 'customer') return onCustomer(d);
-    if (it.kind === 'reservation') return onReservation(d.id);
-    if (it.kind === 'rental') return nav(OPEN_RENTAL.includes(d.status) ? `/rueckgabe?vertrag=${d.id}` : `/vertraege/${d.id}`);
-    if (it.kind === 'article') {
+    if (go.path) return nav(go.path);
+    if (go.customer) return onCustomer(go.customer);
+    if (go.reservation) return onReservation(go.reservation);
+    if (go.create != null) return onNewCustomer(go.create);
+    if (go.article) {
       try {
-        return onArticle(await api.get(`/articles/barcode/${encodeURIComponent(d.barcode)}`), false);
+        return onArticle(await api.get(`/articles/barcode/${encodeURIComponent(go.article.barcode)}`), false);
       } catch (e) {
         return toast.error(e);
       }
     }
-    if (it.kind === 'new') return onNewCustomer(d.term);
   };
 
-  /** Enter: Scanner-Code (enthält Ziffern, kein Leerzeichen) zuerst als Barcode, sonst den markierten Treffer übernehmen */
-  const submit = async () => {
-    if (!term || busy) return;
-    if (moved && items[sel]) return choose(items[sel]);
-    setBusy(true);
-    try {
-      if (/\d/.test(term) && !/\s/.test(term)) {
-        try {
-          const a = await api.get(`/articles/barcode/${encodeURIComponent(term)}`);
-          clear();
-          return onArticle(a, true);
-        } catch (e) {
-          if (e.status !== 404) return toast.error(e);
-        }
+  /** Enter: Scanner-Code zuerst als Barcode (verliehen → Rückgabe mit sofort zurückgebuchtem Artikel), sonst Treffer */
+  const submit = (alt) =>
+    s.submit({
+      exec,
+      alt,
+      onCode: (a) => {
+        clear();
+        onArticle(a, true);
       }
-      if (showing && resQ === term) return choose(items[sel]);
-      const r = await search(term);
-      const list = flatten(r, term);
-      const real = list.filter((x) => x.kind !== 'new');
-      setRes(r);
-      setResQ(term);
-      setSel(0);
-      if (real.length === 1) return choose(real[0]);
-      if (!real.length) {
-        beep(220, 200);
-        if (!list.length) toast.error(`Nichts gefunden für „${term}“`);
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   const onKey = (e) => {
-    if (e.key === 'ArrowDown' && items.length) {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && s.move(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+    else if (e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
-      setMoved(true);
-      setSel((s) => Math.min(items.length - 1, s + 1));
-    } else if (e.key === 'ArrowUp' && items.length) {
-      e.preventDefault();
-      setMoved(true);
-      setSel((s) => Math.max(0, s - 1));
+      submit(true);
     } else if (e.key === 'Escape' && q) {
       e.preventDefault();
       clear();
     }
   };
 
-  useEffect(() => {
-    if (moved) document.querySelector('.sr-item.sel')?.scrollIntoView({ block: 'nearest' });
-  }, [sel, moved]);
-
-  /* ---------- Heute ---------- */
-  const now = new Date();
-  const today = isoDay(now);
-  const tomorrow = isoDay(new Date(now.getTime() + 86400000));
-  const pickups = dash?.pickups || [];
-  const pickToday = pickups.filter((r) => r.start_at.slice(0, 10) <= today);
-  const pickTomorrow = pickups.filter((r) => r.start_at.slice(0, 10) === tomorrow);
-  const due = dash?.dueList || [];
-  const dueToday = due.filter((r) => toDate(r.end_at) >= now);
-  const overdue = due.filter((r) => toDate(r.end_at) < now);
+  /* ---------- Kopf ---------- */
+  const now = useNow();
   const kpi = dash?.kpi;
-
   const dateLine = now.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
   const first = String(user?.display_name || '').split(' ')[0];
 
-  let lastGroup = null;
   return (
     <div className="home">
-      <div className="home-hero">
+      <div className="home-hero with-peaks">
         <div className="home-date">{dateLine}{kpi ? <> · <span>{kpi.items_out} Artikel unterwegs</span> · <span>{kpi.open_rentals} offene Verträge</span></> : null}</div>
         <h1 className="home-title">{greeting(now.getHours())}{first ? `, ${first}` : ''}</h1>
 
-        <form className={`uni ${showing ? 'open' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }} role="search">
+        <form className={`uni ${s.showing ? 'open' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(false); }} role="search">
           <Search size={24} strokeWidth={2} className="uni-ico" />
           <input
             ref={ref}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            onKeyDown={onKey}
+            onKeyDown={(e) => intoRows(e) || onKey(e)}
             autoFocus
             autoComplete="off"
             spellCheck={false}
@@ -197,7 +109,7 @@ export default function CounterHome({ onCustomer, onReservation, onArticle, onNe
           {q ? <button type="button" className="uni-clear" onClick={clear} title="Leeren (Esc)">Leeren</button> : <Kbd>Enter</Kbd>}
         </form>
 
-        {!showing && (
+        {!s.showing && (
           <div className="quick">
             <button type="button" className="quick-btn" onClick={() => onNewCustomer('')}><UserPlus size={17} /> Neuer Kunde</button>
             <button type="button" className="quick-btn" onClick={() => nav('/reservierungen?neu=1')}><CalendarPlus size={17} /> Reservierung anlegen</button>
@@ -206,161 +118,144 @@ export default function CounterHome({ onCustomer, onReservation, onArticle, onNe
         )}
       </div>
 
-      {showing ? (
+      {s.showing ? (
         <div className="results" role="listbox" aria-label="Treffer">
-          {items.map((it, i) => {
-            const head = it.group !== lastGroup && it.group ? <div className="sr-group">{it.group}</div> : null;
-            lastGroup = it.group;
-            return (
-              <div key={`${it.kind}-${it.d.id ?? i}`}>
-                {head}
-                <ResultRow it={it} sel={i === sel} onHover={() => setSel(i)} onPick={() => choose(it)} />
-              </div>
-            );
-          })}
-          {items.length === 1 && items[0].kind === 'new' && <div className="sr-none">Kein Kunde, Vertrag, Artikel oder keine Reservierung gefunden.</div>}
-          {!items.length && <div className="sr-none">Nichts gefunden für „{term}“ – Barcode prüfen oder anders suchen.</div>}
+          <UniResults items={s.items} sel={s.sel} setSel={s.setSel} exec={exec} follow={s.moved} term={term} />
         </div>
       ) : (
-        <div className="agenda">
-          <AgendaList
-            title="Heute abholen"
-            count={pickToday.length}
-            empty="Keine Abholungen mehr offen"
-            rows={pickToday.map((r) => {
-              const late = r.start_at.slice(0, 10) < today;
-              return {
-                key: `p${r.id}`,
-                name: customerName(r),
-                meta: `${r.qty} Artikel · ${r.reservation_no}${r.hotel ? ` · ${r.hotel}` : ''}`,
-                time: late ? fmtWeekday(r.start_at).replace(',', '') : fmtTime(r.start_at),
-                tone: late ? 'warn' : '',
-                hint: late ? 'Abholung war ' + fmtWeekday(r.start_at) + ', ' + fmtTime(r.start_at) : 'Abholung ' + fmtTime(r.start_at),
-                action: 'Ausgeben',
-                go: () => onReservation(r.id)
-              };
-            })}
-            after={pickTomorrow.length > 0 && (
-              <>
-                <div className="ag-sub">Morgen</div>
-                {pickTomorrow.map((r) => (
-                  <AgendaRow key={`t${r.id}`} quiet name={customerName(r)} meta={`${r.qty} Artikel · ${r.reservation_no}`} time={fmtTime(r.start_at)} action="Ausgeben" go={() => onReservation(r.id)} />
-                ))}
-              </>
-            )}
-          />
-          <AgendaList
-            title="Heute zurück"
-            count={dueToday.length}
-            empty="Heute ist nichts mehr fällig"
-            rows={dueToday.map((r) => ({
-              key: `d${r.id}`,
-              name: customerName(r),
-              meta: `${r.contract_no} · ${r.items_out} Artikel`,
-              time: fmtTime(r.end_at),
-              action: 'Rücknahme',
-              go: () => nav(`/rueckgabe?vertrag=${r.id}`)
-            }))}
-          />
-          <AgendaList
-            title="Überfällig"
-            tone="danger"
-            count={overdue.length}
-            empty="Nichts überfällig"
-            rows={overdue.map((r) => ({
-              key: `o${r.id}`,
-              name: customerName(r),
-              meta: `${r.contract_no} · ${r.items_out} Artikel offen`,
-              time: r.end_at.slice(0, 10) === today ? `seit ${fmtTime(r.end_at)}` : `seit ${fmtWeekday(r.end_at).replace(',', '')}`,
-              tone: 'danger',
-              action: 'Rücknahme',
-              go: () => nav(`/rueckgabe?vertrag=${r.id}`)
-            }))}
-          />
-        </div>
+        <TodayList now={now} dash={dash} onReservation={onReservation} onResume={onResume} backTo={() => ref.current?.focus()} />
       )}
     </div>
   );
 }
 
-function AgendaList({ title, count, rows, empty, tone, after }) {
+/* =====================================================================
+   „Heute“: eine verankerte Liste – In Arbeit, Abholungen, Rückgaben, Überfälliges; Morgen leise am Ende
+   ===================================================================== */
+
+function TodayList({ now, dash, onReservation, onResume, backTo }) {
+  const nav = useNavigate();
+  const [filter, setFilter] = useState('all');
+  const { list: drafts } = useDrafts();
+  const today = isoDay(now);
+  const tomorrow = isoDay(new Date(now.getTime() + 86400000));
+  // Abholungen über /reservations (mit Kurzinhalt „Ski Standard ×1“), Rückgaben aus dem Dashboard
+  const { data: resv } = useApi('/reservations', { to: tomorrow }, ['reservations']);
+
+  const rows = [];
+  for (const r of dash?.dueList || []) {
+    const at = toDate(r.end_at);
+    const late = at < now;
+    const n = r.items_out;
+    rows.push({
+      key: `r${r.id}`, type: 'return', late, at, tone: late ? 'danger' : '',
+      name: customerName(r),
+      when: r.end_at.slice(0, 10) !== today ? shortDay(at) : late ? 'überfällig' : 'heute',
+      kind: late ? `Rückgabe überfällig ${since(at, now)}` : `Rückgabe ${until(at, now)}`,
+      detail: `${r.contract_no} · ${n} Artikel ${late ? 'offen' : ''}`.trim(),
+      phone: r.phone, hotel: r.hotel,
+      action: 'Rücknehmen', icon: Undo2,
+      go: () => nav(`/rueckgabe?vertrag=${r.id}`)
+    });
+  }
+  for (const r of resv || []) {
+    const day = r.start_at.slice(0, 10);
+    if (day > tomorrow || !OPEN_RES.includes(r.status)) continue;
+    const at = toDate(r.start_at);
+    const late = at < now;
+    const soon = day === tomorrow;
+    rows.push({
+      key: `s${r.id}`, type: 'pickup', late, soon, at, tone: late ? 'warn' : '',
+      name: customerName(r),
+      when: soon ? 'morgen' : day !== today ? shortDay(at) : late ? 'verspätet' : 'heute',
+      kind: soon ? 'Abholung morgen' : late ? `Abholung verspätet ${since(at, now)}` : `Abholung ${until(at, now)}`,
+      detail: `${r.reservation_no} · ${r.summary || `${r.qty} Artikel`}`,
+      phone: r.phone, hotel: r.hotel,
+      action: 'Ausgeben', icon: PackageCheck,
+      go: () => onReservation(r.id)
+    });
+  }
+  // dringend zuerst: überfällige Rückgaben, verspätete Abholungen, dann der Tag nach Uhrzeit
+  const rank = (e) => (e.late ? (e.type === 'return' ? 0 : 1) : 2);
+  // bei gleicher Uhrzeit nach Vertrags-/Reservierungsnummer – wie in der Rückgabe
+  rows.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.detail.localeCompare(b.detail));
+
+  const todays = rows.filter((e) => !e.soon);
+  const later = rows.filter((e) => e.soon);
+  const counts = {
+    all: todays.length,
+    pickup: todays.filter((e) => e.type === 'pickup').length,
+    return: todays.filter((e) => e.type === 'return').length,
+    late: todays.filter((e) => e.type === 'return' && e.late).length
+  };
+  const shown = todays.filter((e) => filter === 'all' || (filter === 'late' ? e.type === 'return' && e.late : e.type === filter));
+  const showLater = later.length > 0 && (filter === 'all' || filter === 'pickup');
+  const loaded = !!dash && !!resv;
+
   return (
-    <section className={`ag surface ${tone ? 'ag-' + tone : ''}`}>
-      <header className="ag-head">
-        <h2>{title}</h2>
-        <span className={`ag-count ${count && tone ? tone : ''}`}>{count}</span>
-      </header>
-      <div className="ag-body">
-        {rows.map((r) => <AgendaRow key={r.key} {...r} />)}
-        {!rows.length && (
-          <div className="ag-empty"><span className="ag-ok"><Check size={16} strokeWidth={2.4} /></span>{empty}</div>
+    <section className="today surface">
+      <header className="td-head">
+        <h2>Heute <span>· {counts.all ? `${counts.all} ${counts.all === 1 ? 'Vorgang' : 'Vorgänge'} offen` : loaded ? 'alles erledigt' : '…'}</span></h2>
+        {counts.all > 0 && (
+          <Segmented value={filter} onChange={setFilter} items={[
+            ['all', 'Alle', counts.all],
+            ['pickup', 'Abholungen', counts.pickup],
+            ['return', 'Rückgaben', counts.return],
+            ['late', 'Überfällig', counts.late, 'red']
+          ]} />
         )}
-        {after}
+        <Availability cats={dash?.utilization} />
+      </header>
+
+      <div className="td-body scroll-fade" onKeyDown={(e) => rowKeys(e, backTo)}>
+        {drafts.map((d) => (
+          <TodayRow
+            key={`d${d.id}`}
+            tone="draft"
+            time={fmtTime(new Date(d.at))}
+            when="in Arbeit"
+            name={d.name}
+            kind="Verleih in Arbeit"
+            detail={[`${d.items} Artikel`, d.persons > 1 && `${d.persons} Personen`, d.reservation_no].filter(Boolean).join(' · ')}
+            action="Fortsetzen" icon={ArrowRight}
+            go={() => onResume(d.id)}
+          />
+        ))}
+        {shown.map((e) => <TodayRow key={e.key} {...e} time={fmtTime(e.at)} />)}
+        {loaded && !shown.length && (
+          <div className="td-empty">
+            <span className="td-ok"><Check size={18} strokeWidth={2.4} /></span>
+            <span><b>{counts.all ? 'Nichts in dieser Ansicht' : 'Heute ist nichts mehr offen'}</b>Neue Abholungen und fällige Rückgaben erscheinen hier von selbst.</span>
+          </div>
+        )}
+        {showLater && (
+          <>
+            <div className="td-sub">Morgen <span>· {later.length} {later.length === 1 ? 'Abholung' : 'Abholungen'}</span></div>
+            {later.map((e) => <TodayRow key={e.key} {...e} time={fmtTime(e.at)} quiet />)}
+          </>
+        )}
       </div>
     </section>
   );
 }
 
-function AgendaRow({ name, meta, time, tone, action, go, quiet, hint }) {
+/** „Jetzt frei“: eine leise Zeile – die gefragtesten Kategorien (meist verliehen), frei/gesamt */
+function Availability({ cats }) {
+  const top = (cats || [])
+    .map((c, i) => ({ ...c, i }))
+    .filter((c) => c.total > 0)
+    .sort((a, b) => b.rented - a.rented || a.i - b.i)
+    .slice(0, 5)
+    .sort((a, b) => a.i - b.i);
+  if (!top.length) return null;
   return (
-    <button type="button" className={`ag-row ${quiet ? 'quiet' : ''}`} onClick={go} title={hint}>
-      <span className="ag-main">
-        <b>{name}</b>
-        <span>{meta}</span>
-      </span>
-      <span className={`ag-time ${tone || ''}`}>{time}</span>
-      <span className="ag-go">{action} →</span>
-    </button>
-  );
-}
-
-function ResultRow({ it, sel, onHover, onPick }) {
-  const d = it.d;
-  let icon;
-  let title;
-  let sub;
-  let side = null;
-  let hint;
-  if (it.kind === 'customer') {
-    icon = <Avatar name={customerName(d)} size={38} />;
-    title = <>{customerName(d)}{d.blocked ? <span className="pill danger">gesperrt</span> : null}</>;
-    sub = [d.customer_no, d.phone, d.hotel, d.city].filter(Boolean).join(' · ');
-    side = d.open_rentals > 0 ? <span className="sr-side">{d.open_rentals} offen</span> : null;
-    hint = 'Verleih starten';
-  } else if (it.kind === 'reservation') {
-    icon = <span className="sr-ico"><CalendarDays size={18} /></span>;
-    title = <>{customerName(d)} <span className="sr-no">{d.reservation_no}</span></>;
-    sub = `Abholung ${fmtWeekday(d.start_at)} ${fmtTime(d.start_at)} · ${d.qty} Artikel${d.summary ? ` · ${d.summary}` : ''}`;
-    hint = 'Ausgeben';
-  } else if (it.kind === 'rental') {
-    const open = OPEN_RENTAL.includes(d.status);
-    const over = open && toDate(d.end_at) < new Date();
-    icon = <span className="sr-ico"><FileText size={18} /></span>;
-    title = <>{customerName(d)} <span className="sr-no">{d.contract_no}</span></>;
-    sub = `${open ? 'Rückgabe bis' : 'Bis'} ${fmtWeekday(d.end_at)} ${fmtTime(d.end_at)} · ${d.items} Artikel`;
-    side = <span className={`pill ${over ? 'danger' : open ? 'accent' : ''}`}>{over ? 'überfällig' : STATUS[d.status]?.[0] || d.status}</span>;
-    hint = open ? 'Rücknahme' : 'Ansehen';
-  } else if (it.kind === 'article') {
-    icon = <span className="sr-ico sr-cat" style={{ '--c': d.category_color }}><i /></span>;
-    title = <>{articleLabel(d) || d.category_name} <span className="sr-no">{d.barcode}</span></>;
-    sub = d.category_name;
-    side = <span className={`pill ${d.status === 'available' ? 'ok' : d.status === 'rented' ? 'accent' : 'warn'}`}>{STATUS[d.status]?.[0] || d.status}</span>;
-    hint = d.status === 'available' ? 'Verleihen' : d.status === 'rented' ? 'Rücknahme' : 'Ansehen';
-  } else {
-    icon = <span className="sr-ico sr-new"><UserPlus size={18} /></span>;
-    title = d.term ? <>Neuen Kunden „{d.term}“ anlegen</> : 'Neuen Kunden anlegen';
-    sub = 'Kunde ist noch nicht im System';
-    hint = 'Anlegen';
-  }
-  return (
-    <div className={`sr-item ${sel ? 'sel' : ''} ${it.kind === 'new' ? 'sr-new-row' : ''}`} role="option" aria-selected={sel} onMouseEnter={onHover} onMouseDown={(e) => e.preventDefault()} onClick={onPick}>
-      {icon}
-      <span className="sr-main">
-        <b>{title}</b>
-        {sub && <span>{sub}</span>}
-      </span>
-      {side}
-      <span className="sr-hint">{hint} <CornerDownLeft size={14} /></span>
+    <div className="td-avail" title="Jetzt frei / gesamt">
+      <span className="td-avail-l">Jetzt frei</span>
+      {top.map((c) => (
+        <span key={c.id} className={`td-av ${!c.available ? 'none' : c.available / c.total <= 0.25 ? 'low' : ''}`}>
+          {c.name} <b>{c.available}</b>/{c.total}
+        </span>
+      ))}
     </div>
   );
 }

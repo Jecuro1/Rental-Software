@@ -16,14 +16,16 @@ function niceTicks(max) {
 }
 
 /** Schlankes Säulendiagramm ohne externe Bibliothek: Grundlinie, Hilfslinien mit Beträgen, Wert über der Säule */
-export function BarChart({ data, x = 'day', y = 'amount', height = 260, color = 'var(--primary)', format = fmtMoney, labelFn }) {
-  if (!data?.length) return <div className="empty">Noch keine Daten</div>;
+export function BarChart({ data, x = 'day', y = 'amount', height = 260, format = fmtMoney, labelFn }) {
+  if (!data?.length) return <div className="chart-empty">Noch keine Daten</div>;
   const val = (d) => Number(d?.[y]) || 0;
   const max = Math.max(...data.map(val), 1);
   const ticks = niceTicks(max);
   const top = Math.max(max, ticks.at(-1) || 0);
   // Wert über der Säule, wenn Platz ist: wenige Tage, oder keine Nachbarsäule, oder der höchste Wert
   const showVal = (i) => val(data[i]) > 0 && (data.length <= 16 || (!(val(data[i - 1]) > 0) && !(val(data[i + 1]) > 0)) || val(data[i]) === max);
+  // viele Tage: schmalere Abstände, damit die Säulen sichtbar bleiben
+  const gap = data.length > 90 ? 1 : data.length > 40 ? 2 : 4;
   return (
     <div className="bchart" style={{ height }}>
       <div className="bchart-plot">
@@ -31,11 +33,11 @@ export function BarChart({ data, x = 'day', y = 'amount', height = 260, color = 
         {ticks.map((t) => (
           <div key={t} className="bchart-tick" style={{ bottom: `${(t / top) * 100}%` }}><span>{shortMoney(t)}</span></div>
         ))}
-        <div className="bchart-bars">
+        <div className="bchart-bars" style={{ gap }}>
           {data.map((d, i) => (
             <div key={i} className="bchart-slot" title={`${labelFn ? labelFn(d[x]) : d[x]}: ${format(val(d))}`}>
               {val(d) > 0 && (
-                <i style={{ height: `${(val(d) / top) * 100}%`, background: color }}>
+                <i style={{ height: `${(val(d) / top) * 100}%` }}>
                   {showVal(i) && <em>{shortMoney(val(d))}</em>}
                 </i>
               )}
@@ -56,7 +58,7 @@ export function BarLabels({ data, x = 'day', labelFn }) {
   return (
     <div className="row bar-labels">
       {data.map((d, i) => (
-        <div key={i} className="muted small" style={{ flex: 1, textAlign: 'center', visibility: shown(i) ? 'visible' : 'hidden' }}>
+        <div key={i} style={{ visibility: shown(i) ? 'visible' : 'hidden' }}>
           {labelFn ? labelFn(d[x]) : d[x]}
         </div>
       ))}
@@ -64,19 +66,25 @@ export function BarLabels({ data, x = 'day', labelFn }) {
   );
 }
 
-/** Horizontale Balken (z.B. Umsatz je Kategorie) */
-export function HBars({ data, label = 'name', value = 'revenue', color = 'color', format = fmtMoney }) {
+/**
+ * Horizontale Balken (z.B. Umsatz je Kategorie): Name, Anteil und Betrag in einer Zeile, darunter ein feiner Balken.
+ * Farbe nur, wenn die Daten eine eigene haben (Kategorien) – sonst die Akzentfarbe.
+ */
+export function HBars({ data, label = 'name', value = 'revenue', color = 'color', format = fmtMoney, empty = 'Keine Daten im Zeitraum' }) {
+  if (!data?.length) return <div className="chart-empty">{empty}</div>;
   const max = Math.max(...data.map((d) => d[value] || 0), 1);
+  const total = data.reduce((s, d) => s + (d[value] || 0), 0);
   return (
-    <div className="col gap">
+    <div className="hbars">
       {data.map((d, i) => (
-        <div key={i}>
-          <div className="row between small">
-            <span className="strong">{d[label]}</span>
-            <span>{format(d[value])}</span>
+        <div key={i} className="hb">
+          <div className="hb-t">
+            <span className="hb-n">{d[label]}</span>
+            {total > 0 && data.length > 1 && <small>{Math.round(((d[value] || 0) / total) * 100)} %</small>}
+            <b>{format(d[value])}</b>
           </div>
-          <div className="bar mt" style={{ marginTop: 5 }}>
-            <i style={{ width: `${((d[value] || 0) / max) * 100}%`, background: d[color] || 'var(--primary)' }} />
+          <div className="bar">
+            <i style={{ width: `${((d[value] || 0) / max) * 100}%`, background: d[color] || undefined }} />
           </div>
         </div>
       ))}

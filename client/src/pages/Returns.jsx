@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, Wrench, FileText, X, CheckCheck, ScanLine } from 'lucide-react';
+import { AlertTriangle, Check, FileText, X, CheckCheck, ScanLine, Undo2 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtDateTime, fmtTime, customerName, articleLabel, STATUS } from '../lib/format.js';
+import { fmtMoney, fmtTime, customerName } from '../lib/format.js';
+import { toDate, isoDay, dayDiff, dayWord, since, until, dayTime, stamp, dueText, useNow } from '../lib/when.js';
 import { Input, ScanInput, beep, useToast, PayMethodPicker, Segmented, Kbd, Avatar } from '../components/ui.jsx';
-
-const today = () => new Date().toLocaleDateString('sv-SE');
-const isOver = (r) => new Date(r.end_at.replace(' ', 'T')) < new Date();
-
+import TodayRow, { intoRows, rowKeys } from '../components/TodayRow.jsx';
+import ItemLine, { groupByPerson } from '../components/ItemLine.jsx';
+import { MoneyRows, DepositInfo, PaymentList, hasDeposit, depositType } from '../components/RentalMoney.jsx';
 
 export default function Returns() {
   const toast = useToast();
   const nav = useNavigate();
+  const now = useNow();
   const scanRef = useRef(null);
   const [rental, setRental] = useState(null);
   const [damage, setDamage] = useState({ on: false, note: '', fee: '' });
@@ -47,6 +48,11 @@ export default function Returns() {
     } else loadRental(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
+
+  // zuletzt zurückgebuchte Zeile in den sichtbaren Bereich holen (lange Familienverträge)
+  useEffect(() => {
+    if (flash) document.querySelector(`[data-il="${flash}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [flash]);
 
   const refocus = () => setTimeout(() => scanRef.current?.focus(), 30);
   const reset = () => {
@@ -94,7 +100,7 @@ export default function Returns() {
         else if (list.length > 1) {
           setFilter('all');
           setQ(code);
-          toast(`${list.length} Verträge gefunden – bitte links wählen`);
+          toast(`${list.length} Verträge gefunden – bitte unten wählen`);
         } else {
           beep(220, 200);
           toast.error(`Nichts gefunden für „${code}“`);
@@ -132,16 +138,13 @@ export default function Returns() {
     }
   };
 
-  /* ---------- Liste links ---------- */
+  /* ---------- offene Verträge (Startzustand) ---------- */
   const lists = useMemo(() => {
-    const all = (openList || []).slice().sort((a, b) => a.end_at.localeCompare(b.end_at));
-    const t = today();
-    return {
-      due: all.filter((r) => r.end_at.slice(0, 10) === t || isOver(r)),
-      overdue: all.filter(isOver),
-      all,
-    };
-  }, [openList]);
+    const all = (openList || []).slice().sort((a, b) => a.end_at.localeCompare(b.end_at) || String(a.contract_no).localeCompare(String(b.contract_no)));
+    const t = isoDay(now);
+    const over = (r) => toDate(r.end_at) < now;
+    return { due: all.filter((r) => r.end_at.slice(0, 10) === t || over(r)), overdue: all.filter(over), all };
+  }, [openList, now]);
   // ist heute nichts mehr fällig → gleich alle offenen zeigen
   const autoAll = useRef(false);
   useEffect(() => {
@@ -156,26 +159,20 @@ export default function Returns() {
     if (!s) return src;
     return src.filter((r) => [r.contract_no, r.first_name, r.last_name, r.hotel, r.phone].some((v) => String(v || '').toLowerCase().includes(s)));
   }, [lists, filter, q]);
+  const itemsOut = lists.all.reduce((t, r) => t + r.items_out, 0);
 
-  /* ---------- Vertrag rechts ---------- */
+  /* ---------- Vertrag ---------- */
   const items = rental?.items || [];
   const open = items.filter((i) => !i.returned_at);
   const back = items.length - open.length;
   const allBack = !!rental && open.length === 0;
   const due = rental ? Math.max(0, rental.balance) : 0;
   const refund = !!rental && rental.balance < -0.009 && rental.status !== 'cancelled';
-  const depositOpen = !!rental && rental.deposit > 0 && !rental.deposit_returned;
-  const finished = rental && allBack && due <= 0.009 && !refund && !depositOpen;
+  const depositOpen = hasDeposit(rental) && !rental.deposit_returned;
+  // genau EIN nächster Schritt ist betont: kassieren / erstatten → Kaution → nächster Kunde
+  const next = !rental ? null : due > 0.009 ? 'pay' : refund ? 'refund' : allBack && depositOpen ? 'deposit' : allBack ? 'done' : null;
   const change = method === 'bar' && given ? Number(given) - due : null;
-  // Artikel nach Personen gruppiert (Reihenfolge wie im Vertrag)
-  const groups = useMemo(() => {
-    if (!rental) return [];
-    const g = (rental.persons || []).map((p) => [p.id, p.name || 'Person', items.filter((i) => i.person_id === p.id)]);
-    const rest = items.filter((i) => !(rental.persons || []).some((p) => p.id === i.person_id));
-    if (rest.length) g.push([0, 'Weitere Artikel', rest]);
-    return g.filter(([, , l]) => l.length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rental]);
+  const groups = useMemo(() => groupByPerson(rental), [rental]);
 
   const pay = () => act(() => api.post(`/rentals/${rental.id}/pay`, { amount: due, method }), `${fmtMoney(due)} kassiert`);
   const payBack = () => act(() => api.post(`/rentals/${rental.id}/pay`, { amount: rental.balance, method }), 'Guthaben erstattet');
@@ -201,12 +198,25 @@ export default function Returns() {
     return () => window.removeEventListener('keydown', h);
   });
 
-  return (
-    <div className={`theke ret ${rental ? 'rental' : 'ret-idle'}`}>
-      {!rental ? (
-        <div className="home ret-home">
+  /** ↓ aus dem leeren Feld in die Liste, Esc leert das Feld */
+  const onFieldKey = (e) => {
+    if (intoRows(e)) return;
+    if (e.key === 'Escape' && q) {
+      e.preventDefault();
+      setQ('');
+    }
+  };
+
+  if (!rental) {
+    const dateLine = now.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
+    return (
+      <div className="theke">
+        <div className="home">
           <div className="home-hero">
-            <div className="home-date">Artikel scannen – der Vertrag öffnet sich, der Artikel ist sofort zurückgebucht.</div>
+            <div className="home-date">
+              {dateLine}
+              {openList ? <> · <span>{lists.due.length} heute fällig</span>{lists.overdue.length ? <> · <span>{lists.overdue.length} überfällig</span></> : null}</> : null}
+            </div>
             <h1 className="home-title">Rückgabe</h1>
             <form className={`uni ${damage.on ? 'dmg' : ''}`} onSubmit={(e) => { e.preventDefault(); const code = q.trim(); if (!code) return; setQ(''); onScan(code); }} role="search">
               <ScanLine size={24} strokeWidth={2} className="uni-ico" />
@@ -214,11 +224,12 @@ export default function Returns() {
                 ref={scanRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onKeyDown={onFieldKey}
                 autoFocus
                 autoComplete="off"
                 spellCheck={false}
-                className="searchbox-like"
                 placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Artikel scannen – oder Vertrag, Name, Telefon'}
+                title="Ein gescannter Artikel wird sofort zurückgebucht, der Vertrag öffnet sich"
                 aria-label="Artikel scannen oder Vertrag suchen"
               />
               {q ? <button type="button" className="uni-clear" onClick={() => setQ('')}>Leeren</button> : <Kbd>Enter</Kbd>}
@@ -226,173 +237,168 @@ export default function Returns() {
             <DamageBar damage={damage} setDamage={setDamage} toggle={toggleDamage} />
           </div>
 
-          <section className="surface lst ret-list">
-            <header className="lst-head">
-              <h2>Offene Verträge</h2>
+          <section className="today surface">
+            <header className="td-head">
+              <h2>Offene Verträge <span>· {q.trim() ? `Treffer für „${q.trim()}“` : `${itemsOut} Artikel unterwegs`}</span></h2>
               <Segmented value={filter} onChange={setFilter} items={[['due', 'Heute fällig', lists.due.length], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />
             </header>
-            <div className="lst-body">
-              {rows.map((r) => {
-                const over = isOver(r);
-                const bal = r.total - r.paid;
-                return (
-                  <button type="button" key={r.id} className="lrow" onClick={() => loadRental(r.id)}>
-                    <Avatar name={customerName(r)} size={38} />
-                    <span className="lrow-main"><b>{customerName(r)}</b><span>{r.contract_no}{r.hotel ? ` · ${r.hotel}` : ''}{r.phone ? ` · ${r.phone}` : ''}</span></span>
-                    <span className="lrow-col">{r.items_out} von {r.items} offen</span>
-                    <span className={`lrow-col ${bal > 0.009 ? 'danger strong' : 'dim'}`}>{bal > 0.009 ? `${fmtMoney(bal)} offen` : 'bezahlt'}</span>
-                    <span className={`lrow-time ${over ? 'danger' : ''}`}>{r.end_at.slice(0, 10) === today() ? `heute ${fmtTime(r.end_at)}` : fmtDateTime(r.end_at)}</span>
-                  </button>
-                );
-              })}
-              {!rows.length && (
-                <div className="lst-empty">{q ? `Keine offenen Verträge zu „${q}“` : filter === 'due' ? 'Heute ist nichts mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'}</div>
+            <div className="td-body scroll-fade" onKeyDown={(e) => rowKeys(e, () => scanRef.current?.focus())}>
+              {rows.map((r) => <TodayRow key={r.id} {...openRow(r, now)} go={() => loadRental(r.id)} />)}
+              {openList && !rows.length && (
+                <div className="td-empty">
+                  <span className="td-ok"><Check size={18} strokeWidth={2.4} /></span>
+                  <span>
+                    <b>{q.trim() ? `Keine offenen Verträge zu „${q.trim()}“` : filter === 'due' ? 'Heute ist nichts mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'}</b>
+                    Artikel einfach scannen – der passende Vertrag öffnet sich.
+                  </span>
+                </div>
               )}
             </div>
           </section>
         </div>
-      ) : (
-        <>
-          <div className="r-main">
-            <header className="cbar surface">
-              <div className="cbar-who">
-                <Avatar name={customerName(rental.customer)} size={46} />
-                <div className="cbar-txt">
-                  <div className="cbar-name">
-                    <b>{customerName(rental.customer)}</b>
-                    <span className="sr-no">{rental.contract_no}</span>
-                    {rental.overdue ? <span className="pill danger">überfällig</span> : <StatusPill status={rental.status} />}
-                  </div>
-                  <div className="cbar-meta">
-                    {[rental.customer?.phone, rental.customer?.hotel, `${rental.persons?.length || 0} ${rental.persons?.length === 1 ? 'Person' : 'Personen'}`].filter(Boolean).join('  ·  ')}
-                  </div>
-                  {rental.notes && <div className="cbar-note"><AlertTriangle size={14} /> {rental.notes}</div>}
-                </div>
-              </div>
-              <div className="period ret-period">
-                <div className="period-static">
-                  <span className="pb-l">Ausgabe {fmtDateTime(rental.start_at)}</span>
-                  <span className={`pb-v ${rental.overdue ? 'danger' : ''}`}>Rückgabe bis {fmtDateTime(rental.end_at)} · {rental.days} {rental.days === 1 ? 'Tag' : 'Tage'}</span>
-                </div>
-                <button type="button" className="btn btn-soft" onClick={() => nav(`/vertraege/${rental.id}`)} title="Vertrag öffnen"><FileText size={16} /> Vertrag</button>
-                <button type="button" className="icon-btn soft" onClick={reset} title="Schließen – nächster Kunde (Esc)"><X size={20} /></button>
-              </div>
-            </header>
+      </div>
+    );
+  }
 
-            <section className="cart surface">
-              <div className="cart-scan">
-                <ScanInput ref={scanRef} big onScan={onScan} placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Nächsten Artikel scannen'} />
-                <button type="button" className={`btn btn-soft btn-lg ${damage.on ? 'on-warn' : ''}`} onClick={toggleDamage} title="Nächsten Artikel als beschädigt erfassen">
-                  <AlertTriangle size={16} /> {damage.on ? 'Schaden: an' : 'Schaden'}
-                </button>
-              </div>
-              {damage.on && <DamageBar damage={damage} setDamage={setDamage} inline />}
+  const late = !allBack && toDate(rental.end_at) < now;
+  const persons = rental.persons?.length || 0;
+  // Zuschläge nur benennen – Beträge stehen darunter in der Abrechnung
+  const extra = [rental.late_fee > 0 && 'Verspätung', rental.damage_fee > 0 && 'Schaden'].filter(Boolean).join(' und ');
+  const extraOnly = due <= (rental.late_fee || 0) + (rental.damage_fee || 0) + 0.009;
 
-              <div className="ret-progress">
-                <div className="rp-txt"><b>{back} von {items.length}</b> zurück</div>
-                <div className="rp-bar"><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%` }} /></div>
-                {open.length > 0 && (
-                  <button type="button" className="btn btn-soft" disabled={busy} onClick={returnAll} title={`Alle ${open.length} offenen Artikel zurücknehmen (F10)`}>
-                    <CheckCheck size={16} /> Alle zurück <kbd className="kbd">F10</kbd>
-                  </button>
-                )}
-              </div>
+  return (
+    <div className="theke rental">
+      <div className="r-main">
+        <header className="cbar surface">
+          <div className="cbar-who">
+            <Avatar name={customerName(rental.customer)} size={44} />
+            <div className="cbar-name">
+              <b title={customerName(rental.customer)}>{customerName(rental.customer)}</b>
+              <span className="sr-no">{rental.contract_no}</span>
+            </div>
+            <div className="cbar-meta">
+              {[rental.customer?.phone, rental.customer?.hotel, persons > 1 ? `${persons} Personen` : null].filter(Boolean).join('  ·  ') || 'keine Kontaktdaten'}
+            </div>
+            {rental.notes && <div className="cbar-note" title={rental.notes}><AlertTriangle size={14} /> <span>{rental.notes}</span></div>}
+          </div>
+          <div className="period">
+            <div className="period-static">
+              <span className="pb-l">Ausgabe {dayTime(rental.start_at, now)} · {rental.days} {rental.days === 1 ? 'Tag' : 'Tage'}</span>
+              <span className={`pb-v ${allBack ? 'ok' : late ? 'danger' : ''}`}>
+                {allBack ? `alles zurück${rental.closed_at ? ` · ${stamp(rental.closed_at, now)}` : ''}` : dueText(rental.end_at, now)}
+              </span>
+            </div>
+            <button type="button" className="btn btn-soft" onClick={() => nav(`/vertraege/${rental.id}`)} title="Vertrag öffnen"><FileText size={16} /> Vertrag</button>
+            <button type="button" className="icon-btn soft" onClick={reset} title="Schließen – nächster Kunde (Esc)"><X size={20} /></button>
+          </div>
+        </header>
 
-              <div className="cart-body">
-                {groups.map(([pid, name, list]) => (
-                  <section className="psec static" key={pid}>
-                    <header className="psec-head">
-                      <span className="psec-title">{name}</span>
-                      <span className="psec-meta">{list.filter((i) => i.returned_at).length} von {list.length} zurück</span>
-                    </header>
-                    <div className="psec-items">
-                      {list.map((i) => (
-                        <div key={i.id} className={`item ret-item ${i.returned_at ? 'done' : ''} ${flash === i.id ? 'flash' : ''}`}>
-                          <span className={`ret-check ${i.returned_at ? 'on' : ''}`}><Check size={14} strokeWidth={3} /></span>
-                          <span className="it-cat"><i style={{ background: i.category_color }} />{i.category_name}</span>
-                          <span className="it-art">{articleLabel(i)}{i.damage_note && <span className="pill warn"><Wrench size={12} /> {i.damage_note}</span>}</span>
-                          <span className="it-code">{i.barcode}</span>
-                          <span className="it-act">
-                            {i.returned_at ? <span className="ok-txt">zurück {fmtTime(i.returned_at)}</span> : <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={() => returnOne(i.barcode)}>Zurück</button>}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ))}
-              </div>
-            </section>
+        <section className="cart surface">
+          <div className="cart-scan">
+            <ScanInput ref={scanRef} big onScan={onScan} placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : 'Nächsten Artikel scannen'} />
+            <button type="button" className={`btn btn-soft btn-lg ${damage.on ? 'on-warn' : ''}`} onClick={toggleDamage} title="Nächsten Artikel als beschädigt erfassen">
+              <AlertTriangle size={16} /> {damage.on ? 'Schaden: an' : 'Schaden'}
+            </button>
+          </div>
+          {damage.on && <DamageBar damage={damage} setDamage={setDamage} inline />}
+
+          <div className="ret-progress">
+            <div className="rp-txt"><b>{back} von {items.length}</b> zurück</div>
+            <div className="rp-bar"><i style={{ width: `${items.length ? (back / items.length) * 100 : 0}%` }} /></div>
+            {open.length > 0 && (
+              <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={returnAll} title={`Alle ${open.length} offenen Artikel zurücknehmen (F10)`}>
+                <CheckCheck size={16} /> Alle zurück <kbd className="kbd">F10</kbd>
+              </button>
+            )}
           </div>
 
-          <aside className="checkout surface">
-            <div className="co-top">
-              <span className="co-label">{refund ? 'Guthaben Kunde' : 'Saldo offen'}</span>
-              <div className={`co-amount ${due > 0.009 || refund ? '' : 'zero'}`}>{fmtMoney(refund ? -rental.balance : due)}</div>
-              <span className={`co-meta ${finished ? 'ok' : ''}`}>{finished ? 'Erledigt – alles zurück und bezahlt' : due > 0.009 ? 'bei Rückgabe zu kassieren' : refund ? 'an den Kunden auszuzahlen' : 'alles bezahlt'}</span>
-            </div>
+          <div className="cart-body ig-list scroll-fade fade-b">
+            {groups.map((g) => {
+              const n = g.items.filter((i) => i.returned_at).length;
+              return (
+                <section className="ig" key={g.id}>
+                  <header className="ig-head">
+                    <span className="ig-name">{g.name}</span>
+                    <span className={`ig-meta ${n === g.items.length ? 'ok' : ''}`}>{n === g.items.length ? 'alles zurück' : `${n} von ${g.items.length} zurück`}</span>
+                  </header>
+                  {g.items.map((i) => <ItemLine key={i.id} it={i} now={now} busy={busy} flash={flash === i.id} onReturn={(x) => returnOne(x.barcode)} />)}
+                </section>
+              );
+            })}
+          </div>
+        </section>
+      </div>
 
-            <div className="co-body">
-              <div className="co-rows">
-                <div className="co-row"><span>Miete</span><b>{fmtMoney(rental.subtotal)}</b></div>
-                {rental.discount_amount > 0 && <div className="co-row"><span>Rabatt {rental.discount_percent} %</span><b>− {fmtMoney(rental.discount_amount)}</b></div>}
-                {rental.insurance_fee > 0 && <div className="co-row"><span>Bruchschutz</span><b>{fmtMoney(rental.insurance_fee)}</b></div>}
-                {rental.late_fee > 0 && <div className="co-row warn"><span>Verspätung</span><b>{fmtMoney(rental.late_fee)}</b></div>}
-                {rental.damage_fee > 0 && <div className="co-row warn"><span>Schäden</span><b>{fmtMoney(rental.damage_fee)}</b></div>}
-                <div className="co-row total"><span>Gesamt</span><b>{fmtMoney(rental.total)}</b></div>
-                <div className="co-row"><span>Bezahlt</span><b className="ok">{fmtMoney(rental.paid)}</b></div>
-              </div>
+      <aside className="checkout surface">
+        <div className="co-top">
+          <span className={`co-label ${next === 'done' ? 'ok' : ''}`}>{next === 'done' ? <><Check size={16} strokeWidth={2.6} /> Erledigt</> : refund ? 'Guthaben Kunde' : due > 0.009 ? 'Saldo offen' : 'Saldo'}</span>
+          <div className={`co-amount ${due > 0.009 || refund ? '' : 'zero'}`}>{fmtMoney(refund ? -rental.balance : due)}</div>
+          <span className={`co-meta ${next === 'done' ? 'ok' : ''}`}>
+            {next === 'done' ? 'Alles zurück und bezahlt'
+              : due > 0.009 ? (!extra ? 'bei Rückgabe zu kassieren' : extraOnly ? `Nachzahlung für ${extra}` : `inkl. ${extra}`)
+              : refund ? 'an den Kunden auszuzahlen'
+              : 'alles bezahlt'}
+          </span>
+        </div>
 
-              {(due > 0.009 || refund) && (
-                <div className="co-sec">
-                  <div className="co-sec-l">Zahlart</div>
-                  <PayMethodPicker value={method} onChange={setMethod} />
-                  {method === 'bar' && due > 0.009 && (
-                    <>
-                      <label className="co-field"><span>Gegeben</span><span className="money-in"><i>€</i><Input type="number" value={given} onChange={(e) => setGiven(e.target.value)} /></span></label>
-                      <div className="co-field"><span>Rückgeld</span><b className={`co-change ${change < 0 ? 'bad' : ''}`}>{change == null ? '–' : fmtMoney(change)}</b></div>
-                    </>
-                  )}
-                </div>
-              )}
+        <div className="co-body scroll-fade">
+          <MoneyRows r={rental} />
 
-              {rental.deposit > 0 && (
-                <div className="co-sec">
-                  <div className="dep-line">
-                    <div>
-                      <span className="co-sec-l">Kaution {rental.deposit_type ? `· ${rental.deposit_type}` : ''}</span>
-                      <b>{fmtMoney(rental.deposit)}</b>
-                      {rental.deposit_returned ? <span className="pill ok">zurückgegeben</span> : null}
-                    </div>
-                    {depositOpen && (
-                      <button type="button" className="btn btn-soft" disabled={!allBack || busy} onClick={depositBack} title={allBack ? 'Kaution zurückgeben (F11)' : 'Erst wenn alle Artikel zurück sind'}>
-                        Kaution zurück <kbd className="kbd">F11</kbd>
-                      </button>
-                    )}
-                  </div>
-                </div>
+          {(due > 0.009 || refund) && (
+            <div className="co-sec">
+              <div className="co-sec-l">{refund ? 'Erstattung' : extra ? 'Nachzahlung' : 'Zahlung'} · Zahlart</div>
+              <PayMethodPicker value={method} onChange={setMethod} />
+              {method === 'bar' && due > 0.009 && (
+                <>
+                  <label className="co-field"><span>Gegeben</span><span className="money-in"><i>€</i><Input type="number" value={given} onChange={(e) => setGiven(e.target.value)} /></span></label>
+                  <div className="co-field"><span>Rückgeld</span><b className={`co-change ${change < 0 ? 'bad' : ''}`}>{change == null ? '–' : fmtMoney(change)}</b></div>
+                </>
               )}
             </div>
+          )}
 
-            <div className="co-foot">
-              {due > 0.009 ? (
-                <button type="button" className="btn-cta" disabled={busy} onClick={pay}><span>{fmtMoney(due)} kassieren</span><kbd>F9</kbd></button>
-              ) : refund ? (
-                <button type="button" className="btn-cta" disabled={busy} onClick={payBack}><span>{fmtMoney(-rental.balance)} erstatten</span><kbd>F9</kbd></button>
-              ) : allBack ? (
-                <button type="button" className="btn-cta" onClick={reset}><span>Nächster Kunde</span><kbd>F12</kbd></button>
-              ) : null}
-              {!(allBack && due <= 0.009 && !refund) && <button type="button" className="link-quiet" onClick={reset}>Nächster Kunde <kbd>F12</kbd></button>}
-            </div>
-          </aside>
-        </>
-      )}
+          {hasDeposit(rental) && (
+            <DepositInfo
+              r={rental}
+              note={!depositOpen ? null : !allBack ? 'Zurück, sobald alle Artikel da sind' : rental.deposit_type === 'bar' && rental.deposit > 0 ? `${fmtMoney(rental.deposit)} bar auszahlen` : `${depositType(rental) || 'Kaution'} aushändigen`}
+            />
+          )}
+
+          <PaymentList payments={rental.payments} now={now} />
+        </div>
+
+        <div className="co-foot">
+          {next === 'pay' && <button type="button" className="btn-cta" disabled={busy} onClick={pay}><span>{fmtMoney(due)} kassieren</span><kbd>F9</kbd></button>}
+          {next === 'refund' && <button type="button" className="btn-cta" disabled={busy} onClick={payBack}><span>{fmtMoney(-rental.balance)} erstatten</span><kbd>F9</kbd></button>}
+          {next === 'deposit' && <button type="button" className="btn-cta" disabled={busy} onClick={depositBack}><span>Kaution zurückgeben</span><kbd>F11</kbd></button>}
+          {next === 'done' && <button type="button" className="btn-cta" onClick={reset}><span>Nächster Kunde</span><kbd>F12</kbd></button>}
+          {!next && <div className="cta-reason">{open.length === 1 ? 'Noch 1 Artikel offen' : `Noch ${open.length} Artikel offen`} – scannen oder „Alle zurück“</div>}
+          {next !== 'done' && <button type="button" className="btn btn-next" onClick={reset}>Nächster Kunde <kbd>F12</kbd></button>}
+        </div>
+      </aside>
     </div>
   );
 }
 
-function StatusPill({ status }) {
-  const [label] = STATUS[status] || [status];
-  return <span className={`pill ${status === 'closed' ? 'ok' : status === 'partial' ? 'warn' : 'accent'}`}>{label}</span>;
+/** offener Vertrag als Zeile der Tagesliste (gleiche Sprache wie „Heute“ auf der Theke) */
+function openRow(r, now) {
+  const at = toDate(r.end_at);
+  const late = at < now;
+  const d = dayDiff(now, at);
+  const bal = r.total - r.paid;
+  return {
+    tone: late ? 'danger' : '',
+    time: fmtTime(r.end_at),
+    when: d === 0 && late ? 'überfällig' : dayWord(at, now),
+    name: customerName(r),
+    kind: late ? `Rückgabe überfällig ${since(at, now)}` : `Rückgabe ${until(at, now)}`,
+    detail: [r.contract_no, r.items_out < r.items ? `${r.items_out} von ${r.items} Artikeln offen` : `${r.items_out} Artikel offen`, bal > 0.009 && `${fmtMoney(bal)} offen`].filter(Boolean).join(' · '),
+    phone: r.phone,
+    hotel: r.hotel,
+    action: 'Rücknehmen',
+    icon: Undo2,
+    label: `Rücknehmen ${r.contract_no}`
+  };
 }
 
 /** Schaden erfassen: kurzer Hinweis + Felder, nur wenn eingeschaltet */

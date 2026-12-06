@@ -1,22 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { UserPlus, X, MoreHorizontal, Pencil, FolderOpen, RefreshCw, ScanLine, Minus, Plus, Search, AlertTriangle, ChevronDown } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { UserPlus, X, Pencil, FolderOpen, RefreshCw, ScanLine, Minus, Plus, Search, AlertTriangle, ChevronDown, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
+import { getDraft, putDraft, dropDraft, setActiveDraft, findDraft } from '../lib/drafts.js';
 import { calculateDin, ageFrom } from '../lib/din.js';
-import { fmtMoney, fmtDin, fmtTime, fmtWeekday, toInput, addDays, daysBetween, customerName, articleLabel, SKIER_TYPES, STATUS } from '../lib/format.js';
-import { Input, Select, ScanInput, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar, Popover } from '../components/ui.jsx';
+import { fmtMoney, fmtDin, fmtTime, toInput, addDays, daysBetween, customerName, articleLabel, SKIER_TYPES, STATUS, DEPOSIT_TYPES } from '../lib/format.js';
+import { Input, ScanInput, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar, Popover } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import CounterHome from '../components/CounterHome.jsx';
+import { newCustomerFrom } from '../components/UniSearch.jsx';
 import CustomerModal from '../components/CustomerModal.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
+import CatIcon from '../components/CatIcon.jsx';
+import { DateTimeField } from '../components/ListKit.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 let keySeq = 1;
-/** angefangener Verleih bleibt erhalten, wenn kurz in eine andere Maske gewechselt wird */
-let draft = null;
+/** jeder Verleih bekommt eine eigene Nummer – darunter liegt er „In Arbeit“ (lib/drafts.js), solange er nicht abgeschlossen ist */
+let draftSeq = 1;
 const newPerson = (data = {}) => ({ key: keySeq++, name: '', items: [], wanted: [], skier_type: '2', ...data });
 
 function personFromCustomer(c) {
@@ -47,7 +51,36 @@ function dinOf(p) {
 }
 
 const DAY_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14];
-const TYPES = SKIER_TYPES.map(([v, l]) => [v, l.replace(/ \(.*\)/, '')]);
+/** Fahrkönnen kurz (I- … III) mit voller Bezeichnung als Hinweis */
+const TYPES = SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1], l]);
+
+/** Geldbetrag für Eingabefelder: 361 → „361,00“ */
+const fmtNum = (n) => (Number(n) || 0).toFixed(2).replace('.', ',');
+/** Eingabe mit Komma oder Punkt → Zahl („361,00“, „1.234,50“, „361.5“) */
+function parseNum(v) {
+  let s = String(v ?? '').trim().replace(/[\s€]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** „heute“ / „morgen“ / „Di 08.12.“ – gleiche Wortwahl für Ausgabe und Rückgabe */
+function dayLabel(v) {
+  const d = new Date(v);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'heute';
+  if (d.toDateString() === addDays(now, 1).toDateString()) return 'morgen';
+  return `${d.toLocaleDateString('de-AT', { weekday: 'short' }).replace('.', '')} ${d.toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' })}`;
+}
+
+/**
+ * Früheste sinnvolle Rückgabe: am Ausgabetag zur Rückgabestunde – ist die schon vorbei (Ausgabe abends), am Folgetag.
+ * Der Server zählt angefangene Kalendertage; „n Tage“ heißt damit immer: Rückgabe am n-ten Kalendertag zur Rückgabestunde.
+ */
+function firstReturn(start, hour) {
+  const e = addDays(start, 0, hour);
+  return e < new Date(start) ? addDays(start, 1, hour) : e;
+}
 
 export default function NewRental() {
   const nav = useNavigate();
@@ -59,34 +92,47 @@ export default function NewRental() {
   const { data: categories } = useApi('/categories', null, ['categories', 'articles', 'rentals']);
   const returnHour = Number(settings.return_hour ?? 17);
 
-  const blank = () => ({
-    customer: null,
-    start: toInput(new Date()),
-    end: toInput(addDays(new Date(), 0, returnHour)),
-    persons: [],
-    active: 0,
-    discount: 0,
-    insurance: false,
-    deposit: { amount: '', type: '' },
-    pay: { method: 'karte', amount: null, given: '' },
-    notes: '',
-    reservation: null
-  });
+  const blank = () => {
+    const now = new Date();
+    return {
+      id: draftSeq++,
+      customer: null,
+      start: toInput(now),
+      end: toInput(firstReturn(now, returnHour)),
+      persons: [],
+      active: 0,
+      discount: 0,
+      insurance: false,
+      deposit: { amount: '', type: '' },
+      pay: { method: 'karte', amount: null, given: '' },
+      notes: '',
+      reservation: null
+    };
+  };
   const fromLink = params.get('reservation') || params.get('customer');
-  const [s, setS] = useState(() => (!fromLink && draft ? draft.s : blank()));
+  // Start immer mit leerer Theke – außer „Fortsetzen“ (Menüzeile/Startseite) übergibt einen Verleih in Arbeit
+  const loc = useLocation();
+  const resumeId = fromLink ? null : loc.state?.resume;
+  const [s, setS] = useState(() => getDraft(resumeId)?.s || blank());
   const set = (patch) => setS((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
   const { customer, start, end, persons, active, discount, insurance, deposit, pay, notes, reservation } = s;
-  const [prices, setPrices] = useState(() => (!fromLink && draft ? draft.prices : {}));
+  const [prices, setPrices] = useState(() => getDraft(resumeId)?.prices || {});
   const [picker, setPicker] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [lastScan, setLastScan] = useState(null);
+  const [flash, setFlash] = useState(null); // { id, n } – zuletzt gescannte/getroffene Zeile kurz hervorheben
+  const [note, setNote] = useState(null); // Hinweis unter dem Scanfeld: { tone, text, action: [Beschriftung, fn] }
+  const [editKey, setEditKey] = useState(null); // Person, deren Maße gerade aufgeklappt sind
+  const [notesOpen, setNotesOpen] = useState(false);
   const [editCustomer, setEditCustomer] = useState(null);
   const [newCustomer, setNewCustomer] = useState(null);
-  const [menu, setMenu] = useState(null); // offenes schwebendes Feld: 'customer' | 'period' | 'cats' | Person-Key
+  const [menu, setMenu] = useState(null); // offenes schwebendes Feld: 'period' | 'cats'
   const homeRef = useRef(null);
   const days = daysBetween(start, end);
+  const minDays = daysBetween(start, firstReturn(start, returnHour));
 
-  const focusScan = () => setTimeout(() => scanRef.current?.focus(), 60);
+  // Scanfeld fokussieren – aber nie einem offenen Dialog oder der Suche (Strg+K) den Fokus wegnehmen
+  const focusScan = () => setTimeout(() => !document.querySelector('.modal-backdrop, .palette') && scanRef.current?.focus(), 60);
+  const closeMenu = () => setMenu(null);
 
   /* ---------- Reservierung / Kunde übernehmen ---------- */
   const loadReservation = async (rid) => {
@@ -99,6 +145,7 @@ export default function NewRental() {
     }
     const ps = Object.values(groups);
     if (ps[0] && ps[0].name === customerName(r.customer)) Object.assign(ps[0], { ...personFromCustomer(r.customer), key: ps[0].key, wanted: ps[0].wanted });
+    setNote(null);
     setS({
       ...blank(),
       reservation: r,
@@ -128,9 +175,20 @@ export default function NewRental() {
   useEffect(() => {
     const rid = params.get('reservation');
     const cid = params.get('customer');
-    if (rid) loadReservation(rid).catch(toast.error);
-    if (cid) api.get(`/customers/${cid}`).then(pickCustomer);
-    if (rid || cid) setParams({}, { replace: true });
+    const art = params.get('artikel');
+    // Link (z. B. aus der Suche Strg+K) während eines offenen Verleihs: diesen zur Seite legen statt ihn zu überschreiben
+    if ((rid || cid) && renting) park();
+    if (rid && !resumeFor((x) => x.reservation?.id === Number(rid))) loadReservation(rid).catch(toast.error);
+    if (cid && !resumeFor((x) => x.customer?.id === Number(cid))) api.get(`/customers/${cid}`).then(pickCustomer);
+    // „Zum Verleih“ aus der Suche: in den offenen Verleih übernehmen, sonst damit einen beginnen
+    if (art) {
+      api.get(`/articles/barcode/${encodeURIComponent(art)}`).then((a) => {
+        if (!renting) return idleArticle(a, false);
+        addArticle(a);
+        focusScan();
+      }, toast.error);
+    }
+    if (rid || cid || art) setParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
@@ -146,23 +204,41 @@ export default function NewRental() {
   /* ---------- Personen & Artikel ---------- */
   const updatePerson = (idx, patch) => set((x) => ({ persons: x.persons.map((p, i) => (i === idx ? { ...p, ...patch } : p)) }));
   const allIds = persons.flatMap((p) => p.items.map((i) => i.id));
+  const bump = (id) => setFlash((f) => ({ id, n: (f?.n || 0) + 1 }));
 
   const addArticle = (a, idx = active) => {
     if (allIds.includes(a.id)) {
       beep(300);
-      return toast.warn(`${a.barcode} ist bereits erfasst`);
+      bump(a.id);
+      const owner = persons.find((p) => p.items.some((i) => i.id === a.id));
+      return setNote({ tone: 'warn', text: <><b>{a.barcode}</b> ist schon erfasst{owner?.name ? ` – bei ${owner.name}` : ''}.</> });
     }
     if (a.status !== 'available') {
-      const who = a.current ? ` an ${a.current.first_name || ''} ${a.current.last_name} (${a.current.contract_no})` : '';
       beep(220, 200);
-      return toast.error(`${a.barcode} ist nicht verfügbar: ${a.status === 'rented' ? 'verliehen' + who : a.status}`);
+      const cur = a.current;
+      if (cur?.rental_id) {
+        const who = [cur.first_name, cur.last_name].filter(Boolean).join(' ');
+        return setNote({
+          tone: 'danger',
+          text: <>Artikel <b>{a.barcode}</b> ist an Vertrag <b>{cur.contract_no}</b>{who ? ` (${who})` : ''} verliehen – Rückgabe öffnen?</>,
+          action: ['Rückgabe öffnen', () => nav(`/rueckgabe?vertrag=${cur.rental_id}`)]
+        });
+      }
+      return setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {articleLabel(a) || a.category_name} ist nicht verfügbar: {STATUS[a.status]?.[0] || a.status}</> });
     }
+    setNote(null);
     set((x) => {
       let ps = x.persons;
       let target = idx;
       if (!ps.length) {
         ps = [x.customer ? personFromCustomer(x.customer) : newPerson({ name: 'Person 1' })];
         target = 0;
+      }
+      // reservierter Platzhalter: zuerst bei der Ziel-Person, sonst bei der ersten Person mit offenem Platz dieser Kategorie
+      const open = (p) => p?.wanted.some((w) => w.category_id === a.category_id);
+      if (!open(ps[target])) {
+        const j = ps.findIndex(open);
+        if (j >= 0) target = j;
       }
       return {
         persons: ps.map((p, i) => {
@@ -174,7 +250,7 @@ export default function NewRental() {
         })
       };
     });
-    setLastScan(a.id);
+    bump(a.id);
     beep(1046);
   };
 
@@ -183,7 +259,7 @@ export default function NewRental() {
       addArticle(await api.get(`/articles/barcode/${encodeURIComponent(code)}`));
     } catch (e) {
       beep(220, 200);
-      toast.error(e);
+      setNote({ tone: 'danger', text: e?.message || String(e) });
     }
   };
 
@@ -191,7 +267,7 @@ export default function NewRental() {
   const addPerson = () => {
     if (!customer) return toast.error('Zuerst einen Kunden wählen');
     set((x) => ({ persons: [...x.persons, newPerson({ name: '' })], active: x.persons.length }));
-    setTimeout(() => [...document.querySelectorAll('.cart .psec-name')].at(-1)?.focus(), 60);
+    setTimeout(() => [...document.querySelectorAll('.cart .per-name')].at(-1)?.focus(), 60);
   };
   const removePerson = (idx) => set((x) => ({ persons: x.persons.filter((_, i) => i !== idx), active: 0 }));
 
@@ -204,17 +280,66 @@ export default function NewRental() {
   const total = Math.round((subtotal - discountAmt + insuranceFee) * 100) / 100;
   const prepaid = reservation?.prepaid || 0;
   const toPay = Math.max(0, Math.round((total - prepaid) * 100) / 100);
-  const payAmount = pay.method === 'later' ? 0 : pay.amount == null ? toPay : Number(pay.amount) || 0;
-  const change = pay.method === 'bar' && pay.given ? Number(pay.given) - payAmount : null;
+  const payAmount = pay.method === 'later' ? 0 : pay.amount == null ? toPay : parseNum(pay.amount);
+  const change = pay.method === 'bar' && pay.given !== '' ? parseNum(pay.given) - payAmount : null;
   const depositSuggestion = items.reduce((t, it) => t + (categories?.find((c) => c.id === it.category_id)?.deposit || 0), 0);
   const dinMissing = persons.filter((p) => p.items.some((i) => i.needs_din) && dinOf(p).din == null);
+  const openWanted = persons.reduce((n, p) => n + p.wanted.length, 0);
   const dirty = !!customer || items.length > 0;
+  const renting = !!customer || persons.length > 0 || !!reservation;
+
+  /* ---------- In Arbeit: angefangener Verleih bleibt beim Maskenwechsel erhalten ---------- */
   useEffect(() => {
-    draft = dirty ? { s, prices } : null;
+    if (dirty) putDraft(s.id, { s, prices });
+    else dropDraft(s.id);
   }, [dirty, s, prices]);
+  useEffect(() => {
+    setActiveDraft(renting ? s.id : null);
+  }, [renting, s.id]);
+  useEffect(() => () => setActiveDraft(null), []);
+
+  /** Oberflächenzustand eines Verleihs zurücksetzen (nicht Teil des Entwurfs) */
+  const clearUi = () => {
+    setMenu(null);
+    setNote(null);
+    setEditKey(null);
+    setNotesOpen(false);
+    setFlash(null);
+  };
+  /** zur Seite legen: bleibt unter „In Arbeit“, die Theke ist frei für den nächsten Kunden */
+  const park = () => {
+    clearUi();
+    setS(blank());
+    setPrices({});
+  };
+  const resume = (id) => {
+    const d = getDraft(id);
+    if (!d) return;
+    clearUi();
+    setS(d.s);
+    setPrices(d.prices);
+    focusScan();
+  };
+  /** Kunde/Reservierung hat schon einen Verleih in Arbeit → diesen fortsetzen statt einen zweiten zu beginnen */
+  const resumeFor = (match) => {
+    const d = findDraft(match);
+    if (!d) return false;
+    resume(d.id);
+    toast.info(`Verleih in Arbeit für ${customerName(d.s.customer) || 'Kunde'} fortgesetzt`);
+    return true;
+  };
+  // Menüzeile: „Theke“/F2 legt einen offenen Verleih zur Seite, der „In Arbeit“-Chip setzt einen fort
+  useEffect(() => {
+    const st = loc.state;
+    if (st?.resume && st.resume !== s.id) resume(st.resume);
+    else if (st?.home && renting) park();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.key]);
 
   const reset = async (ask = true) => {
-    if (ask && dirty && !(await confirm({ message: 'Aktuellen Verleih verwerfen?', ok: 'Verwerfen', danger: true }))) return;
+    if (ask && dirty && !(await confirm({ title: 'Verleih verwerfen?', message: 'Alle erfassten Personen und Artikel dieses Verleihs gehen verloren.', ok: 'Verwerfen', danger: true }))) return;
+    dropDraft(s.id);
+    clearUi();
     setS(blank());
     setPrices({});
   };
@@ -223,7 +348,7 @@ export default function NewRental() {
     if (busy) return;
     if (!customer) return toast.error('Bitte zuerst einen Kunden wählen');
     if (!items.length) return toast.error('Noch keine Artikel erfasst');
-    if (dinMissing.length && !(await confirm({ message: `Z-Wert fehlt für: ${dinMissing.map((p) => p.name || 'Person').join(', ')}. Trotzdem abschließen?`, ok: 'Trotzdem' }))) return;
+    if (dinMissing.length && !(await confirm({ title: 'Z-Wert fehlt', message: `Für ${dinMissing.map((p) => p.name || 'Person').join(', ')} ist kein Z-Wert eingetragen. Trotzdem abschließen und drucken?`, ok: 'Trotzdem' }))) return;
     setBusy(true);
     try {
       const r = await api.post('/rentals', {
@@ -232,7 +357,7 @@ export default function NewRental() {
         end_at: end,
         discount_percent: Number(discount) || 0,
         insurance,
-        deposit: Number(deposit.amount) || 0,
+        deposit: parseNum(deposit.amount),
         deposit_type: deposit.type || null,
         notes,
         reservation_id: reservation?.id,
@@ -259,21 +384,48 @@ export default function NewRental() {
     F12: { label: 'Verwerfen', fn: () => reset(), disabled: !dirty }
   });
 
-  const setDays = (n) => set({ end: toInput(addDays(start, Math.max(1, n) - 1, returnHour)) });
-  const today = new Date().toLocaleDateString('sv-SE');
-  const tomorrow = addDays(new Date(), 1).toLocaleDateString('sv-SE');
-  // gleiche Wortwahl für Ausgabe und Rückgabe: heute / morgen / Wochentag
-  const relDay = (v) => (v.slice(0, 10) === today ? 'heute' : v.slice(0, 10) === tomorrow ? 'morgen' : fmtWeekday(v));
+  /** n Miettage – nie kürzer als bis zur frühesten Rückgabe (abends ausgegeben: frühestens morgen) */
+  const setDays = (n) =>
+    set((x) => ({ end: toInput(addDays(x.start, Math.max(n, daysBetween(x.start, firstReturn(x.start, returnHour))) - 1, returnHour)) }));
 
-  // zuletzt gescannte Position sichtbar halten (rein optisch: nur scrollen, keine Daten)
+  // gescannte/getroffene Position sichtbar machen (rein optisch: nur scrollen, keine Daten)
   useEffect(() => {
-    if (lastScan) document.querySelector('.cart .item.flash')?.scrollIntoView({ block: 'nearest' });
-  }, [lastScan]);
+    if (flash) document.querySelector(`.cart [data-ln="${flash.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [flash]);
 
+  /* ---------- Tastatur in der Artikelliste: ↑/↓ wandern, Entf entfernt, Enter ändert den Preis, Esc zurück ins Scanfeld ---------- */
+  const lines = () => [...document.querySelectorAll('.cart .ln')];
+  const onScanKey = (e) => {
+    if (e.target.value || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    const rows = lines();
+    if (!rows.length) return;
+    e.preventDefault();
+    const last = flash && document.querySelector(`.cart [data-ln="${flash.id}"]`);
+    (last || (e.key === 'ArrowDown' ? rows[0] : rows.at(-1))).focus();
+  };
+  const lineKey = (e, remove) => {
+    if (e.target !== e.currentTarget) return;
+    const rows = lines();
+    const i = rows.indexOf(e.currentTarget);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = rows[i + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (n) n.focus();
+      else if (e.key === 'ArrowUp') scanRef.current?.focus();
+    } else if (e.key === 'Escape') {
+      scanRef.current?.focus();
+    } else if (remove && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      const n = rows[i + 1] || rows[i - 1];
+      remove();
+      setTimeout(() => (n?.isConnected ? n.focus() : scanRef.current?.focus()), 0);
+    } else if (remove && e.key === 'Enter') {
+      e.preventDefault();
+      e.currentTarget.querySelector('.price-btn')?.click();
+    }
+  };
 
   /* ---------- Theke: Startzustand (Suche + heutiger Tag) ---------- */
-  const renting = !!customer || persons.length > 0 || !!reservation;
-  const closeMenu = () => setMenu(null);
 
   /** Barcode im Startfeld: verliehen → Rückgabe dieses Vertrags (Artikel wird zurückgebucht), frei → neuer Verleih */
   const idleArticle = (a, scanned) => {
@@ -289,11 +441,7 @@ export default function NewRental() {
     beep(220, 200);
     toast.warn(`${a.barcode} · ${articleLabel(a) || a.category_name}: ${STATUS[a.status]?.[0] || a.status}`);
   };
-  const openNewCustomer = (term) => {
-    const parts = String(term || '').trim().split(/\s+/).filter(Boolean);
-    const last = parts.length > 1 ? parts.pop() : parts[0] || '';
-    setNewCustomer({ first_name: parts.length && parts[0] !== last ? parts.join(' ') : '', last_name: /\d/.test(last) ? '' : last, phone: /\d/.test(last) ? last : '', country: 'AT', language: 'de', discount_percent: 0 });
-  };
+  const openNewCustomer = (term) => setNewCustomer(newCustomerFrom(term));
 
   const modals = (
     <>
@@ -314,8 +462,9 @@ export default function NewRental() {
       <div className="theke idle">
         <CounterHome
           inputRef={homeRef}
-          onCustomer={pickCustomer}
-          onReservation={(id) => loadReservation(id).catch(toast.error)}
+          onCustomer={(c) => resumeFor((x) => x.customer?.id === c.id) || pickCustomer(c)}
+          onReservation={(id) => resumeFor((x) => x.reservation?.id === id) || loadReservation(id).catch(toast.error)}
+          onResume={resume}
           onArticle={idleArticle}
           onNewCustomer={openNewCustomer}
           onWithoutBarcode={() => setPicker({ idx: active, cat: '' })}
@@ -326,12 +475,24 @@ export default function NewRental() {
   }
 
   /* ---------- Theke: Verleih (Kunde gewählt) ---------- */
-  const target = persons[active] || persons[0];
-  const targetName = target ? target.name || `Person ${persons.indexOf(target) + 1}` : customer ? customerName(customer) : '';
+  const tIdx = Math.min(active, Math.max(0, persons.length - 1));
+  const target = persons[tIdx];
+  const targetName = target ? target.name || `Person ${tIdx + 1}` : customer ? customerName(customer) : '';
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   // gleiche Prüfung wie der Server (Rückgabe nicht vor Ausgabe) – hier nur sichtbar gemacht, statt erst beim Abschließen zu scheitern
   const badPeriod = !!(start && end && end < start);
-  const blockReason = !customer ? 'Zuerst einen Kunden wählen' : !items.length ? 'Noch keine Artikel erfasst' : badPeriod ? 'Rückgabe liegt vor der Ausgabe – Zeitraum anpassen' : '';
+  const blockReason = !customer ? 'Zuerst einen Kunden wählen' : !items.length ? 'Noch keine Artikel' : badPeriod ? 'Rückgabe liegt vor der Ausgabe – Tage erhöhen' : '';
+  const lateStart = new Date(start) > addDays(start, 0, returnHour);
+  const catGroups = (() => {
+    const g = new Map();
+    for (const c of (categories || []).filter((x) => x.active)) {
+      const k = c.group_name || 'Weitere';
+      if (!g.has(k)) g.set(k, []);
+      g.get(k).push(c);
+    }
+    return [...g];
+  })();
+  const meta = customer ? [customer.hotel, [customer.zip, customer.city].filter(Boolean).join(' '), customer.phone, customer.customer_no].filter(Boolean) : [];
 
   return (
     <div className="theke rental">
@@ -340,25 +501,23 @@ export default function NewRental() {
         <header className="cbar surface">
           {customer ? (
             <div className="cbar-who">
-              <Avatar name={customerName(customer)} size={46} />
-              <div className="cbar-txt">
-                <div className="cbar-name">
-                  <b title={customerName(customer)}>{customerName(customer)}</b>
-                  {customer.blocked ? <span className="pill danger">gesperrt</span> : null}
-                  {customer.discount_percent > 0 && <span className="pill ok">Stammrabatt {customer.discount_percent} %</span>}
-                  {reservation && <span className="pill accent">Reservierung {reservation.reservation_no}</span>}
-                </div>
-                <div className="cbar-meta">{[customer.customer_no, customer.phone, customer.hotel, [customer.zip, customer.city].filter(Boolean).join(' ')].filter(Boolean).join('  ·  ')}</div>
-                {customer.notes && <div className="cbar-note"><AlertTriangle size={14} /> {customer.notes}</div>}
+              <Avatar name={customerName(customer)} size={44} />
+              <div className="cbar-name">
+                <b title={customerName(customer)}>{customerName(customer)}</b>
+                {customer.blocked ? <span className="pill danger">gesperrt</span> : null}
+                {customer.discount_percent > 0 && <span className="pill ok">Stammrabatt {customer.discount_percent} %</span>}
               </div>
-              <div className="pop-anchor">
-                <button type="button" className="icon-btn soft" title="Kunde bearbeiten, Akte, wechseln" onClick={() => setMenu(menu === 'customer' ? null : 'customer')} aria-haspopup="menu"><MoreHorizontal size={20} /></button>
-                <Popover open={menu === 'customer'} onClose={closeMenu} width={250}>
-                  <button className="menu-row" onClick={() => { closeMenu(); setEditCustomer(customer); }}><Pencil size={16} /> Kunde bearbeiten</button>
-                  <button className="menu-row" onClick={() => { closeMenu(); nav(`/kunden/${customer.id}`); }}><FolderOpen size={16} /> Kundenakte öffnen</button>
-                  <button className="menu-row" onClick={() => { closeMenu(); set({ customer: null }); }}><RefreshCw size={16} /> Anderen Kunden wählen</button>
-                </Popover>
+              <div className="cbar-acts">
+                <button type="button" className="cb-act" onClick={() => setEditCustomer(customer)} title="Kunde bearbeiten"><Pencil size={15} /><span>Bearbeiten</span></button>
+                <button type="button" className="cb-act" onClick={() => nav(`/kunden/${customer.id}`)} title="Kundenakte öffnen"><FolderOpen size={15} /><span>Akte</span></button>
+                <button type="button" className="cb-act keep" onClick={() => set({ customer: null })} title="Anderen Kunden wählen"><RefreshCw size={15} /><span>Wechseln</span></button>
               </div>
+              {/* Meta läuft unter Name und Aktionen über die volle Breite: Unterkunft und Ort zuerst, Kundennummer zuletzt */}
+              <div className="cbar-meta" title={meta.join(' · ')}>
+                {reservation && <span className="cbar-res">Reservierung {reservation.reservation_no}{meta.length ? <i>·</i> : null}</span>}
+                {meta.join('  ·  ')}
+              </div>
+              {customer.notes && <div className="cbar-note" title={customer.notes}><AlertTriangle size={14} /> <span>{customer.notes}</span></div>}
             </div>
           ) : (
             <div className="cbar-pick">
@@ -369,77 +528,108 @@ export default function NewRental() {
 
           <div className="period">
             <div className="stepper" title="Miettage">
-              <button type="button" onClick={() => setDays(days - 1)} disabled={days <= 1} aria-label="Einen Tag weniger"><Minus size={16} /></button>
+              <button type="button" onClick={() => setDays(days - 1)} disabled={days <= minDays} aria-label="Einen Tag weniger"><Minus size={16} /></button>
               <span><b>{days}</b> {days === 1 ? 'Tag' : 'Tage'}</span>
               <button type="button" onClick={() => setDays(days + 1)} aria-label="Einen Tag mehr"><Plus size={16} /></button>
             </div>
             <div className="pop-anchor">
               <button type="button" className={`period-btn ${menu === 'period' ? 'on' : ''} ${badPeriod ? 'warn' : ''}`} onClick={() => setMenu(menu === 'period' ? null : 'period')} title="Ausgabe und Rückgabe ändern">
-                <span className="pb-l">Ausgabe {relDay(start)} {fmtTime(start)}</span>
-                <span className="pb-v">Rückgabe {relDay(end)}, {fmtTime(end)} <ChevronDown size={15} /></span>
+                <span className="pb-c"><small>Ausgabe</small><b>{dayLabel(start)} {fmtTime(start)}</b></span>
+                <ArrowRight size={15} className="pb-arrow" />
+                <span className="pb-c"><small>Rückgabe</small><b>{dayLabel(end)} {fmtTime(end)}</b></span>
+                <ChevronDown size={15} className="pb-chev" />
               </button>
               <Popover open={menu === 'period'} onClose={closeMenu} align="right" width={400} className="pop-period">
                 <div className="pop-title">Mietzeitraum</div>
-                <label className="pf"><span>Ausgabe</span><Input type="datetime-local" value={start} onChange={(e) => set({ start: e.target.value })} /></label>
-                <label className="pf"><span>Rückgabe</span><Input type="datetime-local" value={end} onChange={(e) => set({ end: e.target.value })} /></label>
-                <div className="pop-sub">Schnellwahl Miettage</div>
+                <div className="pf"><span>Ausgabe</span><DateTimeField label="Ausgabe" value={start} onChange={(v) => set({ start: v })} /></div>
+                <div className="pf"><span>Rückgabe</span><DateTimeField label="Rückgabe" value={end} onChange={(v) => set({ end: v })} /></div>
+                <div className="pop-sub">Miettage</div>
                 <div className="day-chips">
                   {DAY_BUTTONS.map((n) => (
-                    <button key={n} type="button" className={days === n ? 'active' : ''} onClick={() => setDays(n)}>{n}</button>
+                    <button key={n} type="button" className={days === n && !badPeriod ? 'active' : ''} disabled={n < minDays} title={n < minDays ? `Ausgabe nach ${returnHour}:00 Uhr – Rückgabe frühestens am Folgetag` : undefined} onClick={() => setDays(n)}>{n}</button>
                   ))}
                 </div>
-                <div className="pop-foot"><span className="muted">{cap(relDay(start))} {fmtTime(start)} bis {relDay(end)} {fmtTime(end)} · {days} {days === 1 ? 'Tag' : 'Tage'}</span><button type="button" className="btn btn-soft" onClick={closeMenu}>Fertig</button></div>
+                <div className="pop-info">
+                  Rückgabe jeweils bis {returnHour}:00 Uhr – Preise nach Staffel.
+                  {lateStart && <> Ausgabe nach {returnHour}:00 Uhr: Rückgabe frühestens am Folgetag, der Ausgabetag zählt mit.</>}
+                </div>
+                <div className="pop-foot"><span className={badPeriod ? 'warn' : 'muted'}>{badPeriod ? 'Rückgabe liegt vor der Ausgabe' : `${cap(dayLabel(start))} ${fmtTime(start)} bis ${dayLabel(end)} ${fmtTime(end)} · ${days} ${days === 1 ? 'Tag' : 'Tage'}`}</span><button type="button" className="btn btn-soft" onClick={closeMenu}>Fertig</button></div>
               </Popover>
             </div>
           </div>
         </header>
 
         {/* ---------- Warenkorb, nach Personen ---------- */}
-        <section className="cart surface">
+        <section className="cart rent surface">
           <div className="cart-scan">
-            <ScanInput ref={scanRef} big onScan={onScan} autoFocus={false} placeholder={targetName ? `Artikel scannen für ${targetName}` : 'Artikel scannen'} />
+            <ScanInput ref={scanRef} big onScan={onScan} autoFocus={false} kbd={false} onKeyDown={onScanKey} placeholder={targetName ? `Artikel scannen für ${targetName}` : 'Artikel scannen'}>
+              {persons.length > 0 && (
+                <span className="scan-for" title="Gescannte Artikel gehen an diese Person">
+                  <span>für</span>
+                  <select value={tIdx} onChange={(e) => { set({ active: Number(e.target.value) }); focusScan(); }} aria-label="Scan-Ziel: Person">
+                    {persons.map((p, i) => <option key={p.key} value={i}>{p.name || `Person ${i + 1}`}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </span>
+              )}
+            </ScanInput>
             <div className="pop-anchor">
               <button type="button" className={`btn btn-soft btn-lg ${menu === 'cats' ? 'on' : ''}`} onClick={() => setMenu(menu === 'cats' ? null : 'cats')} title="Artikel ohne Barcode nach Kategorie wählen">
                 Ohne Barcode <ChevronDown size={16} />
               </button>
-              <Popover open={menu === 'cats'} onClose={closeMenu} align="right" width={460} className="pop-cats">
-                <button type="button" className="menu-row strong" onClick={() => { closeMenu(); setPicker({ idx: active, cat: '' }); }}><Search size={16} /> Alle Artikel durchsuchen <Kbd>F11</Kbd></button>
+              <Popover open={menu === 'cats'} onClose={closeMenu} align="right" className="pop-cats">
+                <button type="button" className="menu-row strong" onClick={() => { closeMenu(); setPicker({ idx: tIdx, cat: '' }); }}><Search size={16} /> Alle Artikel durchsuchen <Kbd>F11</Kbd></button>
                 <div className="pop-sub">Kategorie wählen – für {targetName || 'die gewählte Person'}</div>
-                <div className="cat-grid">
-                  {(categories || []).filter((c) => c.active).map((c) => (
-                    <button key={c.id} type="button" className="cat-tile" disabled={!c.available} onClick={() => { closeMenu(); setPicker({ idx: active, cat: c.id }); }}>
-                      <i style={{ background: c.color }} />
-                      <span>{c.name}</span>
-                      <small>{c.available ? `${c.available} frei` : 'keine frei'}</small>
-                    </button>
+                <div className="cat-cols">
+                  {catGroups.map(([g, list]) => (
+                    <div key={g} className="cat-grp">
+                      <small>{g}</small>
+                      {list.map((c) => (
+                        <button key={c.id} type="button" className="cat-opt" disabled={!c.available} onClick={() => { closeMenu(); setPicker({ idx: tIdx, cat: c.id }); }}>
+                          <CatIcon name={c.name} size={17} />
+                          <span>{c.name}</span>
+                          <em>{c.available ? `${c.available} frei` : 'keine frei'}</em>
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </div>
               </Popover>
             </div>
           </div>
 
-          <div className="cart-body">
+          {note && (
+            <div className={`scan-note ${note.tone}`} role="alert">
+              <AlertTriangle size={16} />
+              <span className="grow">{note.text}</span>
+              {note.action && <button type="button" className="btn btn-sm scan-note-go" onClick={note.action[1]}>{note.action[0]}</button>}
+              <button type="button" className="icon-btn" onClick={() => { setNote(null); focusScan(); }} title="Hinweis schließen"><X size={15} /></button>
+            </div>
+          )}
+
+          <div className="cart-body scroll-fade fade-b">
             {persons.map((p, idx) => (
               <PersonSection
                 key={p.key}
                 p={p}
                 idx={idx}
-                on={idx === active}
+                on={idx === tIdx}
                 canRemove={persons.length > 1}
-                lastScan={lastScan}
-                menuOpen={menu === p.key}
-                setMenu={(v) => setMenu(v ? p.key : null)}
+                flash={flash}
+                editing={editKey === p.key}
+                setEditing={(v) => { setEditKey(v ? p.key : null); if (!v) focusScan(); }}
                 activate={() => active !== idx && set({ active: idx })}
                 update={(patch) => updatePerson(idx, patch)}
                 remove={() => removePerson(idx)}
                 removeItem={(id) => removeItem(idx, id)}
                 priceOf={priceOf}
                 pickWanted={(cat) => setPicker({ idx, cat })}
+                lineKey={lineKey}
               />
             ))}
             {customer && (
               <button type="button" className="add-person" onClick={addPerson} title="Person hinzufügen (F10)">
-                <UserPlus size={18} /> Person hinzufügen <Kbd>F10</Kbd>
+                <UserPlus size={17} /> Person hinzufügen <Kbd>F10</Kbd>
               </button>
             )}
           </div>
@@ -454,7 +644,7 @@ export default function NewRental() {
           <span className="co-meta">{items.length} Artikel · {days} {days === 1 ? 'Tag' : 'Tage'}{persons.length > 1 ? ` · ${persons.length} Personen` : ''}</span>
         </div>
 
-        <div className="co-body">
+        <div className="co-body scroll-fade">
           <div className="co-rows">
             <div className="co-row"><span>Miete</span><b>{fmtMoney(subtotal)}</b></div>
             <div className="co-row">
@@ -475,32 +665,48 @@ export default function NewRental() {
             <div className="co-sec-l">Zahlart</div>
             <PayMethodPicker value={pay.method} onChange={(m) => set({ pay: { method: m, amount: null, given: '' } })} withLater />
             {pay.method !== 'later' && (
-              <label className="co-field"><span>Jetzt bezahlt</span><span className="money-in"><i>€</i><Input type="number" step="0.01" value={pay.amount ?? toPay} onChange={(e) => set({ pay: { ...pay, amount: e.target.value } })} /></span></label>
+              <label className="co-field">
+                <span>Jetzt bezahlt</span>
+                <MoneyInput value={pay.amount ?? fmtNum(toPay)} onChange={(v) => set({ pay: { ...pay, amount: v } })} />
+              </label>
             )}
             {pay.method === 'bar' && (
               <>
-                <label className="co-field"><span>Gegeben</span><span className="money-in"><i>€</i><Input type="number" step="0.01" value={pay.given} onChange={(e) => set({ pay: { ...pay, given: e.target.value } })} /></span></label>
+                <label className="co-field"><span>Gegeben</span><MoneyInput value={pay.given} placeholder="Betrag" onChange={(v) => set({ pay: { ...pay, given: v } })} /></label>
                 <div className="co-field"><span>Rückgeld</span><b className={`co-change ${change < 0 ? 'bad' : ''}`}>{change == null ? '–' : fmtMoney(change)}</b></div>
               </>
             )}
           </div>
 
           <div className="co-sec">
-            <label className="co-field">
-              <span>Kaution</span>
+            {/* Kaution: Überschrift wie „Zahlart“, Betrag und Art nebeneinander in voller Breite */}
+            <label className="co-depl">
+              <span className="co-sec-l">Kaution</span>
               <span className="co-dep">
-                <span className="money-in"><i>€</i><Input type="number" value={deposit.amount} placeholder={depositSuggestion ? String(depositSuggestion) : '0'} onChange={(e) => set({ deposit: { ...deposit, amount: e.target.value } })} /></span>
-                <Select placeholder="als …" value={deposit.type} onChange={(e) => set({ deposit: { ...deposit, type: e.target.value } })} options={[['bar', 'Bar'], ['ausweis', 'Ausweis'], ['kreditkarte', 'Kreditkarte']]} />
+                <MoneyInput value={deposit.amount} placeholder="Betrag" ariaLabel="Kaution Betrag" onChange={(v) => set({ deposit: { ...deposit, amount: v } })} />
+                <span className="sel-l">
+                  <span aria-hidden="true">Art</span>
+                  <select className="input" value={deposit.type} onChange={(e) => set({ deposit: { ...deposit, type: e.target.value } })} aria-label="Art der Kaution">
+                    <option value="">wählen</option>
+                    {DEPOSIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </span>
               </span>
+              {!deposit.amount && depositSuggestion > 0 && (
+                <button type="button" className="co-sugg" onClick={(e) => { e.preventDefault(); set({ deposit: { ...deposit, amount: fmtNum(depositSuggestion) } }); }} title="Summe der Kautionen der gewählten Kategorien">
+                  Vorschlag {fmtMoney(depositSuggestion)} übernehmen
+                </button>
+              )}
             </label>
-            <label className="co-field"><span>Notiz</span><Input value={notes} placeholder="zum Vertrag" onChange={(e) => set({ notes: e.target.value })} /></label>
+            {notes || notesOpen ? (
+              <label className="co-field"><span>Notiz</span><Input value={notes} autoFocus={notesOpen && !notes} placeholder="zum Vertrag" onChange={(e) => set({ notes: e.target.value })} /></label>
+            ) : (
+              <button type="button" className="co-add" onClick={() => setNotesOpen(true)}><Plus size={14} /> Notiz zum Vertrag</button>
+            )}
           </div>
 
-          {(dinMissing.length > 0 || (pay.method !== 'later' && payAmount < toPay - 0.009)) && (
-            <div className="co-notes">
-              {dinMissing.length > 0 && <div className="note warn"><AlertTriangle size={15} /> Z-Wert fehlt: {dinMissing.map((p) => p.name || 'Person').join(', ')}</div>}
-              {pay.method !== 'later' && payAmount < toPay - 0.009 && <div className="note">Offen bei Rückgabe: {fmtMoney(toPay - payAmount)}</div>}
-            </div>
+          {pay.method !== 'later' && payAmount < toPay - 0.009 && (
+            <div className="co-notes"><div className="note">Offen bei Rückgabe: {fmtMoney(toPay - payAmount)}</div></div>
           )}
         </div>
 
@@ -508,8 +714,19 @@ export default function NewRental() {
           <button type="button" className="btn-cta" disabled={!!blockReason || busy} onClick={submit} aria-busy={busy || undefined}>
             <span>{busy ? 'Speichere …' : 'Abschließen & Drucken'}</span><kbd>F9</kbd>
           </button>
-          {blockReason && <div className="cta-reason">{blockReason}</div>}
-          <button type="button" className="link-quiet" onClick={() => reset()}>Verwerfen <kbd>F12</kbd></button>
+          {/* Grund bzw. Hinweis direkt unter dem Knopf: sperrend (Grund) oder nur zur Beachtung (Reservierung, Z-Wert) */}
+          {blockReason ? (
+            <div className={`cta-reason ${badPeriod && customer && items.length ? 'warn' : ''}`}>{blockReason}</div>
+          ) : (
+            <>
+              {openWanted > 0 && <div className="cta-reason warn">{openWanted} {openWanted === 1 ? 'reservierter Artikel' : 'reservierte Artikel'} noch nicht gescannt</div>}
+              {dinMissing.length > 0 && <div className="cta-reason warn" title="Abschließen fragt nach – Z-Wert in der Personenzeile ergänzen"><AlertTriangle size={14} /> Z-Wert fehlt: {dinMissing.map((p) => p.name || 'Person').join(', ')}</div>}
+            </>
+          )}
+          <div className="co-links">
+            <button type="button" className="link-quiet" onClick={park} title="Zur Seite legen – auf der Theke unter „In Arbeit“ fortsetzen">Parken</button>
+            <button type="button" className="link-quiet" onClick={() => reset()}>Verwerfen <kbd>F12</kbd></button>
+          </div>
         </div>
       </aside>
 
@@ -518,118 +735,209 @@ export default function NewRental() {
   );
 }
 
-const TYPE_SHORT = Object.fromEntries(SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1]]));
+/** Betragsfeld mit Komma („361,00“) – beim Verlassen sauber formatiert */
+function MoneyInput({ value, onChange, placeholder, ariaLabel }) {
+  return (
+    <span className="money-in">
+      <i>€</i>
+      <Input
+        type="text"
+        inputMode="decimal"
+        value={value ?? ''}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => {
+          // nur echte Eingaben umformatieren – ein unverändert verlassenes Vorgabefeld folgt weiter dem Betrag
+          const t = e.target.value.trim();
+          if (t && fmtNum(parseNum(t)) !== t) onChange(fmtNum(parseNum(t)));
+        }}
+      />
+    </span>
+  );
+}
 
-/** Eine Person mit ihren Artikeln – Maße als eine Zeile, Bearbeiten im schwebenden Feld */
-function PersonSection({ p, idx, on, canRemove, lastScan, menuOpen, setMenu, activate, update, remove, removeItem, priceOf, pickWanted }) {
+/** Eine Person mit ihren Artikeln – Maße als eine Zeile, Bearbeiten aufgeklappt darunter */
+function PersonSection({ p, idx, on, canRemove, flash, editing, setEditing, activate, update, remove, removeItem, priceOf, pickWanted, lineKey }) {
   const d = dinOf(p);
   const needs = p.items.some((i) => i.needs_din);
+  const type = TYPES.find(([v]) => v === String(p.skier_type));
   const parts = [
     p.birth_year && `Jg. ${p.birth_year}`,
     p.height_cm && `${p.height_cm} cm`,
     p.weight_kg && `${p.weight_kg} kg`,
     p.shoe_size && `Schuh ${String(p.shoe_size).replace('.', ',')}`,
     p.sole_length_mm && `Sohle ${p.sole_length_mm}`,
-    (p.height_cm || p.weight_kg || p.sole_length_mm) && TYPE_SHORT[p.skier_type] && `Typ ${TYPE_SHORT[p.skier_type]}`
+    (p.height_cm || p.weight_kg || p.sole_length_mm) && type && `Typ ${type[1]}`
   ].filter(Boolean);
   const sum = p.items.reduce((t, it) => t + priceOf(it), 0);
-  const f = (k) => ({ value: p[k] ?? '', onChange: (e) => update({ [k]: e.target.value }) });
 
   return (
-    <section className={`psec ${on ? 'on' : ''}`} onMouseDown={activate}>
-      <header className="psec-head">
-        <span className="psec-mark" title={on ? 'Gescannte Artikel gehen an diese Person' : 'Klicken: Artikel für diese Person scannen'} />
+    <section className={`per ${on ? 'on' : ''}`} onMouseDown={activate}>
+      <header className="per-head">
         <input
-          className="psec-name"
+          className="per-name"
           value={p.name}
           placeholder={`Person ${idx + 1}`}
           onChange={(e) => update({ name: e.target.value })}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setMenu(true); } }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setEditing(true); } }}
           aria-label="Name der Person"
-          size={Math.max(8, (p.name || `Person ${idx + 1}`).length + 1)}
         />
-        <div className="pop-anchor psec-measures">
-          <button type="button" className={`measures ${parts.length ? '' : 'is-empty'}`} onClick={() => setMenu(!menuOpen)} title="Maße und Bindung bearbeiten">
-            <span>{parts.length ? parts.join('  ·  ') : 'Maße eingeben'}</span> <Pencil size={13} />
+        <div className="per-meta">
+          <button type="button" className={`measures ${parts.length ? '' : 'is-empty'} ${editing ? 'on' : ''}`} onClick={() => setEditing(!editing)} aria-expanded={editing} title="Maße und Bindung bearbeiten">
+            <span>{parts.length ? parts.join(' · ') : 'Maße eingeben'}</span> <Pencil size={13} />
           </button>
-          <Popover open={menuOpen} onClose={() => setMenu(false)} width={440} className="pop-measures">
-            <div className="pop-title">Maße & Bindung <span className="muted">· {p.name || `Person ${idx + 1}`}</span></div>
-            <div className="mf-grid">
-              <label className="pf"><span>Jahrgang</span><Input type="number" autoFocus {...f('birth_year')} placeholder="z.B. 1985" /></label>
-              <label className="pf"><span>Größe cm</span><Input type="number" {...f('height_cm')} /></label>
-              <label className="pf"><span>Gewicht kg</span><Input type="number" {...f('weight_kg')} /></label>
-              <label className="pf"><span>Schuh EU</span><Input type="number" step="0.5" {...f('shoe_size')} /></label>
-              <label className="pf"><span>Sohle mm</span><Input type="number" {...f('sole_length_mm')} /></label>
-              <label className="pf"><span>Fahrkönnen</span><Select options={TYPES} {...f('skier_type')} /></label>
-            </div>
-            <div className="mf-din">
-              <div className="mf-din-v">
-                <span className="muted">Z-Wert</span>
-                {p.din_manual ? (
-                  <Input type="number" step="0.25" value={p.din ?? ''} onChange={(e) => update({ din: e.target.value })} className="mf-din-in" />
-                ) : (
-                  <b className={d.din == null ? 'none' : ''}>{d.din == null ? 'noch offen' : fmtDin(d.din)}</b>
-                )}
-                {!p.din_manual && d.code && <span className="muted">Code {d.code}</span>}
-              </div>
-              <label className="check"><input type="checkbox" checked={!!p.din_manual} onChange={() => update({ din_manual: !p.din_manual, din: d.din })} /> von Hand</label>
-            </div>
-            {!p.din_manual && d.din == null && <div className="pop-hint">Für den Z-Wert Gewicht und Sohlenlänge eingeben.</div>}
-            <div className="pop-foot"><span /><button type="button" className="btn btn-soft" onClick={() => setMenu(false)}>Fertig</button></div>
-          </Popover>
+          {d.din != null ? (
+            <button type="button" className="zchip" onClick={() => setEditing(true)} title={`Z-Wert (Bindungseinstellung)${d.code ? ` · Code ${d.code}` : ''}`}>Z {fmtDin(d.din)}</button>
+          ) : needs ? (
+            <button type="button" className="zchip missing" onClick={() => setEditing(true)} title="Für den Z-Wert Gewicht und Sohlenlänge eingeben">Z-Wert fehlt</button>
+          ) : null}
         </div>
-        {d.din != null ? (
-          <button type="button" className="zchip" onClick={() => setMenu(true)} title="Z-Wert (Bindungseinstellung)">Z {fmtDin(d.din)}</button>
-        ) : needs ? (
-          <button type="button" className="zchip missing" onClick={() => setMenu(true)} title="Z-Wert fehlt – Maße eingeben">Z-Wert fehlt</button>
-        ) : null}
-        <span className="psec-sum">{p.items.length ? fmtMoney(sum) : ''}</span>
-        {canRemove && <button type="button" className="icon-btn psec-x" title="Person entfernen" onClick={(e) => { e.stopPropagation(); remove(); }}><X size={16} /></button>}
+        <span className="per-sum">{p.items.length ? fmtMoney(sum) : ''}</span>
+        {canRemove ? <button type="button" className="icon-btn per-x" title="Person entfernen" onClick={(e) => { e.stopPropagation(); remove(); }}><X size={16} /></button> : <span />}
       </header>
 
-      <div className="psec-items">
-        {p.items.map((it) => (
-          <div key={it.id} className={`item ${lastScan === it.id ? 'flash' : ''}`}>
-            <span className="it-cat"><i style={{ background: it.category_color }} />{it.category_name}</span>
-            <span className="it-art">{[it.brand, it.model].filter(Boolean).join(' ')}</span>
-            <span className="it-size">{[it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ')}</span>
-            <span className="it-code">{it.barcode}</span>
-            <PriceEdit
-              value={priceOf(it)}
-              overridden={it.price_override != null && it.price_override !== ''}
-              onChange={(v) => update({ items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) })}
-            />
-            <button type="button" className="icon-btn it-x" title="Position entfernen" onClick={() => removeItem(it.id)}><X size={16} /></button>
-          </div>
-        ))}
+      {editing && <MeasureRow p={p} d={d} update={update} close={() => setEditing(false)} />}
+
+      <div className="per-items">
+        {p.items.map((it) => {
+          const size = [it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ');
+          const model = [it.brand, it.model].filter(Boolean).join(' ');
+          const overridden = it.price_override != null && it.price_override !== '';
+          const del = () => removeItem(it.id);
+          return (
+            <div key={it.id} className="ln" data-ln={it.id} tabIndex={0} onKeyDown={(e) => lineKey(e, del)}>
+              {flash?.id === it.id && <i className="ln-flash" key={flash.n} />}
+              <CatIcon name={it.category_name} />
+              <span className="ln-cat">{it.category_name}</span>
+              <span className="ln-art"><b>{model || it.category_name}</b>{size && <span className="ln-size"> · {size}</span>}</span>
+              <span className="ln-code">{it.barcode}</span>
+              <PriceEdit
+                value={priceOf(it)}
+                overridden={overridden}
+                onChange={(v) => update({ items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) })}
+              />
+              <button type="button" className="icon-btn ln-x" tabIndex={-1} title="Position entfernen (Entf)" onClick={del}><X size={15} /></button>
+            </div>
+          );
+        })}
         {p.wanted.map((w, i) => (
-          <button key={`w${i}`} type="button" className="item wanted" onClick={() => pickWanted(w.category_id)}>
-            <span className="it-cat"><i style={{ background: w.color }} />{w.category_name}</span>
-            <span className="it-art">reserviert – Artikel scannen oder hier wählen</span>
+          <button key={`w${i}`} type="button" className="ln wanted" onClick={() => pickWanted(w.category_id)} onKeyDown={(e) => lineKey(e)} title="Reserviert – passenden Artikel scannen oder hier aus der Liste wählen">
+            <CatIcon name={w.category_name} />
+            <span className="ln-cat">{w.category_name}</span>
+            <span className="ln-art">noch scannen</span>
+            <span className="ln-pick">wählen</span>
           </button>
         ))}
         {!p.items.length && !p.wanted.length && (
-          <div className="psec-empty"><ScanLine size={17} /> {on ? 'Artikel scannen – sie erscheinen hier' : 'Hier klicken, dann Artikel scannen'}</div>
+          <div className="per-empty"><ScanLine size={16} /> {on ? 'Artikel scannen – sie erscheinen hier' : 'Hier klicken, dann Artikel scannen'}</div>
         )}
       </div>
     </section>
   );
 }
 
-/** Preis anzeigen, per Klick änderbar */
+/**
+ * Maße & Bindung als aufgeklappte Zeile unter der Person: alle Felder in einer Reihe, Einheit im Feld.
+ * Enter springt ins nächste Feld, im letzten schließt es; Esc schließt.
+ */
+function MeasureRow({ p, d, update, close }) {
+  const f = (k) => ({ value: p[k] ?? '', onChange: (e) => update({ [k]: e.target.value }) });
+  const cur = TYPES.some(([v]) => v === String(p.skier_type)) ? String(p.skier_type) : TYPES[0][0];
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+      return;
+    }
+    // Enter auf „von Hand“/„Fertig“ löst den Knopf selbst aus
+    if (e.key !== 'Enter' || (e.target.tagName === 'BUTTON' && e.target.getAttribute('role') !== 'radio')) return;
+    e.preventDefault();
+    const els = [...e.currentTarget.querySelectorAll('input, [role=radio][tabindex="0"]')];
+    const i = els.indexOf(e.target);
+    if (i < 0 || i === els.length - 1) close();
+    else els[i + 1].focus();
+  };
+  const onTypeKey = (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const i = TYPES.findIndex(([v]) => v === cur);
+    const n = TYPES[Math.max(0, Math.min(TYPES.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))];
+    const group = e.currentTarget;
+    update({ skier_type: n[0] });
+    setTimeout(() => group.querySelector('[tabindex="0"]')?.focus(), 0);
+  };
+  const unit = (k, label, u, extra = {}) => (
+    <label className="me-f">
+      <span>{label}</span>
+      <span className="unit-in"><Input type="number" aria-label={`${label} in ${u}`} {...extra} {...f(k)} /><i>{u}</i></span>
+    </label>
+  );
+  return (
+    <div className="me-row" onKeyDown={onKey}>
+      <label className="me-f"><span>Jahrgang</span><Input type="number" autoFocus aria-label="Jahrgang" placeholder="z.B. 1985" {...f('birth_year')} /></label>
+      {unit('height_cm', 'Größe', 'cm')}
+      {unit('weight_kg', 'Gewicht', 'kg')}
+      {unit('shoe_size', 'Schuh', 'EU', { step: '0.5' })}
+      {unit('sole_length_mm', 'Sohle', 'mm')}
+      <div className="me-f">
+        <span>Fahrkönnen</span>
+        <div className="seg-type" role="radiogroup" aria-label="Fahrkönnen" onKeyDown={onTypeKey}>
+          {TYPES.map(([v, l, t]) => (
+            <button key={v} type="button" role="radio" aria-checked={cur === v} tabIndex={cur === v ? 0 : -1} className={cur === v ? 'active' : ''} title={t} onClick={() => update({ skier_type: v })}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="me-f me-z">
+        <span>Z-Wert{!p.din_manual && d.code ? <em> · Code {d.code}</em> : null}</span>
+        <div className="me-zv">
+          {p.din_manual ? (
+            <Input type="number" step="0.25" aria-label="Z-Wert von Hand" value={p.din ?? ''} onChange={(e) => update({ din: e.target.value })} className="me-din" />
+          ) : (
+            <b className={d.din == null ? 'none' : ''} title={d.din == null ? 'Gewicht und Sohlenlänge eingeben' : 'nach ISO 11088 – vom Techniker prüfen'}>{d.din == null ? '–' : fmtDin(d.din)}</b>
+          )}
+          <button type="button" className="me-hand" onClick={() => update({ din_manual: !p.din_manual, din: d.din })}>{p.din_manual ? 'automatisch' : 'von Hand'}</button>
+        </div>
+      </div>
+      <button type="button" className="btn btn-soft me-done" onClick={close}>Fertig</button>
+    </div>
+  );
+}
+
+/** Preis anzeigen, per Klick (oder Enter auf der Zeile) änderbar */
 function PriceEdit({ value, overridden, onChange }) {
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState('');
+  const ref = useRef(null);
+  const closed = useRef(false); // Enter/Esc schließen genau einmal – das folgende Blur ändert nichts mehr
+  /** Bearbeiten beenden: apply = Preis übernehmen, back = Fokus zurück auf die Zeile (Tastatur) */
+  const finish = (apply, back) => {
+    if (closed.current) return;
+    closed.current = true;
+    const row = ref.current?.closest('.ln');
+    if (apply) onChange(v.trim() === '' ? null : String(parseNum(v)));
+    setEdit(false);
+    if (back) setTimeout(() => row?.focus(), 0);
+  };
   if (edit) {
-    const done = () => { onChange(v === '' ? null : v); setEdit(false); };
     return (
-      <form onSubmit={(e) => { e.preventDefault(); done(); }} className="it-price">
-        <Input autoFocus type="number" step="0.5" value={v} onChange={(e) => setV(e.target.value)} onBlur={done} className="price-input" />
+      <form ref={ref} onSubmit={(e) => { e.preventDefault(); finish(true, true); }} className="ln-price">
+        <Input
+          autoFocus
+          inputMode="decimal"
+          aria-label="Preis"
+          value={v}
+          onChange={(e) => setV(e.target.value)}
+          onBlur={() => finish(true, false)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); finish(false, true); } }}
+          className="price-input"
+        />
       </form>
     );
   }
   return (
-    <button type="button" className={`it-price price-btn ${overridden ? 'manual' : ''}`} title={overridden ? 'Preis von Hand geändert – klicken zum Ändern' : 'Preis ändern'} onClick={(e) => { e.stopPropagation(); setV(overridden ? String(value) : ''); setEdit(true); }}>
+    <button type="button" tabIndex={-1} className={`ln-price price-btn ${overridden ? 'manual' : ''}`} title={overridden ? 'Preis von Hand geändert – klicken zum Ändern (Enter)' : 'Preis ändern (Enter)'} onClick={(e) => { e.stopPropagation(); closed.current = false; setV(overridden ? String(value).replace('.', ',') : ''); setEdit(true); }}>
       {fmtMoney(value)}
     </button>
   );

@@ -62,3 +62,16 @@ export function useHotkey(combo, fn, deps = []) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
+
+/** CSS-Medienabfrage als Zustand (z. B. breite Ansicht mit Verlauf neben dem Formular) */
+export function useMedia(query) {
+  const [hit, setHit] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const h = () => setHit(mq.matches);
+    h();
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, [query]);
+  return hit;
+}

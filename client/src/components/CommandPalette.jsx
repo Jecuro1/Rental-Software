@@ -1,90 +1,114 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, User, FileText, Package, ArrowRight } from 'lucide-react';
+import { Search, ScanLine, Undo2, Users, CalendarDays, CalendarPlus, FileText, Package, Wallet, BarChart3, Settings, UserPlus } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { useDebounced } from '../lib/hooks.js';
-import { customerName, articleLabel, fmtDate } from '../lib/format.js';
+import { useAuth } from '../lib/auth.jsx';
+import { useToast } from './ui.jsx';
+import CustomerModal from './CustomerModal.jsx';
+import { useUniSearch, UniResults, Hi, newCustomerFrom, LIMITS_LOW } from './UniSearch.jsx';
 
-/** gleiche Namen wie Seitenleiste und Seitentitel; Taste wie in der Seitenleiste */
-const ACTIONS = [
-  ['Verleih', '/', 'F2'],
-  ['Rückgabe', '/rueckgabe', 'F3'],
-  ['Kunden', '/kunden', 'F4'],
-  ['Reservierungen', '/reservierungen', 'F5'],
-  ['Verträge', '/vertraege', 'F6'],
-  ['Artikel', '/inventar', 'F7'],
-  ['Kasse', '/kasse', 'F8'],
-  ['Statistik', '/auswertungen'],
-  ['Stammdaten', '/einstellungen']
+/** Funktionen: gleiche Namen und Tasten wie die Menüzeile; Stichworte finden sie auch unter anderem Namen */
+const FUNCS = [
+  ['Theke', '/', 'F2', ScanLine, 'verleih scannen heute start'],
+  ['Rückgabe', '/rueckgabe', 'F3', Undo2, 'rücknahme zurück'],
+  ['Kunden', '/kunden', 'F4', Users, 'kundenakte'],
+  ['Reservierungen', '/reservierungen', 'F5', CalendarDays, 'abholung'],
+  ['Verträge', '/vertraege', 'F6', FileText, 'verleihe'],
+  ['Artikel', '/inventar', 'F7', Package, 'inventar lager'],
+  ['Kasse', '/kasse', 'F8', Wallet, 'zahlung tagesabschluss'],
+  ['Statistik', '/auswertungen', null, BarChart3, 'auswertung umsatz', 'manager'],
+  ['Stammdaten', '/einstellungen', null, Settings, 'einstellungen preise kategorien'],
+  ['Neuer Kunde', null, null, UserPlus, 'kunde anlegen'],
+  ['Reservierung anlegen', '/reservierungen?neu=1', null, CalendarPlus, 'neue reservierung']
 ];
 
-/** Globale Suche (Strg+K): Kunden, Verträge, Artikel per Barcode, Funktionen */
+/** Suche Strg+K: dieselben Treffer und Aktionen wie das große Feld der Theke, dazu die Funktionen */
 export default function CommandPalette({ onClose }) {
   const nav = useNavigate();
+  const toast = useToast();
+  const { can } = useAuth();
   const [q, setQ] = useState('');
-  const dq = useDebounced(q, 180);
-  const [res, setRes] = useState({ customers: [], rentals: [], articles: [] });
-  const [sel, setSel] = useState(0);
+  const term = q.trim();
+  const [newCust, setNewCust] = useState(null);
+  const inputRef = useRef(null);
+  // Fokus bleibt im Suchfeld, solange die Suche offen ist – z. B. wenn die Theke gerade verzögert ihr Scanfeld fokussiert
+  const keepFocus = () =>
+    setTimeout(() => {
+      const i = inputRef.current;
+      if (i && !i.closest('.palette-box').contains(document.activeElement)) i.focus();
+    }, 0);
 
-  useEffect(() => {
-    if (dq.trim().length < 2) return setRes({ customers: [], rentals: [], articles: [] });
-    Promise.all([
-      api.get('/customers', { q: dq, limit: 6 }),
-      api.get('/rentals', { q: dq, limit: 6 }),
-      api.get('/articles', { q: dq, limit: 6, all: 1 })
-    ]).then(([customers, rentals, articles]) => setRes({ customers, rentals, articles }));
-  }, [dq]);
+  const funcs = useMemo(() => {
+    const t = term.toLowerCase();
+    return FUNCS.filter(([label, , , , words, role]) => (!role || can(role)) && (!t || `${label} ${words}`.toLowerCase().includes(t))).map(([label, to, key, Icon]) => ({
+      kind: 'nav', key: `f-${label}`, group: 'Funktionen',
+      lead: <span className="sr-ico"><Icon size={18} /></span>,
+      title: <Hi text={label} q={term} />,
+      side: key ? <kbd className="kbd">{key}</kbd> : null,
+      action: !to || to.includes('neu=') ? 'Anlegen' : 'Öffnen',
+      go: to ? { path: to, home: to === '/' } : { create: '' }
+    }));
+  }, [term, can]);
+  const s = useUniSearch(term, LIMITS_LOW, funcs);
 
-  const items = useMemo(() => {
-    const out = [];
-    const ql = q.toLowerCase();
-    ACTIONS.filter(([l]) => !ql || l.toLowerCase().includes(ql)).forEach(([label, to, key]) =>
-      out.push({ group: 'Funktionen', icon: ArrowRight, label, hint: key, go: () => nav(to) })
-    );
-    res.customers.forEach((c) =>
-      out.push({ group: 'Kunden', icon: User, label: customerName(c), hint: [c.customer_no, c.phone, c.hotel].filter(Boolean).join(' · '), go: () => nav(`/kunden/${c.id}`) })
-    );
-    res.rentals.forEach((r) =>
-      out.push({ group: 'Verträge', icon: FileText, label: `${r.contract_no} – ${customerName(r)}`, hint: `bis ${fmtDate(r.end_at)}`, go: () => nav(`/vertraege/${r.id}`) })
-    );
-    res.articles.forEach((a) =>
-      out.push({ group: 'Artikel', icon: Package, label: `${a.barcode} · ${articleLabel(a)}`, hint: a.category_name, go: () => nav(`/inventar?id=${a.id}`) })
-    );
-    return out;
-  }, [res, q, nav]);
-
-  useEffect(() => setSel(0), [items.length]);
-
-  const onKey = (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(items.length - 1, s + 1)); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
-    if (e.key === 'Enter' && items[sel]) { items[sel].go(); onClose(); }
-    if (e.key === 'Escape') onClose();
+  const go = (path, state) => {
+    onClose();
+    nav(path, state ? { state } : undefined);
+  };
+  /** gescannt: verliehen → Rückgabe (gleich zurückgebucht), frei → in den Verleih, sonst Artikel öffnen */
+  const toArticle = (a, scanned) => {
+    if (a.current?.rental_id) return go(`/rueckgabe?vertrag=${a.current.rental_id}${scanned ? `&scan=${encodeURIComponent(a.barcode)}` : ''}`);
+    if (a.status === 'available') return go(`/?artikel=${encodeURIComponent(a.barcode)}`);
+    go(`/inventar?id=${a.id}`);
+  };
+  const exec = async (g) => {
+    if (!g) return;
+    if (g.expand) return s.expand(g.expand);
+    if (g.create != null) return setNewCust(newCustomerFrom(g.create));
+    if (g.customer) return go(`/?customer=${g.customer.id}`);
+    if (g.reservation) return go(`/?reservation=${g.reservation}`);
+    if (g.article) {
+      try {
+        return toArticle(await api.get(`/articles/barcode/${encodeURIComponent(g.article.barcode)}`), false);
+      } catch (e) {
+        return toast.error(e);
+      }
+    }
+    // Theke wie Reiter/F2: immer der Startzustand (ein offener Verleih wird zur Seite gelegt)
+    go(g.path, g.home ? { home: true } : null);
   };
 
-  let lastGroup = null;
+  const onKey = (e) => {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && s.move(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      s.submit({ exec, alt: e.shiftKey, onCode: (a) => toArticle(a, true) });
+    } else if (e.key === 'Escape') onClose();
+  };
+
+  // „… als neuen Kunden anlegen“: Suche schließt, der Dialog bleibt; gespeichert → Verleih auf der Theke
+  if (newCust) return <CustomerModal open customer={newCust} onClose={onClose} onSaved={(c) => nav(`/?customer=${c.id}`)} />;
+
   return (
     <div className="palette" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="palette-box">
         <div className="palette-input">
           <Search size={20} />
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Name, Telefon, Vertragsnr., Barcode oder Funktion …" />
+          <input
+            ref={inputRef}
+            autoFocus
+            onBlur={keepFocus}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={onKey}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Kunde, Vertrag, Reservierung, Barcode oder Funktion …"
+            aria-label="Suchen"
+          />
         </div>
-        <div className="palette-list">
-          {items.map((it, i) => {
-            const head = it.group !== lastGroup ? <div className="palette-group">{it.group}</div> : null;
-            lastGroup = it.group;
-            const I = it.icon;
-            return (
-              <div key={i}>
-                {head}
-                <div className={`palette-item ${i === sel ? 'sel' : ''}`} onMouseEnter={() => setSel(i)} onClick={() => { it.go(); onClose(); }}>
-                  <I size={17} /> <span>{it.label}</span> {it.group === 'Funktionen' ? (it.hint ? <kbd className="kbd pal-key">{it.hint}</kbd> : null) : <span className="muted">{it.hint}</span>}
-                </div>
-              </div>
-            );
-          })}
-          {!items.length && <div className="empty">Keine Treffer</div>}
+        <div className="palette-res" role="listbox" aria-label="Treffer">
+          <UniResults items={s.items} sel={s.sel} setSel={s.setSel} exec={exec} follow={s.moved} term={term} done={s.showing} />
         </div>
       </div>
     </div>
