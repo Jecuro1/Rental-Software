@@ -32,6 +32,9 @@ export default function Rentals() {
   const [rangeOpen, setRangeOpen] = useState(false);
   const dq = useDebounced(q);
   const { data, loading, reload } = useApi('/rentals', { filter: filter === 'all' ? '' : filter, q: dq, from, to, limit: 500 }, ['rentals']);
+  // „Alle“: offene Verträge zusätzlich laden, damit sie nie vom Limit (500) verdrängt werden – der Server stellt
+  // abgeschlossene (end_at-Sortierung NULL) vor die offenen
+  const { data: openAll } = useApi(filter === 'all' ? '/rentals' : null, { filter: 'open', q: dq, from, to, limit: 500 }, ['rentals']);
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'payments']);
   const k = dash?.kpi || {};
   // „Heute fällig“ = heute zurück und noch NICHT überfällig (wie das Abzeichen in der Zeile) – der Server zählt auch
@@ -39,7 +42,18 @@ export default function Rentals() {
   const { data: dueToday } = useApi('/rentals', { filter: 'due_today', limit: 500 }, ['rentals']);
   const dueTodayN = dueToday ? dueToday.filter((r) => !rowState(r, now).over).length : undefined;
   const [sel, setSel] = useState(null);
-  const rows = useMemo(() => (filter === 'due_today' ? (data || []).filter((r) => !rowState(r, now).over) : data || []), [data, filter, now]);
+  const rows = useMemo(() => {
+    let list = data || [];
+    if (filter === 'due_today') list = list.filter((r) => !rowState(r, now).over);
+    if (filter === 'all' && openAll?.length) {
+      const seen = new Set(list.map((r) => r.id));
+      list = [...list, ...openAll.filter((r) => !seen.has(r.id))];
+    }
+    // Reihenfolge: überfällig → heute fällig → offen (nach Rückgabe) → erledigt (neueste Ausgabe zuerst)
+    const rank = (r) => { const st = rowState(r, now); return st.over ? 0 : st.today ? 1 : st.isOpen ? 2 : 3; };
+    return [...list].sort((a, b) => rank(a) - rank(b)
+      || (rank(a) < 3 ? String(a.end_at).localeCompare(String(b.end_at)) : String(b.start_at).localeCompare(String(a.start_at))));
+  }, [data, openAll, filter, now]);
   const cur = rows.find((r) => r.id === sel);
 
   useEffect(() => {

@@ -59,7 +59,7 @@ export function useLateSoon(r, now, settings, off = false) {
 }
 
 /**
- * onWaive (nur Rückgabe): kleiner Textknopf „erlassen“ in der Zeile Verspätung – Kulanz direkt an der Theke, auch schon
+ * onWaive (nur Rückgabe): kleiner Textknopf „Erlassen“ in der Zeile Verspätung – Kulanz direkt an der Theke, auch schon
  * vor dem ersten Scan. late: Verspätung, die bei Rückgabe jetzt noch dazukäme (useLateSoon) – dann zeigen Verspätung und
  * Gesamt den Betrag bei Rückgabe jetzt („≈“), gebucht ist er erst mit dem Scan.
  */
@@ -75,7 +75,7 @@ export function MoneyRows({ r, onWaive, busy, late }) {
           <span>
             Verspätung
             {soon > 0 && <small title={`${LATE_SOON} – gebucht wird beim Zurückbuchen`}>bis jetzt</small>}
-            {onWaive && <button type="button" className="co-row-act" disabled={busy} onClick={onWaive} title="Verspätung nicht berechnen (Kulanz) – auch für die weiteren Artikel dieses Vertrags">erlassen</button>}
+            {onWaive && <button type="button" className="co-row-act" disabled={busy} onClick={onWaive} title="Verspätung nicht berechnen (Kulanz) – auch für die weiteren Artikel dieses Vertrags">Erlassen</button>}
           </span>
           <b>{soon > 0 ? `≈\u00a0${fmtMoney(round2(r.late_fee + soon))}` : fmtMoney(r.late_fee)}</b>
         </div>
