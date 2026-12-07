@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, forwardRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, forwardRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
-import { STATUS } from '../lib/format.js';
+import { STATUS, fmtNum, parseNum, numText } from '../lib/format.js';
 
 export function Button({ variant = 'default', size, icon: Icon, children, loading, className = '', ...p }) {
   return (
@@ -20,8 +21,10 @@ export const Input = forwardRef(function Input({ className = '', ...p }, ref) {
 });
 
 export function Select({ options = [], placeholder, className = '', ...p }) {
+  // leer mit Platzhalter („wählen“): gedämpft wie ein leeres Textfeld
+  const empty = placeholder !== undefined && (p.value === '' || p.value == null) ? 'is-empty' : '';
   return (
-    <select className={`input ${className}`} {...p}>
+    <select className={`input ${empty} ${className}`} {...p}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {options.map((o) => {
         const [v, l] = Array.isArray(o) ? o : [o.value, o.label];
@@ -155,17 +158,39 @@ export function Empty({ icon: Icon = Info, title, children }) {
   );
 }
 
+/** offene Dialoge in Öffnungsreihenfolge – Esc schließt nur den obersten (z. B. „Neuer Kunde“ über „Neue Reservierung“) */
+const modalStack = [];
+
 export function Modal({ open, onClose, title, children, footer, width = 560 }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Klick daneben schließt erst, wenn der Dialog kurz offen ist: sonst trifft der zweite Klick eines Doppelklicks
+  // (der den Dialog geöffnet hat) den Hintergrund und gilt als „Abbrechen“
+  const openedAt = useRef(0);
+  useLayoutEffect(() => {
+    if (open) openedAt.current = performance.now();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    const h = (e) => e.key === 'Escape' && onClose?.();
+    const me = {};
+    modalStack.push(me);
+    const h = (e) => {
+      // schon behandelt (Feld im Dialog, Suche) oder nicht der oberste Dialog → nichts tun
+      if (e.key !== 'Escape' || e.defaultPrevented || modalStack.at(-1) !== me) return;
+      e.preventDefault();
+      close.current?.();
+    };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener('keydown', h);
+      const i = modalStack.indexOf(me);
+      if (i >= 0) modalStack.splice(i, 1);
+    };
+  }, [open]);
   if (!open) return null;
   // direkt in <body>: Scrollbereiche mit Fade (Maske) würden den Dialog sonst mit abschneiden
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 450 && onClose?.()}>
       <div className="modal" style={{ maxWidth: width }}>
         <header className="modal-head">
           <h2>{title}</h2>
@@ -232,9 +257,16 @@ export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const push = useCallback((msg, type = 'success', ms = 3500) => {
     const id = Math.random();
-    setToasts((t) => [...t, { id, msg, type }]);
+    // höchstens zwei Meldungen übereinander – die ältere geht früher
+    setToasts((t) => [...t, { id, msg, type, at: Date.now() }].slice(-2));
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
   }, []);
+  // Maskenwechsel: alte Erfolgs- und Info-Meldungen verschwinden (Fehler und Warnungen bleiben stehen);
+  // was gerade eben zur Aktion gehörte (z. B. „Kunde angelegt“, dann Wechsel in den Verleih), bleibt sichtbar
+  const { pathname } = useLocation();
+  useEffect(() => {
+    setToasts((t) => (t.some((x) => (x.type === 'success' || x.type === 'info') && Date.now() - x.at > 1000) ? t.filter((x) => x.type === 'error' || x.type === 'warn' || Date.now() - x.at <= 1000) : t));
+  }, [pathname]);
   const toast = useCallback(
     Object.assign((m, ms) => push(m, 'success', ms), {
       error: (m) => {
@@ -266,6 +298,52 @@ export function ToastProvider({ children }) {
 
 export const useToast = () => useContext(ToastCtx);
 
+/* ---------------- Betragsfeld ---------------- */
+
+/**
+ * Betragsfeld mit Komma („361,00“) – Textfeld statt type="number" (sonst verschluckt der Browser je nach Sprache das Komma).
+ * Beim Verlassen sauber formatiert; gelesen wird mit parseNum. className: Zusatzklasse des Rahmens (z. B. 'money-big', 'dmg-fee').
+ */
+export function MoneyInput({ value, onChange, placeholder, ariaLabel, className = '', inputClassName = '', autoFocus, disabled }) {
+  return (
+    <span className={`money-in ${className}`}>
+      <i>€</i>
+      <Input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        className={inputClassName}
+        value={value ?? ''}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        autoFocus={autoFocus}
+        disabled={disabled}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => {
+          // nur echte Eingaben umformatieren – ein unverändert verlassenes Vorgabefeld folgt weiter dem Betrag
+          const t = e.target.value.trim();
+          if (t && fmtNum(parseNum(t)) !== t) onChange(fmtNum(parseNum(t)));
+        }}
+      />
+    </span>
+  );
+}
+
+/**
+ * Prozentfeld (Rabatt, Stammrabatt, USt., Bruchschutz) mit Komma („7,5“) – Textfeld statt type="number": dort verschluckt
+ * der Browser je nach Sprache das Komma („7,5“ → 75 %), und Mausrad oder Pfeiltasten verstellen den Wert unbemerkt.
+ * value: Zahl oder Getipptes (Zahl wird deutsch gezeigt), onChange liefert den Text; gelesen wird mit parsePct.
+ * bare: nur das Feld ohne „%“ darin (z. B. Kasse des Verleihs, dort steht das „%“ daneben).
+ */
+export const PercentInput = forwardRef(function PercentInput({ value, onChange, bare, className = '', inputClassName = '', ...p }, ref) {
+  const field = (
+    <Input ref={ref} type="text" inputMode="decimal" autoComplete="off" className={inputClassName} value={numText(value)}
+      onFocus={(e) => e.target.select()} onChange={(e) => onChange(e.target.value)} {...p} />
+  );
+  return bare ? field : <span className={`unit-in ${className}`}>{field}<i>%</i></span>;
+});
+
 /* ---------------- Akustisches Feedback beim Scannen ---------------- */
 
 let audioCtx;
@@ -288,18 +366,34 @@ export function beep(freq = 880, ms = 90) {
 
 const ConfirmCtx = createContext(async () => false);
 
+/**
+ * confirm({ title, message, ok, cancel, danger, focusCancel, alt }) → Promise<boolean> (mit alt: true | false | 'alt').
+ * alt: Beschriftung einer dritten Wahl zwischen „Abbrechen“ und OK; Esc bleibt „Abbrechen“ (false).
+ * danger: roter Knopf und Fokus auf „Abbrechen“ – ein Enter (auch vom Scanner) bestätigt nie etwas Zerstörerisches.
+ * focusCancel: Fokus auf „Abbrechen“ bei normalem Knopf (nicht rückgängig zu machen, aber nicht „gefährlich“).
+ * message: Text oder eigener Inhalt (z. B. Liste).
+ * Nach dem Schließen bekommt das vorher fokussierte Feld (z. B. das Scanfeld) den Fokus zurück, falls er sonst ins Leere fiele.
+ */
 export function ConfirmProvider({ children }) {
   const [state, setState] = useState(null);
   const confirm = useCallback(
     (opts) =>
       new Promise((resolve) => {
-        setState({ ...(typeof opts === 'string' ? { message: opts } : opts), resolve });
+        setState({ ...(typeof opts === 'string' ? { message: opts } : opts), resolve, prev: document.activeElement });
       }),
     []
   );
   const close = (v) => {
+    const prev = state?.prev;
     state?.resolve(v);
     setState(null);
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      if (!prev?.isConnected || prev === document.body) return;
+      if (document.querySelector('.modal-backdrop') && !prev.closest('.modal-backdrop')) return;
+      prev.focus?.();
+    }, 0);
   };
   return (
     <ConfirmCtx.Provider value={confirm}>
@@ -308,17 +402,19 @@ export function ConfirmProvider({ children }) {
         open={!!state}
         onClose={() => close(false)}
         title={state?.title || 'Bitte bestätigen'}
-        width={440}
+        width={state?.alt ? 560 : 440}
         footer={
           <>
-            <Button variant="ghost" onClick={() => close(false)}>Abbrechen</Button>
-            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus>
+            <Button variant="ghost" onClick={() => close(false)} autoFocus={!!(state?.danger || state?.focusCancel)}>{state?.cancel || 'Abbrechen'}</Button>
+            {/* alt: dritte Wahl zwischen Abbrechen und OK – Ergebnis 'alt' (z. B. „Ohne Reservierung abschließen“) */}
+            {state?.alt && <Button onClick={() => close('alt')}>{state.alt}</Button>}
+            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus={!state?.danger && !state?.focusCancel}>
               {state?.ok || 'OK'}
             </Button>
           </>
         }
       >
-        {state?.message && <p>{state.message}</p>}
+        {state?.message && (typeof state.message === 'string' ? <p>{state.message}</p> : <div className="confirm-body">{state.message}</div>)}
       </Modal>
     </ConfirmCtx.Provider>
   );

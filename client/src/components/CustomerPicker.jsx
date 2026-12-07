@@ -1,25 +1,48 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { UserPlus, Search, X, Pencil } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useDebounced } from '../lib/hooks.js';
-import { customerName } from '../lib/format.js';
-import { Button, Badge } from './ui.jsx';
+import { customerName, fmtPct } from '../lib/format.js';
+import { Button, Badge, useToast } from './ui.jsx';
 import CustomerModal from './CustomerModal.jsx';
 
-/** Kunde suchen / anlegen – mit Tastatur bedienbar */
+/** Treffer eindeutig genug, um ohne Liste übernommen zu werden: genau einer, oder genau ein Name/eine Kundennummer passt exakt */
+function sure(list, term) {
+  if (list.length === 1) return list[0];
+  const t = term.toLowerCase();
+  const exact = list.filter((c) => customerName(c).toLowerCase() === t || String(c.customer_no || '').toLowerCase() === t);
+  return exact.length === 1 ? exact[0] : null;
+}
+
+/**
+ * Kunde suchen / anlegen – mit Tastatur bedienbar.
+ * Enter nimmt nie eine veraltete Liste: passt die gezeigte Liste nicht zum getippten Begriff (schnell getippt, Kartenleser),
+ * wird sofort gesucht – „Neuer Kunde“ nur, wenn es den Kunden wirklich nicht gibt.
+ */
 export default function CustomerPicker({ value, onChange, autoFocus }) {
+  const toast = useToast();
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 150);
-  const [list, setList] = useState([]);
+  // Treffer immer mit dem Begriff, für den sie gelten
+  const [found, setFound] = useState({ q: '', list: [] });
+  const list = found.list;
   const [sel, setSel] = useState(0);
   const [modal, setModal] = useState(null);
+  const moved = useRef(false); // mit ↑/↓ bewusst eine gezeigte Zeile gewählt
+  const busy = useRef(false);
 
   useEffect(() => {
-    if (!dq.trim()) return setList([]);
-    api.get('/customers', { q: dq, limit: 8 }).then((l) => {
-      setList(l);
-      setSel(0);
-    });
+    const t = dq.trim();
+    if (!t) return setFound({ q: '', list: [] });
+    let alive = true; // späte Antwort eines älteren Begriffs überschreibt nichts
+    api.get('/customers', { q: t, limit: 8 }).then((l) => {
+      if (!alive) return;
+      setFound((f) => (f.q === t ? f : { q: t, list: l }));
+      if (!moved.current) setSel(0);
+    }, () => {});
+    return () => {
+      alive = false;
+    };
   }, [dq]);
 
   if (value) {
@@ -31,7 +54,7 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
         <div className="grow">
           <div className="strong" style={{ fontSize: 15 }}>
             {customerName(value)} {value.blocked ? <Badge color="red">gesperrt</Badge> : null}
-            {value.discount_percent > 0 && <Badge color="green">−{value.discount_percent}% Stammrabatt</Badge>}
+            {value.discount_percent > 0 && <Badge color="green">−{fmtPct(value.discount_percent)} % Stammrabatt</Badge>}
           </div>
           <div className="muted small">
             {[value.customer_no, value.phone, value.hotel, value.city].filter(Boolean).join(' · ')}
@@ -45,13 +68,34 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
     );
   }
 
-  const onKey = (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(list.length - 1, s + 1)); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
-    if (e.key === 'Enter') {
-      e.preventDefault();
+  const onKey = async (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); moved.current = true; setSel((s) => Math.min(list.length - 1, s + 1)); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); moved.current = true; setSel((s) => Math.max(0, s - 1)); }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const t = q.trim();
+    if (!t || busy.current) return;
+    // Liste passt zum Begriff (oder Zeile bewusst gewählt) → wie gezeigt
+    if (found.q === t || (moved.current && list[sel])) {
       if (list[sel]) onChange(list[sel]);
-      else if (q.trim()) openNew();
+      else openNew();
+      return;
+    }
+    // Liste ist noch vom vorigen Begriff → jetzt suchen, nichts blind übernehmen
+    busy.current = true;
+    try {
+      const l = await api.get('/customers', { q: t, limit: 8 });
+      setFound({ q: t, list: l });
+      setSel(0);
+      moved.current = false;
+      const one = sure(l, t);
+      if (one) onChange(one);
+      else if (!l.length) openNew();
+      // mehrere Treffer: Liste zeigen – zweites Enter übernimmt die markierte Zeile
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      busy.current = false;
     }
   };
 
@@ -66,7 +110,7 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
       <div className="row gap">
         <div className="scan grow" style={{ height: 40 }}>
           <Search size={17} />
-          <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Kunde suchen: Name, Telefon, Hotel …" title="Name, Telefon, Hotel oder Kundennummer" />
+          <input autoFocus={autoFocus} value={q} onChange={(e) => { setQ(e.target.value); moved.current = false; }} onKeyDown={onKey} placeholder="Name, Tel., Hotel …" aria-label="Kunde suchen" title="Kunde suchen: Name, Telefon, Hotel oder Kundennummer" />
         </div>
         <Button icon={UserPlus} onClick={openNew} style={{ height: 40 }}>Neuer Kunde</Button>
       </div>
@@ -83,7 +127,7 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
           ))}
         </div>
       )}
-      {dq.trim() && !list.length && (
+      {q.trim() && found.q === q.trim() && !list.length && (
         <div className="muted small mt">Kein Kunde gefunden – <a href="#" onClick={(e) => { e.preventDefault(); openNew(); }}>„{q}“ neu anlegen</a> (Enter)</div>
       )}
       <CustomerModal open={!!modal} customer={modal} onClose={() => setModal(null)} onSaved={onChange} />

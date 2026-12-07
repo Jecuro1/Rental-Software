@@ -5,10 +5,10 @@ import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { articleLabel, fmtMoney, customerName, STATUS } from '../lib/format.js';
+import { articleLabel, condWarn, fmtMoney, customerName, numOrEmpty, numText, STATUS } from '../lib/format.js';
 import { useNow } from '../lib/when.js';
-import { Button, Field, Input, Select, Modal, StatusBadge, CategoryChip, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState } from '../components/ui.jsx';
-import { DateField, listStamp } from '../components/ListKit.jsx';
+import { Button, Field, Input, Select, Modal, StatusBadge, CategoryChip, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput } from '../components/ui.jsx';
+import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon from '../components/CatIcon.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
@@ -74,7 +74,7 @@ export default function Inventory() {
   useRowNav(rows, cur, setCur, openArticle);
   // F9 Hauptaktion · F10 Neu · F11 Nebenaktion · F12 Schalter (wie in allen Listen)
   useFKeys({
-    F9: { label: 'Bearbeiten', fn: () => openArticle(rows.find((a) => a.id === cur)), disabled: !cur },
+    F9: { label: 'Öffnen', fn: () => openArticle(rows.find((a) => a.id === cur)), disabled: !cur },
     F10: { label: 'Neuer Artikel', fn: newArticle, disabled: !can('manager') },
     F11: { label: 'Etiketten', fn: printLabels, disabled: !labelIds.length },
     F12: { label: 'Lager-Scan', fn: () => setScanMode(true) }
@@ -142,7 +142,8 @@ export default function Inventory() {
                 <button type="button" className="link-btn quiet" onClick={() => setSelected(new Set())}>Aufheben</button>
               </span>
             )}
-            <span className="lst-count">{loading && !data ? 'Lade …' : plural(rows.length, 'Artikel', 'Artikel')}</span>
+            {/* Anzahl nennen Segmente und Fußzeile – hier nur der Ladezustand */}
+            {loading && !data && <span className="lst-count">Lade …</span>}
           </div>
           <div className="lst-scroll has-foot">
             <table className="table t2 lst-table">
@@ -152,7 +153,7 @@ export default function Inventory() {
                     <input type="checkbox" aria-label="Alle markieren" checked={allSel} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((a) => a.id)) : new Set())} />
                   </th>
                   <th style={{ width: '38%' }}>Artikel</th>
-                  <th>Kategorie · Zustand</th>
+                  <th className="col-cat">Kategorie</th>
                   <th>Status</th>
                   <th className="num">Umsatz</th>
                   <th className="ra-col"><span className="sr-only">Aktion</span></th>
@@ -176,7 +177,13 @@ export default function Inventory() {
                     </td>
                     <td className="cl-flex">
                       <span className="c2-main"><CategoryChip name={a.category_name} color={a.category_color} /></span>
-                      <span className="c2-sub">{[a.condition, a.location].filter(Boolean).join(' · ') || '–'}</span>
+                      {(condWarn(a) || a.location) && (
+                        <span className="c2-sub">
+                          {condWarn(a) && <span className="amber">{a.condition}</span>}
+                          {condWarn(a) && a.location && ' · '}
+                          {a.location}
+                        </span>
+                      )}
                     </td>
                     <td className="nowrap"><StatusBadge status={a.status} /></td>
                     <td className="num nowrap">
@@ -232,16 +239,31 @@ function ArticleModal({ value, cats, onClose }) {
   const [a, setA] = useState(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('data');
-  useEffect(() => { setA(value); setTab('data'); }, [value]);
+  const [badDate, setBadDate] = useState(false); // Kaufdatum unlesbar → Speichern gesperrt
+  useEffect(() => { setA(value); setTab('data'); setBadDate(false); }, [value]);
   if (!a) return null;
   const ro = !can('manager');
   const f = (k) => ({ value: a[k] ?? '', onChange: (e) => setA({ ...a, [k]: e.target.value }), disabled: ro });
 
   const save = async () => {
+    if (badDate) return toast.error(DATE_HINT);
+    /*
+     * Bestehender Artikel: nur die im Dialog geänderten Felder schicken. Status, Service-Datum und Notizen ändern sich
+     * nebenbei über Theke, Rückgabe und Lager-Scan – der beim Öffnen geladene Stand darf sie nicht still zurückschreiben
+     * (sonst stünde ein inzwischen verliehener Artikel wieder auf „verfügbar“ oder ein zurückgenommener auf „verliehen“).
+     */
+    const body = a.id ? Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== value[k])) : { ...a };
+    // Einkaufspreis mit Komma („249,90“) als Zahl
+    if (!a.id || 'purchase_price' in body) body.purchase_price = numOrEmpty(a.purchase_price);
+    if (a.id && !Object.keys(body).length) return onClose(); // nichts geändert
     setBusy(true);
     try {
-      if (a.id) await api.put(`/articles/${a.id}`, a);
-      else await api.post('/articles', a);
+      if (a.id && 'status' in body && (await api.get(`/articles/${a.id}`)).status === 'rented') {
+        // Status von Hand geändert, der Artikel wurde aber inzwischen ausgegeben – folgt jetzt der Rückgabe
+        throw new Error('Artikel wurde inzwischen verliehen – Status folgt der Rückgabe');
+      }
+      if (a.id) await api.put(`/articles/${a.id}`, body);
+      else await api.post('/articles', body);
       toast('Artikel gespeichert');
       onClose();
     } catch (e) {
@@ -268,9 +290,10 @@ function ArticleModal({ value, cats, onClose }) {
       footer={
         <>
           {a.id && <Button variant="quiet" icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett drucken</Button>}
+          {badDate && <span className="foot-note warn">{DATE_HINT}</span>}
           <div className="grow" />
           <Button variant="ghost" onClick={onClose}>{ro ? 'Schließen' : 'Abbrechen'}</Button>
-          {!ro && <Button variant="primary" loading={busy} onClick={save}>Speichern</Button>}
+          {!ro && <Button variant="primary" loading={busy} disabled={badDate} onClick={save}>Speichern</Button>}
         </>
       }
     >
@@ -285,7 +308,7 @@ function ArticleModal({ value, cats, onClose }) {
           <button type="submit" hidden />
           <div className="form-grid g4">
             <Field label="Barcode *"><Input autoFocus={!a.id} {...f('barcode')} /></Field>
-            <Field label="Kategorie *"><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
+            <Field label="Kategorie *"><Select placeholder="wählen" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
             <Field label="Marke"><Input {...f('brand')} /></Field>
             <Field label="Modell"><Input {...f('model')} /></Field>
             <Field label="Länge"><Unit u="cm" {...f('length_cm')} /></Field>
@@ -297,8 +320,8 @@ function ArticleModal({ value, cats, onClose }) {
             </Field>
             <Field label="Zustand"><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} /></Field>
             <Field label="Lagerplatz"><Input {...f('location')} placeholder="z. B. Regal A3" /></Field>
-            <Field label="Kaufdatum"><DateField value={a.purchase_date || ''} disabled={ro} onChange={(v) => setA({ ...a, purchase_date: v })} /></Field>
-            <Field label="Einkaufspreis"><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span></Field>
+            <Field label="Kaufdatum"><DateField value={a.purchase_date || ''} disabled={ro} onChange={(v) => setA({ ...a, purchase_date: v })} onBad={setBadDate} /></Field>
+            <Field label="Einkaufspreis"><MoneyInput value={numText(a.purchase_price ?? '')} disabled={ro} ariaLabel="Einkaufspreis" onChange={(v) => setA({ ...a, purchase_price: v })} /></Field>
             <Field label="Notizen" span={3}><Input {...f('notes')} placeholder="z. B. Kratzer am Belag" /></Field>
           </div>
           {stats && <div className="art-stats">{stats.map((s) => <span key={s}>{s}</span>)}</div>}
@@ -370,7 +393,7 @@ function BulkModal({ open, cats, onClose }) {
     if (!ready) return toast.error('Kategorie, Start-Barcode und Anzahl angeben');
     setBusy(true);
     try {
-      const r = await api.post('/articles/bulk', b);
+      const r = await api.post('/articles/bulk', { ...b, purchase_price: numOrEmpty(b.purchase_price) });
       toast(`${r.length} Artikel angelegt`);
       onClose();
       if (r.length && (await confirm({ title: 'Etiketten drucken?', message: `${plural(r.length, 'Artikel wurde', 'Artikel wurden')} angelegt (${r[0].barcode}${r.length > 1 ? ` bis ${r.at(-1).barcode}` : ''}).`, ok: 'Etiketten drucken' }))) {
@@ -388,7 +411,7 @@ function BulkModal({ open, cats, onClose }) {
       <form onSubmit={(e) => { e.preventDefault(); save(); }}>
         <button type="submit" hidden />
         <div className="form-grid g4">
-          <Field label="Kategorie *"><Select placeholder="–" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
+          <Field label="Kategorie *"><Select placeholder="wählen" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
           <Field label="Start-Barcode *" span={2}><Input autoFocus {...f('start_barcode')} placeholder="z. B. SKI2027-0001" /></Field>
           <Field label="Anzahl je Größe"><Input type="number" min="1" {...f('count')} /></Field>
           <Field label="Marke"><Input {...f('brand')} /></Field>
@@ -396,14 +419,15 @@ function BulkModal({ open, cats, onClose }) {
           <Field label="Länge"><Unit u="cm" {...f('length_cm')} /></Field>
           <Field label="Saison"><Input {...f('season')} placeholder="2026/27" /></Field>
           <Field label="Größen" hint="mit Komma trennen – je Größe die gewählte Anzahl" span={3}><Input {...f('sizes')} placeholder="z. B. 25,5 MP, 26,5 MP" /></Field>
-          <Field label="Einkaufspreis je Stück"><span className="money-in"><i>€</i><Input type="number" className="right" {...f('purchase_price')} /></span></Field>
+          <Field label="Einkaufspreis je Stück"><MoneyInput value={b.purchase_price} ariaLabel="Einkaufspreis je Stück" onChange={(v) => setB({ ...b, purchase_price: v })} /></Field>
         </div>
       </form>
     </Modal>
   );
 }
 
-const SCAN_TARGETS = [['available', 'Verfügbar'], ['service', 'In Service'], ['defect', 'Defekt'], ['retired', 'Ausscheiden']];
+// Ziele mit denselben Wörtern wie Status-Abzeichen und Filter (Verfügbar · Service · Defekt · Ausgeschieden)
+const SCAN_TARGETS = ['available', 'service', 'defect', 'retired'].map((k) => [k, STATUS[k][0]]);
 
 /** Schnell-Statusänderung per Scanner im Lager / in der Werkstatt */
 function StatusScanModal({ open, onClose }) {

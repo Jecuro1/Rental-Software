@@ -1,5 +1,5 @@
-import { fmtMoney, PAY_METHODS, DEPOSIT_TYPES } from '../lib/format.js';
-import { dayTime } from '../lib/when.js';
+import { fmtMoney, fmtPct, daysBetween, PAY_METHODS, DEPOSIT_TYPES } from '../lib/format.js';
+import { dayTime, toDate } from '../lib/when.js';
 
 /** Abrechnung, Kaution und Zahlungen eines Vertrags – gleiche Bausteine in Rückgabe und Vertragsdetail */
 
@@ -9,13 +9,32 @@ export const depositType = (r) => DEP[r?.deposit_type] || r?.deposit_type || '';
 /** Kaution vorhanden – auch ohne Betrag (z. B. Ausweis hinterlegt) */
 export const hasDeposit = (r) => !!r && (r.deposit > 0 || !!r.deposit_type);
 
-export function MoneyRows({ r }) {
+/**
+ * Kommt beim Zurückbuchen noch Verspätung dazu? Regel wie der Server (lateFeeFor): offener Vertrag, Kulanzzeit vorbei
+ * UND ein späterer Kalendertag als geplant. Nur für den Hinweis statt eines grünen „alles bezahlt“ – den Betrag
+ * bucht erst der Server beim Zurückbuchen (Rückgabe und Vertragsdetail sagen damit dasselbe).
+ */
+export const lateFeeComing = (r, now, settings) =>
+  !!r && ['active', 'partial'].includes(r.status) &&
+  now - toDate(r.end_at) > Number(settings?.grace_minutes ?? 60) * 60000 &&
+  daysBetween(r.start_at, now) > r.days;
+
+/** onWaive (nur Rückgabe): kleiner Textknopf „erlassen“ in der Zeile Verspätung – Kulanz direkt an der Theke */
+export function MoneyRows({ r, onWaive, busy }) {
   return (
     <div className="co-rows">
       <div className="co-row"><span>Miete</span><b>{fmtMoney(r.subtotal)}</b></div>
-      {r.discount_amount > 0 && <div className="co-row"><span>Rabatt {r.discount_percent} %</span><b>− {fmtMoney(r.discount_amount)}</b></div>}
+      {r.discount_amount > 0 && <div className="co-row"><span>Rabatt {fmtPct(r.discount_percent)} %</span><b>{fmtMoney(-r.discount_amount)}</b></div>}
       {(r.insurance || r.insurance_fee > 0) ? <div className="co-row"><span>Bruchschutz</span><b>{fmtMoney(r.insurance_fee)}</b></div> : null}
-      {r.late_fee > 0 && <div className="co-row warn"><span>Verspätung</span><b>{fmtMoney(r.late_fee)}</b></div>}
+      {r.late_fee > 0 && (
+        <div className="co-row warn">
+          <span>
+            Verspätung
+            {onWaive && <button type="button" className="co-row-act" disabled={busy} onClick={onWaive} title="Verspätung nicht berechnen (Kulanz) – auch für die weiteren Artikel dieses Vertrags">erlassen</button>}
+          </span>
+          <b>{fmtMoney(r.late_fee)}</b>
+        </div>
+      )}
       {r.damage_fee > 0 && <div className="co-row warn"><span>Schäden</span><b>{fmtMoney(r.damage_fee)}</b></div>}
       <div className="co-row total"><span>Gesamt</span><b>{fmtMoney(r.total)}</b></div>
       <div className="co-row"><span>Bezahlt</span><b className={r.paid > 0.009 ? 'ok' : 'dim'}>{fmtMoney(r.paid)}</b></div>

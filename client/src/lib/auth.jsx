@@ -3,6 +3,7 @@ import { api, getToken, setToken } from './api.js';
 import { setDraftOwner } from './drafts.js';
 
 const AuthCtx = createContext(null);
+export const LOGIN_SEEN = 'alpinrent.loginSeen';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -11,6 +12,8 @@ export function AuthProvider({ children }) {
   // Entwürfe „In Arbeit“ gehören dem angemeldeten Benutzer – vor dem Neuzeichnen umschalten
   const applyUser = (u) => {
     setDraftOwner(u?.id ?? null);
+    // an diesem Gerät wurde schon angemeldet → die Anmeldung zeigt die Erstanmeldung nicht mehr (siehe Login.jsx)
+    if (u) localStorage.setItem(LOGIN_SEEN, '1');
     setUser(u);
   };
 

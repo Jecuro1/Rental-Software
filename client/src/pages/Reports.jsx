@@ -16,10 +16,12 @@ import { TYPE_LABEL } from './Cash.jsx';
 const SEGS = [['0', 'Heute'], ['7', '7 Tage'], ['30', '30 Tage'], ['180', 'Saison']];
 const COUNTRY = Object.fromEntries(COUNTRIES);
 const SHORT = 10; // Tabellen zeigen zuerst 10 Zeilen
+const SHORT_CAT = 6; // Kategorien neben dem Tagesdiagramm: zuerst 6 (gleiche Höhe wie das Diagramm)
+const LIMIT = 25; // Serverlimit /reports für Top-Artikel und Ladenhüter – volle Liste heißt nicht „alle“
 
 const span = (days) => [toDateInput(addDays(new Date(), -days)), toDateInput(new Date())];
 const artName = (a) => [a.brand, a.model].filter(Boolean).join(' ') || a.category;
-const artSub = (a) => [a.barcode, a.length_cm ? `${a.length_cm} cm` : '', a.size].filter(Boolean).join(' · ');
+const artSub = (a) => [a.barcode && `Nr. ${a.barcode}`, a.length_cm ? `${a.length_cm} cm` : '', a.size].filter(Boolean).join(' · ');
 
 export default function Reports() {
   const now = useNow();
@@ -37,12 +39,14 @@ export default function Reports() {
       <Segmented value={seg || ''} onChange={(d) => setRange(span(Number(d)))} items={SEGS.map(([d, l]) => [d, l])} />
       <RangeChip from={from} to={to} onChange={(f, t) => setRange([f, t])} open={rangeOpen} setOpen={setRangeOpen} title="Auswertung im Zeitraum" fixed label={seg ? '' : rangeLabel(from, to)} />
       <div className="tb-spacer" />
-      <button type="button" className="btn btn-quiet" onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}><Download size={17} /> Kassenbuch als CSV</button>
+      <button type="button" className="btn btn-head" onClick={() => api.download(`/payments/export.csv?from=${from}&to=${to}`)}><Download size={17} /> Kassenbuch als CSV</button>
     </div>
   );
   if (!data) return <div className="page fill">{head}<Spinner /></div>;
 
   const t = data.totals;
+  // Top-Artikel nur mit Umsatz – sonst füllt die Liste mit nie verliehenen Artikeln auf (die zugleich Ladenhüter sind)
+  const top = data.topArticles.filter((a) => a.revenue > 0);
   // Kategoriefarben aus den Stammdaten (auch für Kategorien ohne Umsatz im Zeitraum)
   const catColor = Object.fromEntries([...(cats || []), ...(data.byCategory || [])].filter((c) => c.color).map((c) => [c.name, c.color]));
   // alle Tage des Zeitraums anzeigen (auch umsatzlose)
@@ -55,10 +59,12 @@ export default function Reports() {
   const income = byDay.reduce((s, d) => s + d.amount, 0);
   const dm = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
   const period = data.from === data.to ? fmtDate(data.from) : `${fmtDate(data.from)} – ${fmtDate(data.to)}`;
-  const cut = (key, list) => (more[key] ? list : list.slice(0, SHORT));
-  const moreBtn = (key, list) => list.length > SHORT && (
-    <button type="button" className="link-btn rep-more" onClick={() => setMore({ ...more, [key]: !more[key] })}>{more[key] ? 'Weniger zeigen' : `Alle ${list.length} zeigen`}</button>
+  const cut = (key, list, n = SHORT) => (more[key] ? list : list.slice(0, n));
+  const moreBtn = (key, list, n = SHORT) => list.length > n && (
+    <button type="button" className="link-btn rep-more" onClick={() => setMore({ ...more, [key]: !more[key] })}>{more[key] ? 'Weniger zeigen' : `Weitere ${list.length - n} zeigen`}</button>
   );
+  // Amortisation gibt es nur bei Artikeln mit Einkaufspreis – ohne solche bleibt die Spalte weg
+  const hasRoi = top.some((a) => a.roi != null);
   const ago = (at) => {
     const d = dayDiff(toDate(at), now);
     return d <= 0 ? 'heute' : d === 1 ? 'gestern' : `vor ${d} Tagen`;
@@ -81,35 +87,39 @@ export default function Reports() {
             <BarChart data={byDay} height={210} labelFn={dm} />
             <BarLabels data={byDay} labelFn={dm} />
           </Card>
+          <Card title="Umsatz je Kategorie">
+            <HBars data={cut('cat', data.byCategory, SHORT_CAT)} all={data.byCategory} />
+            {moreBtn('cat', data.byCategory, SHORT_CAT)}
+          </Card>
+        </div>
+        {/* drei kleine Karten gleich hoch nebeneinander */}
+        <div className="rep-grid rep-3">
           <Card title="Einnahmen nach Bereich">
             <HBars data={data.byType.map((x) => ({ name: TYPE_LABEL[x.ref_type] || x.ref_type, revenue: x.amount }))} />
           </Card>
-        </div>
-        <div className="rep-grid rep-3">
-          <Card title="Umsatz je Kategorie"><HBars data={data.byCategory} /></Card>
           <Card title="Nach Mitarbeiter"><HBars data={data.byUser} /></Card>
           <Card title="Nach Herkunftsland"><HBars data={data.byCountry.map((x) => ({ ...x, name: COUNTRY[x.country] || x.country }))} /></Card>
         </div>
         <div className="rep-grid rep-2e">
-          <Card title={<>Top-Artikel <span className="head-sub muted">Umsatz seit Anschaffung</span></>} pad={false}>
+          <Card title={<>Top-Artikel <span className="head-sub muted">{top.length >= LIMIT ? `die ${LIMIT} umsatzstärksten seit Anschaffung` : 'Umsatz seit Anschaffung'}</span></>} pad={false}>
             <table className="table t2 lst-table">
-              <thead><tr><th style={{ width: '46%' }}>Artikel</th><th>Kategorie</th><th className="num">Einsätze</th><th className="num">Umsatz</th><th className="num">Amort.</th></tr></thead>
+              <thead><tr><th className="col-grow">Artikel</th><th>Kategorie</th><th className="num">Einsätze</th><th className="num">Umsatz</th>{hasRoi && <th className="num" title="Umsatz im Verhältnis zum Einkaufspreis">Amort.</th>}</tr></thead>
               <tbody>
-                {cut('top', data.topArticles).map((a) => (
+                {cut('top', top).map((a) => (
                   <tr key={a.id}>
                     <td className="cl-flex"><ArtCell a={a} /></td>
                     <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} /></td>
                     <td className="num">{a.rental_count}</td>
                     <td className="num strong">{fmtMoney(a.revenue)}</td>
-                    <td className="num">{a.roi != null ? `${a.roi} %` : <span className="dash">–</span>}</td>
+                    {hasRoi && <td className="num">{a.roi != null ? `${a.roi} %` : <span className="dash">–</span>}</td>}
                   </tr>
                 ))}
-                {!data.topArticles.length && <tr className="empty-row slim"><td colSpan={5}>Noch keine Artikel</td></tr>}
+                {!top.length && <tr className="empty-row slim"><td colSpan={hasRoi ? 5 : 4}>Noch kein Umsatz</td></tr>}
               </tbody>
             </table>
-            {moreBtn('top', data.topArticles)}
+            {moreBtn('top', top)}
           </Card>
-          <Card title={<>Ladenhüter <span className="head-sub muted">am längsten nicht verliehen</span></>} pad={false}>
+          <Card title={<>Ladenhüter <span className="head-sub muted">{data.idle.length >= LIMIT ? `die ${LIMIT} am längsten nicht verliehenen` : 'am längsten nicht verliehen'}</span></>} pad={false}>
             <table className="table t2 lst-table">
               <thead><tr><th style={{ width: '50%' }}>Artikel</th><th>Kategorie</th><th className="num">Zuletzt verliehen</th></tr></thead>
               <tbody>

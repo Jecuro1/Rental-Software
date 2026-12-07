@@ -12,7 +12,15 @@ export default function LabelsPrint() {
   const { data } = useApi('/articles', { all: 1, limit: 5000 });
   const list = (data || []).filter((a) => ids.includes(a.id));
   useEffect(() => {
-    if (list.length) setTimeout(() => window.print(), 400);
+    if (!list.length) return;
+    // als Druckfenster geöffnet: nach dem Druck schließen, damit das Hauptfenster (Scanfeld) den Fokus zurückbekommt
+    const done = () => setTimeout(() => window.close(), 150);
+    if (window.opener) window.addEventListener('afterprint', done, { once: true });
+    const t = setTimeout(() => window.print(), 400);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('afterprint', done);
+    };
   }, [list.length]);
   if (!data) return <Spinner />;
   return (

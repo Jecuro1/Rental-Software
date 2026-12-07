@@ -35,21 +35,32 @@ export function parseDe(text, now = new Date()) {
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
 
+/** einheitlicher Hinweis bei unlesbarem oder unmöglichem Datum (z. B. 31.02.) */
+export const DATE_HINT = 'Datum prüfen (TT.MM.JJJJ)';
+
 /**
  * Datumsfeld TT.MM.JJJJ statt nativem Kalenderfeld (zeigt je nach Browser „mm/dd/yyyy“).
- * value/onChange in ISO ('YYYY-MM-DD'); Unlesbares bleibt stehen und wird markiert.
+ * value/onChange in ISO ('YYYY-MM-DD'); Unlesbares bleibt stehen und wird beim Verlassen markiert.
+ * onBad(true|false): meldet sofort beim Tippen, ob das Feld gerade NICHT gespeichert werden kann – die Maske sperrt dann
+ * Speichern, statt still den letzten gültigen Wert zu nehmen. required: leer zählt ebenfalls als ungültig.
  */
-export function DateField({ value, onChange, className = '', onBlur, ...p }) {
+export function DateField({ value, onChange, className = '', onBlur, onBad, required, ...p }) {
   const [text, setText] = useState(isoToDe(value));
   const [bad, setBad] = useState(false);
+  const report = useRef(onBad);
+  report.current = onBad;
+  const invalid = (t) => (String(t).trim() === '' ? !!required : parseDe(t) === null);
   useEffect(() => {
     // von außen geändert (anderer Kunde, Schnellwahl) → Anzeige nachziehen
     if ((parseDe(text) ?? '') !== (value || '')) {
       setText(isoToDe(value));
       setBad(false);
+      report.current?.(invalid(isoToDe(value)));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
+  // Feld verschwindet (Dialog/Popover zu) → es sperrt nichts mehr
+  useEffect(() => () => report.current?.(false), []);
   return (
     <input
       className={`input date-de ${bad ? 'bad' : ''} ${className}`}
@@ -58,10 +69,11 @@ export function DateField({ value, onChange, className = '', onBlur, ...p }) {
       placeholder="TT.MM.JJJJ"
       value={text}
       aria-invalid={bad || undefined}
-      title={bad ? 'Datum als TT.MM.JJJJ eingeben' : undefined}
+      title={bad ? DATE_HINT : undefined}
       onChange={(e) => {
         const t = e.target.value;
         setText(t);
+        report.current?.(invalid(t));
         const iso = parseDe(t);
         if (iso === null) return;
         setBad(false);
@@ -69,7 +81,7 @@ export function DateField({ value, onChange, className = '', onBlur, ...p }) {
       }}
       onBlur={(e) => {
         const iso = parseDe(text);
-        if (iso === null) setBad(true);
+        if (iso === null || (required && iso === '')) setBad(true);
         else setText(isoToDe(iso));
         onBlur?.(e);
       }}
@@ -85,14 +97,29 @@ const parseTime = (s) => {
   return `${pad(Number(m[1]))}:${pad(Number(m[2] || 0))}`;
 };
 
-/** Datum + Uhrzeit deutsch (TT.MM.JJJJ  HH:MM); value/onChange wie datetime-local ('YYYY-MM-DDTHH:mm') */
-export function DateTimeField({ value, onChange, label }) {
+/**
+ * Datum + Uhrzeit deutsch (TT.MM.JJJJ  HH:MM); value/onChange wie datetime-local ('YYYY-MM-DDTHH:mm').
+ * onBad wie DateField – gilt für Datum (Pflicht) und Uhrzeit zusammen.
+ */
+export function DateTimeField({ value, onChange, label, onBad }) {
   const [day, time = ''] = String(value || '').split('T');
   const [t, setT] = useState(time);
-  useEffect(() => setT(time), [time]);
+  const [badD, setBadD] = useState(false);
+  const [badT, setBadT] = useState(false);
+  const report = useRef(onBad);
+  report.current = onBad;
+  // von außen geändert → Uhrzeit nachziehen; was gerade getippt wird („9“ = 09:00) bleibt stehen
+  useEffect(() => {
+    setT((cur) => (parseTime(cur) === time ? cur : time));
+    setBadT(false);
+  }, [time]);
+  useEffect(() => {
+    report.current?.(badD || badT);
+  }, [badD, badT]);
+  useEffect(() => () => report.current?.(false), []);
   return (
     <div className="dt-de">
-      <DateField value={day} aria-label={`${label} Datum`} onChange={(d) => d && onChange(`${d}T${time || '09:00'}`)} />
+      <DateField value={day} required aria-label={`${label} Datum`} onBad={setBadD} onChange={(d) => d && onChange(`${d}T${time || '09:00'}`)} />
       <input
         className="input dt-time"
         inputMode="numeric"
@@ -103,9 +130,13 @@ export function DateTimeField({ value, onChange, label }) {
         onChange={(e) => {
           setT(e.target.value);
           const x = parseTime(e.target.value);
+          setBadT(!x);
           if (x && day && x !== time) onChange(`${day}T${x}`);
         }}
-        onBlur={() => setT(parseTime(t) || time)}
+        onBlur={() => {
+          setT(parseTime(t) || time);
+          setBadT(false);
+        }}
       />
     </div>
   );

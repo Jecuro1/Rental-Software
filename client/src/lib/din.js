@@ -40,6 +40,12 @@ const TABLE = {
 const lookup = (ranges, v) => ranges.find(([max]) => v <= max)[1];
 
 /**
+ * Fahrkönnen, wenn keins angegeben ist: Typ I – wie der Server beim Abschließen (routes/rentals.js) und nach ISO 11088
+ * („wer sich nicht einstufen kann, gilt als Typ I“). Kundendialog und Verleih rechnen damit denselben Z-Wert.
+ */
+export const DEFAULT_SKIER_TYPE = '1';
+
+/**
  * @param {object} p
  * @param {number} p.weightKg
  * @param {number} p.heightCm
@@ -47,7 +53,7 @@ const lookup = (ranges, v) => ranges.find(([max]) => v <= max)[1];
  * @param {string} p.skierType  '-1' | '1' | '2' | '3'
  * @param {number} p.soleLengthMm
  */
-export function calculateDin({ weightKg, heightCm, age, skierType = '1', soleLengthMm }) {
+export function calculateDin({ weightKg, heightCm, age, skierType = DEFAULT_SKIER_TYPE, soleLengthMm }) {
   if (!weightKg || !soleLengthMm) return { error: 'Gewicht und Sohlenlänge erforderlich' };
 
   let idx = CODES.indexOf(lookup(WEIGHT, weightKg));
@@ -57,7 +63,7 @@ export function calculateDin({ weightKg, heightCm, age, skierType = '1', soleLen
   }
   const baseCode = CODES[idx];
 
-  const typeShift = { '-1': -1, 'I-': -1, '1': 0, I: 0, '2': 1, II: 1, '3': 2, III: 2, 'III+': 3 }[String(skierType)] ?? 0;
+  const typeShift = { '-1': -1, 'I-': -1, '1': 0, I: 0, '2': 1, II: 1, '3': 2, III: 2, 'III+': 3 }[String(skierType || DEFAULT_SKIER_TYPE)] ?? 0;
   idx += typeShift;
   if (age && (age >= 50 || age <= 9)) idx -= 1;
   idx = Math.max(0, Math.min(CODES.length - 1, idx));
@@ -86,4 +92,30 @@ export function ageFrom(birth) {
   const year = typeof birth === 'number' ? birth : new Date(birth).getFullYear();
   if (!year || Number.isNaN(year)) return null;
   return new Date().getFullYear() - year;
+}
+
+/**
+ * Plausible Maße für den Z-Wert – außerhalb ist es fast immer ein Tippfehler oder ein Scan ins falsche Feld
+ * (8,4 statt 84 kg, Sohle 2450 statt 245 mm, Barcode 1033 im Jahrgang). Mit solchen Werten rechnet die Tabelle still einen
+ * falschen Z-Wert (8,4 kg bei 182 cm → Z 0,75). Leere Felder zählen nicht.
+ * Ergebnis: Liste { field, text } – field: 'birth_year' | 'height_cm' | 'weight_kg' | 'sole_length_mm'
+ */
+export function oddMeasures({ birthYear, heightCm, weightKg, soleLengthMm }) {
+  const n = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+  const de = (v) => String(v).replace('.', ',');
+  const by = n(birthYear);
+  const h = n(heightCm);
+  const w = n(weightKg);
+  const s = n(soleLengthMm);
+  const out = [];
+  if (by != null && (by < 1920 || by > new Date().getFullYear())) out.push({ field: 'birth_year', text: `Jahrgang ${by}` });
+  if (h != null && (h < 80 || h > 220)) out.push({ field: 'height_cm', text: `Größe ${de(h)} cm` });
+  if (w != null && (w < 10 || w > 200)) out.push({ field: 'weight_kg', text: `Gewicht ${de(w)} kg` });
+  else if (w != null && h != null && h >= 80 && h <= 220) {
+    // Gewicht passt nicht zur Größe (27 kg bei 182 cm): Körpermasseindex außerhalb 10–60
+    const bmi = w / (h / 100) ** 2;
+    if (bmi < 10 || bmi > 60) out.push({ field: 'weight_kg', text: `Gewicht ${de(w)} kg bei ${de(h)} cm` });
+  }
+  if (s != null && (s < 150 || s > 380)) out.push({ field: 'sole_length_mm', text: `Sohle ${de(s)} mm` });
+  return out;
 }

@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { LogIn, KeyRound, Info } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { useAuth } from '../lib/auth.jsx';
-import { Button, Input, Modal, Field, BrandMark } from '../components/ui.jsx';
+import { useAuth, LOGIN_SEEN } from '../lib/auth.jsx';
+import { Button, Input, Modal, Field, BrandMark, useToast } from '../components/ui.jsx';
 
 export default function Login() {
   const { login } = useAuth();
+  const toast = useToast();
+  // Zugangsdaten der Erstanmeldung nur, solange an diesem Gerät noch nie jemand angemeldet war
+  const [firstRun] = useState(() => !localStorage.getItem(LOGIN_SEEN));
   const [info, setInfo] = useState({});
   const [form, setForm] = useState({ username: '', password: '' });
   const [err, setErr] = useState('');
@@ -22,7 +25,10 @@ export default function Login() {
     setBusy(true);
     setErr('');
     try {
-      login(await api.post('/auth/login', form));
+      const res = await api.post('/auth/login', form);
+      login(res);
+      // Standardpasswort noch aktiv: der Person sagen, die es ändern kann – statt es allen an der Theke zu zeigen
+      if (form.username === 'admin' && form.password === 'admin') toast.warn('Standardpasswort aktiv – bitte unter Stammdaten › Mein Konto ändern');
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -72,7 +78,7 @@ export default function Login() {
                 </div>
               </>
             )}
-            <p className="login-hint"><Info size={14} /><span><span>Erstanmeldung: <b>admin</b> / <b>admin</b></span><small>Danach das Passwort unter Stammdaten ändern.</small></span></p>
+            {firstRun && <p className="login-hint"><Info size={14} /><span><span>Erstanmeldung: <b>admin</b> / <b>admin</b></span><small>Danach das Passwort unter Stammdaten ändern.</small></span></p>}
           </form>
         </main>
         <div className="login-foot"><i /> Läuft lokal auf Ihrem Server – keine Cloud</div>

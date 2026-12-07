@@ -69,18 +69,19 @@ export function BarLabels({ data, x = 'day', labelFn }) {
 /**
  * Horizontale Balken (z.B. Umsatz je Kategorie): Name, Anteil und Betrag in einer Zeile, darunter ein feiner Balken.
  * Farbe nur, wenn die Daten eine eigene haben (Kategorien) – sonst die Akzentfarbe.
+ * all: vollständige Liste, wenn data nur die ersten Einträge zeigt – Anteile beziehen sich dann auf alle.
  */
-export function HBars({ data, label = 'name', value = 'revenue', color = 'color', format = fmtMoney, empty = 'Keine Daten im Zeitraum' }) {
+export function HBars({ data, all = data, label = 'name', value = 'revenue', color = 'color', format = fmtMoney, empty = 'Keine Daten im Zeitraum' }) {
   if (!data?.length) return <div className="chart-empty">{empty}</div>;
-  const max = Math.max(...data.map((d) => d[value] || 0), 1);
-  const total = data.reduce((s, d) => s + (d[value] || 0), 0);
+  const max = Math.max(...all.map((d) => d[value] || 0), 1);
+  const total = all.reduce((s, d) => s + (d[value] || 0), 0);
   return (
     <div className="hbars">
       {data.map((d, i) => (
         <div key={i} className="hb">
           <div className="hb-t">
             <span className="hb-n">{d[label]}</span>
-            {total > 0 && data.length > 1 && <small>{Math.round(((d[value] || 0) / total) * 100)} %</small>}
+            {total > 0 && all.length > 1 && <small>{Math.round(((d[value] || 0) / total) * 100)} %</small>}
             <b>{format(d[value])}</b>
           </div>
           <div className="bar">

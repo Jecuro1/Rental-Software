@@ -82,7 +82,7 @@ const numTitle = (no, rest, q) => (
   </>
 );
 
-function customerRow(c, q) {
+function customerRow(c, q, now, ctx) {
   const name = customerName(c);
   const akte = { path: `/kunden/${c.id}` };
   return {
@@ -90,7 +90,8 @@ function customerRow(c, q) {
     lead: <Avatar name={name} size={38} />,
     title: <Hi text={name} q={q} />,
     sub: <Hi text={[c.customer_no, c.phone, c.hotel || c.city].filter(Boolean).join(' · ')} q={q} />,
-    tag: c.blocked ? ['gesperrt', 'danger'] : c.open_rentals > 0 ? [`${c.open_rentals} offen`, ''] : null,
+    // überfällig rot wie bei den Verträgen darunter (gezählt aus den Verträgen derselben Suche), sonst neutral „n offen“
+    tag: c.blocked ? ['gesperrt', 'danger'] : ctx?.overBy[c.id] ? [`${ctx.overBy[c.id]} überfällig`, 'danger'] : c.open_rentals > 0 ? [`${c.open_rentals} offen`, ''] : null,
     // gesperrt: wie in der Kundenmaske kein Verleih – die Akte öffnen
     ...(c.blocked ? { action: 'Akte öffnen', go: akte } : { action: 'Verleih starten', go: { customer: c }, alt: { label: 'Akte', icon: FolderOpen, go: akte } })
   };
@@ -111,7 +112,7 @@ function rentalRow(r, q, now) {
     sub: <>{sub}{extra && <> · <Hi text={extra} q={q} /></>}</>,
     tag: over ? ['überfällig', 'danger'] : r.status === 'partial' ? ['teilweise zurück', ''] : open ? null : [(STATUS[r.status]?.[0] || r.status).toLowerCase(), ''],
     quiet: !open,
-    action: open ? 'Rückgabe' : 'Öffnen',
+    action: open ? 'Rücknehmen' : 'Öffnen', // Verb wie in der Heute-Liste der Theke
     go: { path: open ? `/rueckgabe?vertrag=${r.id}` : `/vertraege/${r.id}` },
     alt: open ? { label: 'Vertrag', icon: FileText, go: { path: `/vertraege/${r.id}` } } : null
   };
@@ -144,7 +145,7 @@ function articleRow(a, q) {
     sub: <>{a.category_name}{extra && <> · <Hi text={extra} q={q} /></>}</>,
     tag: ART[a.status] || [(STATUS[a.status]?.[0] || a.status).toLowerCase(), ''],
     quiet: !rentable && !ART[a.status],
-    action: a.status === 'rented' ? 'Rückgabe' : a.status === 'available' ? 'Zum Verleih' : 'Öffnen',
+    action: a.status === 'rented' ? 'Rücknehmen' : a.status === 'available' ? 'Zum Verleih' : 'Öffnen',
     go: rentable ? { article: a } : details,
     alt: rentable ? { label: 'Details', icon: Package, go: details } : null
   };
@@ -176,12 +177,21 @@ export function useTall() {
 function buildItems(res, term, limits, open, extra) {
   const now = new Date();
   const out = [];
+  // überfällige Verträge je Kunde aus den mitgeladenen Verträgen (je Vertrag einmal)
+  const overBy = {};
+  const seen = new Set();
+  for (const r of res.rentals || []) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    if (OPEN_RENTAL.includes(r.status) && toDate(r.end_at) < now) overBy[r.customer_id] = (overBy[r.customer_id] || 0) + 1;
+  }
+  const ctx = { overBy };
   for (const [kind, key, group, more, row] of GROUPS) {
     const list = res[key];
     const total = list.length;
     const plus = res.capped[kind] ? '+' : '';
     const n = open[kind] ? total : Math.min(total, limits[kind]);
-    for (const d of list.slice(0, n)) out.push({ kind, group, total: `${total}${plus}`, ...row(d, term, now) });
+    for (const d of list.slice(0, n)) out.push({ kind, group, total: `${total}${plus}`, ...row(d, term, now, ctx) });
     if (total > n) {
       const rest = total - n;
       // verdeckte offene Verträge nennen – die braucht die Theke
@@ -207,6 +217,13 @@ function buildItems(res, term, limits, open, extra) {
 }
 
 const isHit = (it) => it.kind !== 'new' && it.kind !== 'more';
+/** eindeutiger Kunde wie in der Kundensuche (CustomerPicker): genau einer, oder genau ein Name/eine Kundennummer passt exakt */
+function sureCustomer(list, term) {
+  if (list.length === 1) return list[0];
+  const t = term.trim().toLowerCase();
+  const exact = list.filter((c) => customerName(c).toLowerCase() === t || String(c.customer_no || '').toLowerCase() === t);
+  return exact.length === 1 ? exact[0] : null;
+}
 const NONE = [];
 
 /**
@@ -264,7 +281,8 @@ export function useUniSearch(term, limits, extra = NONE) {
 
   /**
    * Enter: mit ↑/↓ gewählte Zeile ausführen; sonst einen Scanner-Code zuerst als Barcode (onCode),
-   * dann den ersten Treffer – wurde vor Ablauf der Wartezeit getippt, wird sofort gesucht. alt: zweite Aktion (Umschalt).
+   * dann den ersten Treffer – wurde vor Ablauf der Wartezeit getippt, wird sofort gesucht und nur ein eindeutiger
+   * Treffer (genau einer, oder ein eindeutiger Kunde) ausgeführt, sonst die Liste gezeigt. alt: zweite Aktion (Umschalt).
    */
   const submit = async ({ exec, onCode, alt = false }) => {
     if (busy) return;
@@ -287,6 +305,11 @@ export function useUniSearch(term, limits, extra = NONE) {
       take(term, res);
       const hits = list.filter(isHit);
       if (hits.length === 1) return pick(hits[0]);
+      // schnell getippt + Enter: ein eindeutiger Kunde gilt wie bei gezeigter Liste (Kunden stehen oben) –
+      // „Huber“ + Enter startet den Verleih, egal ob die Treffer schon da waren; sonst Liste zeigen
+      const one = sureCustomer(res.customers || [], term);
+      const oneRow = one && list.find((it) => it.key === `c${one.id}`);
+      if (oneRow) return pick(oneRow);
       if (!hits.length) {
         beep(220, 200);
         if (!list.length) toast.error(`Nichts gefunden für „${term}“`);

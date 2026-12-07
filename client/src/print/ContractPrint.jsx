@@ -3,8 +3,9 @@ import { useParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtDin, fmtDateTime, customerName, articleLabel, SKIER_TYPES } from '../lib/format.js';
+import { fmtMoney, fmtPct, fmtDin, fmtDateTime, customerName, articleLabel, numText, SKIER_TYPES } from '../lib/format.js';
 import { Barcode, Button, Spinner } from '../components/ui.jsx';
+import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
 
 /** Mietvertrag (A4) – inkl. Bindungseinstellungen je Person */
 export default function ContractPrint() {
@@ -12,11 +13,23 @@ export default function ContractPrint() {
   const { data: r } = useApi(`/rentals/${id}`);
   const { settings: s } = useAuth();
   useEffect(() => {
-    if (r && s.company_name) setTimeout(() => window.print(), 400);
+    if (!(r && s.company_name)) return;
+    // als Druckfenster der Theke geöffnet: nach dem Druck schließen – sonst behält dieses Fenster den Fokus und der nächste
+    // Scan ginge hier verloren. Direkt aufgerufen (ohne opener) bleibt die Seite offen.
+    const done = () => setTimeout(() => window.close(), 150);
+    if (window.opener) window.addEventListener('afterprint', done, { once: true });
+    const t = setTimeout(() => window.print(), 400);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('afterprint', done);
+    };
   }, [r, s.company_name]);
   if (!r) return <Spinner />;
   const c = r.customer;
   const typeLabel = Object.fromEntries(SKIER_TYPES);
+  // Fahrkönnen nicht erfragt, Z-Wert automatisch (Code vorhanden): gerechnet wurde mit Typ I – das muss auf dem Vertrag stehen,
+  // die Bedingungen sagen, der Z-Wert sei anhand des Fahrkönnens ermittelt. Bei Z-Wert von Hand wird nichts angenommen.
+  const typeOf = (p) => (p.skier_type ? typeLabel[p.skier_type] : p.din != null && p.skier_code ? `${typeLabel[DEFAULT_SKIER_TYPE].split(' (')[0]} (angenommen)` : null);
 
   return (
     <div style={{ padding: 20, background: 'var(--bg)', minHeight: '100vh' }}>
@@ -65,7 +78,7 @@ export default function ContractPrint() {
             <div key={p.id} style={{ marginTop: 10 }}>
               <b>{p.name}</b>{' '}
               <span style={{ color: '#555' }}>
-                {[p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${p.weight_kg} kg`, p.birth_year && `Jg. ${p.birth_year}`, p.shoe_size && `Schuh ${p.shoe_size}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, p.skier_type && typeLabel[p.skier_type]].filter(Boolean).join(' · ')}
+                {[p.height_cm && `${p.height_cm} cm`, p.weight_kg && `${numText(p.weight_kg)} kg`, p.birth_year && `Jg. ${p.birth_year}`, p.shoe_size && `Schuh ${numText(p.shoe_size)}`, p.sole_length_mm && `Sohle ${p.sole_length_mm} mm`, typeOf(p)].filter(Boolean).join(' · ')}
                 {p.din != null && <> · <b style={{ color: '#000' }}>Z-Wert {fmtDin(p.din)}</b> {p.skier_code && `(Code ${p.skier_code})`}</>}
               </span>
               <table>
@@ -83,11 +96,11 @@ export default function ContractPrint() {
         <table style={{ width: 320, marginLeft: 'auto' }}>
           <tbody>
             <tr><td>Mietpreis</td><td style={{ textAlign: 'right' }}>{fmtMoney(r.subtotal)}</td></tr>
-            {r.discount_amount > 0 && <tr><td>Rabatt {r.discount_percent} %</td><td style={{ textAlign: 'right' }}>−{fmtMoney(r.discount_amount)}</td></tr>}
+            {r.discount_amount > 0 && <tr><td>Rabatt {fmtPct(r.discount_percent)} %</td><td style={{ textAlign: 'right' }}>{fmtMoney(-r.discount_amount)}</td></tr>}
             {r.insurance ? <tr><td>Bruch-/Diebstahlschutz</td><td style={{ textAlign: 'right' }}>{fmtMoney(r.insurance_fee)}</td></tr> : null}
             {r.late_fee > 0 && <tr><td>Verspätung</td><td style={{ textAlign: 'right' }}>{fmtMoney(r.late_fee)}</td></tr>}
             {r.damage_fee > 0 && <tr><td>Schäden</td><td style={{ textAlign: 'right' }}>{fmtMoney(r.damage_fee)}</td></tr>}
-            <tr><td><b>Gesamt (inkl. {s.tax_rate} % USt.)</b></td><td style={{ textAlign: 'right' }}><b>{fmtMoney(r.total)}</b></td></tr>
+            <tr><td><b>Gesamt (inkl. {fmtPct(s.tax_rate)} % USt.)</b></td><td style={{ textAlign: 'right' }}><b>{fmtMoney(r.total)}</b></td></tr>
             <tr><td>davon USt.</td><td style={{ textAlign: 'right' }}>{fmtMoney(r.total - r.total / (1 + (s.tax_rate || 0) / 100))}</td></tr>
             <tr><td>Bezahlt</td><td style={{ textAlign: 'right' }}>{fmtMoney(r.paid)}</td></tr>
             <tr><td><b>Offen</b></td><td style={{ textAlign: 'right' }}><b>{fmtMoney(r.balance)}</b></td></tr>

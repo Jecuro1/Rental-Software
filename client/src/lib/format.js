@@ -1,5 +1,12 @@
 const money = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
-export const fmtMoney = (n) => money.format(Number(n) || 0);
+/**
+ * Geldbetrag „€ 50,00“; negativ überall gleich als „− € 50,00“ (echtes Minus, geschütztes Leerzeichen – bricht nicht um).
+ * Vorher auf Cent runden: Rechenreste wie -0,001 erscheinen als „€ 0,00“ statt „− € 0,00“.
+ */
+export const fmtMoney = (n) => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return v < 0 ? `\u2212\u00a0${money.format(-v)}` : money.format(v || 0);
+};
 
 const toDate = (s) => (s instanceof Date ? s : new Date(String(s).replace(' ', 'T')));
 
@@ -33,8 +40,48 @@ export function daysBetween(a, b) {
   return Math.max(1, Math.round((ed - sd) / 86400000) + 1);
 }
 
+/*
+ * Zahlen mit Komma: Geld-, Maß- und Prozentfelder sind Textfelder (inputMode="decimal"), weil <input type="number"> das
+ * Komma je nach Browsersprache still verschluckt („45,50“ → 4550, „7,5“ % → 75 %). Gelesen wird über parseNum bzw. parsePct.
+ */
+/** auf Cent runden – genau wie der Server (server/src/pricing.js), damit Theke und Vertrag denselben Betrag zeigen */
+export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+/** Geldbetrag für Eingabefelder: 361 → „361,00“ */
+export const fmtNum = (n) => (Number(n) || 0).toFixed(2).replace('.', ',');
+/** Eingabe mit Komma oder Punkt → Zahl („361,00“, „1.234,50“, „361.5“, „-12,50“); unlesbar → 0 */
+export function parseNum(v) {
+  let s = String(v ?? '').trim().replace(/[\s€]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+/** Maß aus einem Textfeld („72,5“) → Zahl; leer → '' (Server speichert dann nichts), unlesbar → '' */
+export const numOrEmpty = (v) => (String(v ?? '').trim() === '' ? '' : parseNum(v) || '');
+/** gespeicherte Zahl im Textfeld deutsch zeigen (72.5 → „72,5“); Getipptes bleibt, wie es ist */
+export const numText = (v) => (typeof v === 'number' ? String(v).replace('.', ',') : v ?? '');
+/**
+ * Prozentfeld (Rabatt, Stammrabatt, USt., Bruchschutz) → Zahl: „7,5“ und „7.5“ → 7,5; leer → 0.
+ * Unlesbares („abc“, „7,5,1“) → NaN statt still 0 – die Prüfung 0–100 sperrt dann Speichern bzw. Abschließen.
+ */
+export function parsePct(v) {
+  if (typeof v === 'number') return v;
+  const s = String(v ?? '').trim().replace(/\s|%/g, '');
+  if (s === '') return 0;
+  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(s)) return NaN;
+  return Number(s.replace(',', '.'));
+}
+/** Prozent außerhalb 0–100 oder unlesbar */
+export const badPct = (v) => {
+  const n = parsePct(v);
+  return !Number.isFinite(n) || n < 0 || n > 100;
+};
+/** Prozentwert deutsch für Texte („Rabatt 7,5 %“) */
+export const fmtPct = (v) => String(Number(v) || 0).replace('.', ',');
+
 export const customerName = (c) => (c ? [c.first_name, c.last_name].filter(Boolean).join(' ') : '');
 
+/** Zustand nur als Ausnahme zeigen (bernstein) – „neu“, „sehr gut“, „gut“ sind der Normalfall (Artikelliste, Artikel-Auswahl) */
+export const condWarn = (a) => !!a.condition && !['neu', 'sehr gut', 'gut'].includes(String(a.condition).toLowerCase());
 export const articleLabel = (a) =>
   [a.brand, a.model, a.length_cm ? `${a.length_cm} cm` : null, a.size].filter(Boolean).join(' · ');
 

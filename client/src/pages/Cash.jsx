@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Printer, Download, Plus, Minus, Receipt, ChevronRight } from 'lucide-react';
-import { useFKeys } from '../lib/fkeys.jsx';
+import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtDateTime, fmtDate, toDateInput, customerName, PAY_METHODS } from '../lib/format.js';
+import { fmtMoney, fmtDateTime, fmtDate, toDateInput, customerName, parseNum, PAY_METHODS } from '../lib/format.js';
 import { useNow } from '../lib/when.js';
-import { Button, Field, Input, Modal, Spinner, SearchBox, Segmented, TBMenu, Kbd, EmptyState, useToast } from '../components/ui.jsx';
+import { Button, Field, Input, Modal, Spinner, SearchBox, Segmented, TBMenu, Kbd, EmptyState, useToast, MoneyInput } from '../components/ui.jsx';
 import { RangeChip, rangeLabel, presetRange, listStamp } from '../components/ListKit.jsx';
 
 export const TYPE_LABEL = { rental: 'Miete', service: 'Service', depot: 'Depot', sale: 'Verkauf', reservation: 'Anzahlung', deposit: 'Kaution', deposit_return: 'Kaution zurück', cash_in: 'Einlage', cash_out: 'Entnahme' };
@@ -48,10 +48,17 @@ export default function Cash() {
     if (!s) return all;
     return all.filter((p) => [p.text, p.first_name, p.last_name, p.user_name, TYPE_LABEL[p.ref_type], METHOD[p.method]].some((v) => String(v || '').toLowerCase().includes(s)));
   }, [data, q]);
+  // Zeilenauswahl wie in den anderen Listen: ↑/↓ wählt, Enter öffnet den Vertrag der Buchung
+  const [sel, setSel] = useState(null);
+  useEffect(() => {
+    if (rows.length && !rows.some((p) => p.id === sel)) setSel(rows[0].id);
+  }, [rows, sel]);
+  const linkOf = (p) => (p.ref_type === 'rental' && p.ref_id ? `/vertraege/${p.ref_id}` : null);
+  useRowNav(rows, sel, setSel, (p) => linkOf(p) && nav(linkOf(p)));
   if (!data) return <Spinner />;
 
   const saveMove = async () => {
-    const amount = move.dir * Math.abs(Number(String(move.amount).replace(',', '.')) || 0);
+    const amount = move.dir * Math.abs(Math.round(parseNum(move.amount) * 100) / 100);
     if (!amount) return;
     setBusy(true);
     try {
@@ -66,11 +73,12 @@ export default function Cash() {
     }
   };
 
-  const oneDay = from === to;
-  const toShown = to > today ? today : to; // „Dieser Monat“ endet für den Abschluss heute
+  const toShown = to > today ? today : to; // „Diese Woche“/„Dieser Monat“ enden für den Abschluss heute
+  const oneDay = from === toShown; // auch „Diese Woche“ am Montag: nur heute, nicht „07.12. – 07.12.“
   const span = oneDay ? (from === today ? `heute, ${fmtDate(from)}` : fmtDate(from)) : `${fmtDate(from)} – ${fmtDate(toShown)}`;
   const sum = rows.reduce((s, p) => s + p.amount, 0);
-  const moveAmt = move ? Math.abs(Number(String(move.amount).replace(',', '.')) || 0) : 0;
+  const hasLinks = rows.some(linkOf); // Spalte „Vertrag ›“ nur, wenn es Buchungen mit Vertrag gibt
+  const moveAmt = move ? Math.abs(Math.round(parseNum(move.amount) * 100) / 100) : 0;
 
   return (
     <div className="page fill">
@@ -91,8 +99,9 @@ export default function Cash() {
       <div className="cash-grid">
         <section className="card lst">
           <div className="lst-head no-print">
-            <SearchBox value={q} onChange={setQ} placeholder="Buchung, Kunde, Mitarbeiter …" />
-            <span className="lst-count">{plural(rows.length, 'Buchung', 'Buchungen')}{q ? ` von ${data.rows.length}` : ''}</span>
+            <SearchBox value={q} onChange={setQ} placeholder="Buchung, Kunde, Mitarbeiter …" autoFocus />
+            {/* Anzahl nur bei Suche – sonst nennen Summenzeile und Umsatz rechts sie schon */}
+            {q && <span className="lst-count">{rows.length} von {plural(data.rows.length, 'Buchung', 'Buchungen')}</span>}
           </div>
           <div className="lst-scroll has-foot">
             <table className="table t2 lst-table">
@@ -103,15 +112,15 @@ export default function Cash() {
                   <th>Bereich</th>
                   <th>Zahlart</th>
                   <th className="num">Betrag</th>
-                  <th className="ra-col no-print"><span className="sr-only">Aktion</span></th>
+                  {hasLinks && <th className="ra-col no-print"><span className="sr-only">Aktion</span></th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((p) => {
-                  const link = p.ref_type === 'rental' && p.ref_id;
+                  const link = linkOf(p);
                   const who = customerName(p);
                   return (
-                    <tr key={p.id} className={link ? 'clickable' : ''} onDoubleClick={() => link && nav(`/vertraege/${p.ref_id}`)}>
+                    <tr key={p.id} className={`clickable ${sel === p.id ? 'sel' : ''}`} onClick={() => setSel(p.id)} onDoubleClick={() => link && nav(link)}>
                       <td className="nowrap">
                         <span className="c2-main">{oneDay ? listStamp(p.created_at, now).slice(-5) : listStamp(p.created_at, now)}</span>
                         <span className="c2-sub">{p.user_name || '–'}</span>
@@ -123,15 +132,17 @@ export default function Cash() {
                       <td className="nowrap"><span className="pill">{TYPE_LABEL[p.ref_type] || p.ref_type}</span></td>
                       <td className="nowrap">{METHOD[p.method] || p.method}</td>
                       <td className={`num nowrap strong ${p.amount < 0 ? 'neg' : ''}`}>{fmtMoney(p.amount)}</td>
-                      <td className="ra-col no-print">
-                        {link ? <button type="button" className="btn btn-sm ra" title="Vertrag öffnen" onClick={() => nav(`/vertraege/${p.ref_id}`)}>Vertrag <ChevronRight size={15} /></button> : null}
-                      </td>
+                      {hasLinks && (
+                        <td className="ra-col no-print">
+                          {link ? <button type="button" className="btn btn-sm ra" title="Vertrag öffnen (Enter)" onClick={(e) => { e.stopPropagation(); nav(link); }}>Vertrag <ChevronRight size={15} /></button> : null}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
                 {!rows.length && (
                   <tr className="empty-row">
-                    <td colSpan={6}>
+                    <td colSpan={hasLinks ? 6 : 5}>
                       <EmptyState icon={Receipt} title={q ? 'Keine passende Buchung' : 'Keine Buchungen im Zeitraum'}>{q ? 'Suche anpassen' : 'Oben einen anderen Zeitraum wählen'}</EmptyState>
                     </td>
                   </tr>
@@ -142,10 +153,10 @@ export default function Cash() {
                   <tr>
                     <td colSpan={4}>
                       <span className="c2-main">Summe · {plural(rows.length, 'Buchung', 'Buchungen')}</span>
-                      <span className="c2-sub lst-keys no-print">Doppelklick öffnet den Vertrag · F9 druckt den Abschluss</span>
+                      <span className="c2-sub lst-keys no-print">↑ ↓ wählen · Enter öffnet den Vertrag · F9 druckt den Abschluss</span>
                     </td>
                     <td className="num nowrap">{fmtMoney(sum)}</td>
-                    <td className="no-print" />
+                    {hasLinks && <td className="no-print" />}
                   </tr>
                 </tfoot>
               )}
@@ -157,7 +168,7 @@ export default function Cash() {
           <div className="co-top">
             <span className="co-label">Umsatz <small>ohne Kaution</small></span>
             <div className={`co-amount ${Math.abs(data.revenue) > 0.009 ? '' : 'zero'}`}>{fmtMoney(data.revenue)}</div>
-            <div className="co-meta">{span} · {plural(data.rows.length, 'Buchung', 'Buchungen')}</div>
+            <div className="co-meta">{span}</div>
           </div>
           <div className="co-body scroll-fade">
             <div className="cash-drawer">
@@ -173,6 +184,11 @@ export default function Cash() {
             <SumSec title="Nach Zahlart" rows={Object.entries(data.by_method).map(([k, v]) => [METHOD[k] || k, v])} empty="Keine Zahlungen" />
             <SumSec title="Nach Bereich" rows={Object.entries(data.by_type).map(([k, v]) => [TYPE_LABEL[k] || k, v])} empty="Keine Umsätze" />
             <SumSec title="Umsatzsteuer" rows={Object.entries(data.by_tax).map(([k, v]) => [<>{k} % <small>von {fmtMoney(v.net)} netto</small></>, v.tax, k])} empty="Keine Umsätze" />
+            {/* leere Aufschlüsselungen stehen nur im Ausdruck – am Bildschirm ein Satz statt dreimal „Keine …“
+                (Bereich und Steuer zählen nur Umsätze; Einlage/Entnahme/Kaution erscheinen allein unter Zahlart) */}
+            {!Object.keys(data.by_type).length && (
+              <div className="co-sec no-print"><div className="co-note">{Object.keys(data.by_method).length ? 'Bereich und Umsatzsteuer erscheinen mit dem ersten Umsatz' : 'Aufschlüsselung nach Zahlart, Bereich und Steuer erscheint mit der ersten Zahlung'}</div></div>
+            )}
           </div>
         </aside>
       </div>
@@ -187,7 +203,7 @@ export default function Cash() {
           <form className="move-form" onSubmit={(e) => { e.preventDefault(); saveMove(); }}>
             <button type="submit" hidden />
             <Field label="Betrag">
-              <span className="money-in money-big"><i>€</i><Input type="number" step="0.01" min="0" autoFocus placeholder="0,00" value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} /></span>
+              <MoneyInput className="money-big" autoFocus placeholder="0,00" ariaLabel="Betrag" value={move.amount} onChange={(v) => setMove({ ...move, amount: v })} />
             </Field>
             <Field label="Text">
               <Input value={move.text} onChange={(e) => setMove({ ...move, text: e.target.value })} />
@@ -210,10 +226,10 @@ export default function Cash() {
   );
 }
 
-/** Summenblock der rechten Spalte: Bezeichnung links, Betrag rechts – leer als eine ruhige Zeile */
+/** Summenblock der rechten Spalte: Bezeichnung links, Betrag rechts – leer nur im Ausdruck (als eine ruhige Zeile) */
 function SumSec({ title, rows, empty }) {
   return (
-    <div className="co-sec">
+    <div className={`co-sec ${rows.length ? '' : 'sum-empty'}`}>
       <div className="co-sec-l">{title}</div>
       <div className="co-rows">
         {rows.map(([label, v, key]) => (

@@ -83,7 +83,12 @@ export default function CommandPalette({ onClose }) {
     else if (e.key === 'Enter') {
       e.preventDefault();
       s.submit({ exec, alt: e.shiftKey, onCode: (a) => toArticle(a, true) });
-    } else if (e.key === 'Escape') onClose();
+    } else if (e.key === 'Escape') {
+      // nur die Suche schließen – nicht zusätzlich den offenen Vertrag/die Rückgabe dahinter (Seiten hören auf window)
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    }
   };
 
   // „… als neuen Kunden anlegen“: Suche schließt, der Dialog bleibt; gespeichert → Verleih auf der Theke

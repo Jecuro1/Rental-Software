@@ -30,6 +30,8 @@ export function FKeyProvider({ globals, children }) {
     const h = (e) => {
       if (!FKEYS.includes(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
       e.preventDefault();
+      // gehaltene Taste (Tastenwiederholung) löst nur einmal aus – sonst schaltet z. B. F12 mehrfach hin und her
+      if (e.repeat) return;
       if (document.querySelector('.modal-backdrop, .palette')) return;
       run(e.key);
     };
@@ -95,6 +97,7 @@ export function useRowNav(rows, selId, setSelId, onEnter) {
   useEffect(() => {
     const h = (e) => {
       if (!['ArrowDown', 'ArrowUp', 'Enter', 'PageDown', 'PageUp'].includes(e.key)) return;
+      if (e.defaultPrevented) return; // Taste schon von einem Bedienelement verbraucht (z. B. Fahrkönnen ↑/↓ in der Kundenmaske)
       if (document.querySelector('.modal-backdrop, .palette')) return;
       const el = document.activeElement;
       const inSearch = el?.closest?.('.searchbox');

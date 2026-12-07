@@ -2,12 +2,12 @@ import { Avatar } from './ui.jsx';
 
 /**
  * Eine Zeile der Tageslisten (Theke „Heute“, Rückgabe „Offene Verträge“):
- * Uhrzeit + Tag/Zustand, Status-Punkt, Avatar, Name + Statuszeile, rechts (breit) Erreichbarkeit und eine ruhige Aktion.
+ * Uhrzeit (darunter nur ein anderer Tag bzw. „in Arbeit“), Status-Punkt, Avatar, Name + Statuszeile, rechts (breit) Erreichbarkeit und eine ruhige Aktion.
  */
 export default function TodayRow({ tone, time, when, name, kind, detail, phone, hotel, action, icon: Icon, go, quiet, label }) {
   return (
     <div className={`td-row ${tone ? `is-${tone}` : ''} ${quiet ? 'quiet' : ''}`} onClick={go}>
-      <span className="td-time"><b>{time}</b><span>{when}</span></span>
+      <span className="td-time"><b>{time}</b>{when && <span>{when}</span>}</span>
       <i className="td-dot" />
       <Avatar name={name} size={38} />
       <span className="td-main">

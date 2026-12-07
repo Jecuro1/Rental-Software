@@ -34,8 +34,12 @@ export default function Rentals() {
   const { data, loading, reload } = useApi('/rentals', { filter: filter === 'all' ? '' : filter, q: dq, from, to, limit: 500 }, ['rentals']);
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'payments']);
   const k = dash?.kpi || {};
+  // „Heute fällig“ = heute zurück und noch NICHT überfällig (wie das Abzeichen in der Zeile) – der Server zählt auch
+  // schon überfällige mit; deshalb hier selbst zählen und filtern, damit Zahl, Zeilen und Abzeichen zusammenpassen
+  const { data: dueToday } = useApi('/rentals', { filter: 'due_today', limit: 500 }, ['rentals']);
+  const dueTodayN = dueToday ? dueToday.filter((r) => !rowState(r, now).over).length : undefined;
   const [sel, setSel] = useState(null);
-  const rows = useMemo(() => data || [], [data]);
+  const rows = useMemo(() => (filter === 'due_today' ? (data || []).filter((r) => !rowState(r, now).over) : data || []), [data, filter, now]);
   const cur = rows.find((r) => r.id === sel);
 
   useEffect(() => {
@@ -51,7 +55,7 @@ export default function Rentals() {
   useFKeys({
     F9: { label: 'Öffnen', fn: () => open(cur), disabled: !cur },
     F10: { label: 'Neuer Verleih', fn: () => nav('/') },
-    F11: { label: 'Rückgabe', fn: () => giveBack(cur), disabled: !curOpen },
+    F11: { label: 'Rücknehmen', fn: () => giveBack(cur), disabled: !curOpen },
     F12: { label: 'Zeitraum', fn: () => setRangeOpen((v) => !v) }
   });
 
@@ -63,7 +67,7 @@ export default function Rentals() {
         <span className="title">Verträge</span>
         <Segmented value={filter} onChange={(f) => setParams({ filter: f })} items={[
           ['open', 'Offen', k.open_rentals],
-          ['due_today', 'Heute fällig', k.due_today],
+          ['due_today', 'Heute fällig', dueTodayN],
           ['overdue', 'Überfällig', k.overdue, 'red'],
           ['unpaid', 'Unbezahlt', k.unpaid_count],
           ['closed', 'Abgeschlossen'],
@@ -81,7 +85,8 @@ export default function Rentals() {
         <div className="lst-head">
           <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …" autoFocus />
           <RangeChip from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} open={rangeOpen} setOpen={setRangeOpen} title="Ausgabe im Zeitraum" />
-          <span className="lst-count">{loading && !data ? 'Lade …' : `${plural(rows.length, 'Vertrag', 'Verträge')}${rows.length >= 500 ? ' (max. – Suche eingrenzen)' : ''}`}</span>
+          {/* Anzahl steht in der Summenzeile – hier nur Laden und das Limit */}
+          {(loading && !data) || rows.length >= 500 ? <span className="lst-count">{loading && !data ? 'Lade …' : 'max. 500 – Suche eingrenzen'}</span> : null}
         </div>
         <div className="lst-scroll has-foot">
           <table className="table t2 lst-table">
@@ -100,14 +105,16 @@ export default function Rentals() {
                 const st = rowState(r, now);
                 const bal = r.total - r.paid;
                 const end = toDate(r.end_at);
+                // abgeschlossen, aber Kaution nicht zurückgegeben → bleibt sichtbar (nicht gedämpft)
+                const depOpen = r.status === 'closed' && r.deposit > 0 && !r.deposit_returned;
                 return (
-                  <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${st.over ? 'is-over' : ''} ${st.done ? 'row-muted' : ''}`}
+                  <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${st.over ? 'is-over' : ''} ${st.done && !depOpen ? 'row-muted' : ''}`}
                     onClick={() => setSel(r.id)} onDoubleClick={() => open(r)}>
                     <td className="cl-flex">
                       <Who name={customerName(r)} sub={[r.contract_no, r.phone, r.hotel].filter(Boolean).join(' · ')} />
                     </td>
                     <td className="nowrap">
-                      {st.over ? <Badge color="red" dot>Überfällig</Badge> : st.today ? <Badge color="amber" dot>Heute fällig</Badge> : <StatusBadge status={r.status} />}
+                      {st.over ? <Badge color="red" dot>Überfällig</Badge> : st.today ? <Badge color="amber" dot>Heute fällig</Badge> : depOpen ? <span title={`Abgeschlossen – Kaution ${fmtMoney(r.deposit)} noch nicht zurückgegeben`}><Badge color="amber" dot>Kaution offen</Badge></span> : <StatusBadge status={r.status} />}
                     </td>
                     <td className="nowrap">
                       <span className="c2-main">{listStamp(r.start_at, now)} → {listStamp(r.end_at, now)}</span>
@@ -127,7 +134,7 @@ export default function Rentals() {
                     </td>
                     <td className="ra-col">
                       {st.isOpen ? (
-                        <button type="button" className="btn btn-sm ra" title="Rückgabe öffnen (F11)" onClick={(e) => { e.stopPropagation(); giveBack(r); }}><Undo2 size={15} /> Rücknehmen</button>
+                        <button type="button" className="btn btn-sm ra" title="Rücknehmen (F11)" onClick={(e) => { e.stopPropagation(); giveBack(r); }}><Undo2 size={15} /> Rücknehmen</button>
                       ) : (
                         <button type="button" className="btn btn-sm ra" title="Vertrag öffnen (Enter)" onClick={(e) => { e.stopPropagation(); open(r); }}>Öffnen <ChevronRight size={15} /></button>
                       )}
@@ -146,7 +153,7 @@ export default function Rentals() {
                 <tr>
                   <td colSpan={3}>
                     <span className="c2-main">{plural(rows.length, 'Vertrag', 'Verträge')}</span>
-                    <span className="c2-sub lst-keys">↑ ↓ wählen · Enter öffnet · F11 Rückgabe</span>
+                    <span className="c2-sub lst-keys">↑ ↓ wählen · Enter öffnet · F11 Rücknehmen</span>
                   </td>
                   <td className="nowrap">{plural(sum.items, 'Artikel', 'Artikel')}</td>
                   <td className="num nowrap">
