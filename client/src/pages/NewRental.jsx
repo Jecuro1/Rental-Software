@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { UserPlus, X, Pencil, FolderOpen, RefreshCw, ScanLine, Minus, Plus, Search, AlertTriangle, ChevronDown, ChevronUp, ArrowRight, ArrowUp, CalendarCheck, Users } from 'lucide-react';
+import { UserPlus, X, Pencil, FolderOpen, RefreshCw, ScanLine, Minus, Plus, Search, AlertTriangle, ChevronDown, ChevronUp, ArrowRight, ArrowUp, CalendarCheck, Users, Calculator } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useApi, useDebounced } from '../lib/hooks.js';
+import { useLive } from '../lib/live.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { getDraft, putDraft, dropDraft, setActiveDraft, findDraft } from '../lib/drafts.js';
 import { calculateDin, ageFrom, oddMeasures, DEFAULT_SKIER_TYPE } from '../lib/din.js';
 import { fmtMoney, fmtDin, fmtTime, toInput, toDateInput, addDays, daysBetween, customerName, articleLabel, fmtNum, parseNum, parsePct, fmtPct, numOrEmpty, numText, round2, SKIER_TYPES, STATUS, DEPOSIT_TYPES } from '../lib/format.js';
-import { Input, ScanInput, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar, Popover, MoneyInput, PercentInput } from '../components/ui.jsx';
+import { Input, ScanInput, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar, Popover, MoneyInput, PercentInput, useScanGuard } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import CounterHome from '../components/CounterHome.jsx';
 import { newCustomerFrom } from '../components/UniSearch.jsx';
@@ -39,6 +40,29 @@ function personFromCustomer(c) {
 
 /** Maße einer Person, die aus dem Kundenstamm kommen (Name und Körperdaten) */
 const CARD_FIELDS = ['name', 'birth_year', 'height_cm', 'weight_kg', 'shoe_size', 'sole_length_mm', 'skier_type'];
+/** Kurztext je Feld für den Hinweis „Kundenakte geändert – übernommen: …“ */
+const CARD_TEXT = {
+  name: (v) => `Name ${v}`,
+  birth_year: (v) => `Jg. ${v}`,
+  height_cm: (v) => `${v} cm`,
+  weight_kg: (v) => `${numText(v)} kg`,
+  shoe_size: (v) => `Schuh ${numText(v)}`,
+  sole_length_mm: (v) => `Sohle ${v} mm`,
+  skier_type: (v) => `Typ ${SKIER_TYPES.find(([t]) => t === String(v))?.[1].split(' ')[1] || v}`
+};
+const CARD_LABEL = { name: 'Name', birth_year: 'Jahrgang', height_cm: 'Größe', weight_kg: 'Gewicht', shoe_size: 'Schuh', sole_length_mm: 'Sohle', skier_type: 'Fahrkönnen' };
+/** „Gewicht 90 kg“ bzw. „Gewicht gelöscht“ */
+const cardText = (k, v) => (v === '' || v == null ? `${CARD_LABEL[k]} gelöscht` : CARD_TEXT[k](v));
+/** Kunde frisch aus dem Stamm – ohne Verlauf (Verträge, Reservierungen …), der gehört nicht in den Entwurf */
+async function freshCustomer(id) {
+  const c = await api.get(`/customers/${id}`);
+  for (const k of ['rentals', 'reservations', 'service_orders', 'depot', 'stats']) delete c[k];
+  return c;
+}
+
+/** Feld, in das getippt wird (Text, Zahl, Auswahl) – seine Tasten gehören ihm, nicht dem Scanfeld */
+const isTypingField = (el) =>
+  !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(el.type)));
 /** noch namenlose Person („Person 1“ nach Scan ohne Kunde) */
 const isPlaceholder = (p) => !p.is_customer && (!String(p.name || '').trim() || /^Person \d+$/.test(String(p.name).trim()));
 /** Name gehört zum Kunden selbst: voller Name, Vor- oder Nachname (ganze Wörter, „Max“ ≠ „Maximilian“), leer = Kunde */
@@ -228,7 +252,21 @@ export default function NewRental() {
 
   // Scanfeld fokussieren – aber nie einem offenen Dialog oder der Suche (Strg+K) den Fokus wegnehmen
   const focusScan = () => setTimeout(() => !document.querySelector('.modal-backdrop, .palette') && scanRef.current?.focus(), 60);
-  const closeMenu = () => setMenu(null);
+  /**
+   * Nach einem Klick ohne Eingabefeld (Tage ±, Bruchschutz, Zahlart, Kaution-Vorschlag, Zeitraum „Fertig“/Esc): Fokus zurück ins
+   * Scanfeld, damit der nächste Scan dort landet. Nie aus einem Feld (Rabatt, Betrag, Gegeben …), einer Artikelzeile (Entf/Enter),
+   * einem schwebenden Feld, einem Dialog oder der Suche heraus.
+   */
+  const backToScan = () =>
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (document.querySelector('.modal-backdrop, .palette, .popover') || isTypingField(a) || a?.closest?.('.ln')) return;
+      scanRef.current?.focus();
+    }, 60);
+  const closeMenu = () => {
+    setMenu(null);
+    backToScan();
+  };
 
   /* ---------- Reservierung / Kunde übernehmen ---------- */
   /**
@@ -427,6 +465,12 @@ export default function NewRental() {
     }
   };
 
+  /** Scan in ein Feld der Kasse (Kaution, Gegeben, Bezahlt, Rabatt): das Feld behält seinen Wert, der Artikel geht ans Scan-Ziel */
+  const scanFromField = (code) => {
+    onScan(code);
+    focusScan();
+  };
+
   const removeItem = (pi, id) => updatePerson(pi, { items: persons[pi].items.filter((x) => x.id !== id) });
   const addPerson = () => {
     if (!customer) return toast.error('Zuerst einen Kunden wählen');
@@ -614,6 +658,49 @@ export default function NewRental() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [custId, resId]);
 
+  /* ---------- Kundenstamm geändert (Kundenakte, andere Kasse): Körperdaten in die Person des Kunden übernehmen ---------- */
+  /**
+   * Gleicht den Kunden des Verleihs mit dem frischen Stamm ab (wie nach „Bearbeiten“, siehe customerEdited): nur Felder, die
+   * sich im Stamm geändert haben, gehen in die Person des Kunden – im Verleih von Hand geänderte Maße und ein Z-Wert von Hand
+   * bleiben. Ergebnis für den Hinweis: { key, name, texts } oder null (nichts an der Person geändert).
+   */
+  const syncCustomer = (c) => {
+    const cur = sRef.current;
+    const old = cur.customer;
+    if (!c || !old || old.id !== c.id) return null;
+    if (Object.keys(c).every((k) => String(c[k] ?? '') === String(old[k] ?? ''))) return null; // unverändert
+    const before = personFromCustomer(old);
+    const after = personFromCustomer(c);
+    const p = cur.persons.find((x) => x.is_customer);
+    const changed = CARD_FIELDS.filter((k) => String(after[k] ?? '') !== String(before[k] ?? '') && p && String(p[k] ?? '') !== String(after[k] ?? ''));
+    customerEdited({ ...old, ...c });
+    return changed.length ? { key: p.key, name: after.name || p.name, texts: changed.map((k) => cardText(k, after[k])) } : null;
+  };
+  /** Hinweis unter dem Scanfeld: was aus der Akte übernommen wurde – „Maße prüfen“ klappt die Maße der Person auf */
+  const showSynced = (r) =>
+    r &&
+    setNote({
+      tone: 'warn',
+      text: <><b>{r.name}</b>: Kundenakte geändert – übernommen: <b>{r.texts.join(' · ')}</b>.</>,
+      action: ['Maße prüfen', () => { setEditKey(r.key); setNote(null); }]
+    });
+  /** Stamm frisch lesen und abgleichen – nur, solange noch derselbe Verleih mit demselben Kunden offen ist */
+  const refreshCustomer = () => {
+    const { id: sid, customer: c } = sRef.current;
+    if (!c?.id) return;
+    freshCustomer(c.id).then((fresh) => {
+      const cur = sRef.current;
+      if (cur.id === sid && cur.customer?.id === fresh.id) showSynced(syncCustomer(fresh));
+    }, () => {});
+  };
+  // Verleih fortgesetzt (Chip „In Arbeit“, Fortsetzen, z. B. nach Änderung in der Kundenakte) oder Kunde gewählt
+  useEffect(() => {
+    if (custId) refreshCustomer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.id, custId]);
+  // Änderung an einer anderen Kasse (oder in einem anderen Fenster)
+  useLive(['customers'], refreshCustomer);
+
   /* ---------- Familie: Mitfahrer aus dem letzten Vertrag anbieten (ein Klick statt Name + Maße neu eintippen) ---------- */
   useEffect(() => {
     setLastVisit(null);
@@ -674,8 +761,77 @@ export default function NewRental() {
     setPrices({});
   };
 
+  /** Reservierung vom Verleih lösen: offene Plätze und Personen ohne Artikel fallen weg, der Betrag folgt wieder dem zu Zahlenden */
+  const dropReservation = () =>
+    set((x) => {
+      const k = x.persons[Math.min(x.active, x.persons.length - 1)]?.key;
+      const ps = x.persons.map((p) => ({ ...p, wanted: [] })).filter((p) => p.items.length || p.is_customer);
+      const a = ps.findIndex((p) => p.key === k);
+      return { reservation: null, persons: ps, active: a >= 0 ? a : 0, pay: { ...x.pay, amount: null } };
+    });
+
+  /**
+   * Reservierung vor dem Speichern beim Server nachprüfen – der Entwurf hält sie seit dem Laden (geparkt, zweite Kasse, inzwischen
+   * storniert). true = so abschließen. Schon abgeholt (oder gelöscht): Reservierung lösen, die Anzahlung wird hier nicht noch
+   * einmal angerechnet; storniert / nicht erschienen: nachfragen. Nach einer Änderung rechnet die Kasse neu – abgeschlossen wird
+   * erst mit einem neuen F9, nie still mit einem anderen Betrag.
+   */
+  const reservationOk = async () => {
+    const res = reservation;
+    const no = res.reservation_no;
+    let fresh;
+    try {
+      fresh = await api.get(`/reservations/${res.id}`);
+    } catch (e) {
+      if (e?.status !== 404) return true; // Server nicht erreichbar: das Speichern meldet den Fehler selbst
+      fresh = null;
+    }
+    if (!fresh || fresh.status === 'picked_up') {
+      const other = fresh?.rental_id ? await api.get(`/rentals/${fresh.rental_id}`).catch(() => null) : null;
+      dropReservation();
+      setNote({
+        tone: 'warn',
+        text: <>Reservierung <b>{no}</b> wurde inzwischen {fresh ? <>abgeholt{other?.contract_no ? <> (Vertrag <b>{other.contract_no}</b>)</> : null}</> : 'gelöscht'} – eine Anzahlung wird hier nicht mehr abgezogen. Betrag prüfen, dann <b>F9</b>.</>
+      });
+      return false;
+    }
+    if (fresh.status !== 'open' && fresh.status !== 'confirmed') {
+      const v = await confirm({
+        title: `Reservierung ${no}`,
+        message: `Die Reservierung wurde ${fresh.status === 'no_show' ? 'als „nicht erschienen“ abgelegt' : 'storniert'}${fresh.prepaid > 0 ? ` (Anzahlung ${fmtMoney(fresh.prepaid)})` : ''}. Trotzdem damit abholen?`,
+        ok: 'Damit abholen',
+        alt: 'Ohne Reservierung',
+        cancel: 'Zurück',
+        focusCancel: true
+      });
+      if (v === true) return true;
+      if (v === 'alt') {
+        dropReservation();
+        setNote({ tone: 'warn', text: <>Reservierung <b>{no}</b> gelöst{fresh.prepaid > 0 ? ' – die Anzahlung wird nicht abgezogen' : ''}. Betrag prüfen, dann <b>F9</b>.</> });
+      }
+      return false;
+    }
+    if (round2(Number(fresh.prepaid) || 0) !== round2(Number(res.prepaid) || 0)) {
+      set((x) => ({ reservation: x.reservation && { ...x.reservation, prepaid: fresh.prepaid }, pay: { ...x.pay, amount: null } }));
+      setNote({ tone: 'warn', text: <>Anzahlung der Reservierung <b>{no}</b> ist jetzt {fmtMoney(fresh.prepaid)} – Betrag prüfen, dann <b>F9</b>.</> });
+      return false;
+    }
+    return true;
+  };
+
+  // F9 läuft nur einmal gleichzeitig: zwischen den Rückfragen und dem Speichern liegen Abfragen beim Server (Kunde, Reservierung)
+  const saving = useRef(false);
   const submit = async () => {
-    if (busy) return;
+    if (busy || saving.current) return;
+    saving.current = true;
+    try {
+      await save();
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  const save = async () => {
     if (!customer) return toast.error('Bitte zuerst einen Kunden wählen');
     if (!items.length) return toast.error('Noch keine Artikel erfasst');
     if (blockReason) return toast.error(blockReason);
@@ -699,7 +855,7 @@ export default function NewRental() {
       }
       if (v !== 'alt') return focusScan();
     }
-    if (dinMissing.length && !(await confirm({ title: 'Z-Wert fehlt', message: `Für ${dinMissing.map((p) => p.name || 'Person').join(', ')} ist kein Z-Wert eingetragen. Trotzdem abschließen und drucken?`, ok: 'Trotzdem' }))) return;
+    if (dinMissing.length && !(await confirm({ title: 'Z-Wert fehlt', message: `Für ${dinMissing.map(nameOf).join(', ')} ist kein Z-Wert eingetragen. Trotzdem abschließen und drucken?`, ok: 'Trotzdem' }))) return;
     // Z-Wert aus unplausiblen Maßen: Standard (Enter/Esc) ist Korrigieren – der Z-Wert wird gedruckt und an der Bindung eingestellt
     if (dinOdd.length) {
       const go = await confirm({
@@ -711,6 +867,15 @@ export default function NewRental() {
       });
       if (!go) {
         setEditKey(dinOdd[0].key);
+        return;
+      }
+    }
+    // unplausibel hohe Kaution (z. B. Scan oder Tippfehler im Betrag): nur nachfragen, nicht sperren – Enter/Esc = Korrigieren
+    const depNum = parseNum(deposit.amount);
+    if (depNum > 5000) {
+      const ok = await confirm({ title: 'Kaution prüfen', message: `Kaution ${fmtMoney(depNum)} – stimmt das?`, ok: 'Stimmt', cancel: 'Korrigieren', focusCancel: true });
+      if (!ok) {
+        setTimeout(() => document.querySelector('[aria-label="Kaution Betrag"]')?.focus(), 80);
         return;
       }
     }
@@ -728,6 +893,14 @@ export default function NewRental() {
         return focusScan();
       }
     }
+    // Stand beim Server unmittelbar vor dem Speichern: hat sich etwas geändert, zeigt die Theke es – abgeschlossen wird erst mit
+    // einem neuen F9. Kundenstamm geändert (Kundenakte, andere Kasse): sonst schriebe F9 die alten Maße in den Stamm zurück.
+    const synced = await freshCustomer(customer.id).then(syncCustomer, () => null);
+    if (synced) {
+      showSynced(synced);
+      return focusScan();
+    }
+    if (reservation && !(await reservationOk())) return focusScan();
     setBusy(true);
     try {
       const r = await api.post('/rentals', {
@@ -823,6 +996,40 @@ export default function NewRental() {
     }
   };
 
+  /* ---------- Scanner nach einem Mausklick: Tasten ohne Eingabefeld gehen ins Scanfeld ---------- */
+  // Nach einem Klick auf Knopf, Schalter oder Zeile hat kein Eingabefeld den Fokus: ein Scan ginge still verloren, und das
+  // Scanner-Enter löste den Knopf noch einmal aus (Tage + → ein Tag mehr). Ein druckbares Zeichen holt deshalb den Fokus ins
+  // Scanfeld – der Browser schreibt es dann schon dort hinein, ebenso die folgenden Zeichen und das Enter. Leertaste, Enter,
+  // Pfeile und Entf allein bleiben, wo sie sind (Schalter, Knöpfe, Artikelzeile: Enter = Preis, Entf = entfernen).
+  // In einer Auswahlliste (Art der Kaution, Scan-Ziel) erkennt die Scanner-Prüfung den Scan am Enter.
+  const selGuard = useScanGuard();
+  const onScanRef = useRef(onScan);
+  onScanRef.current = onScan;
+  useEffect(() => {
+    if (!renting) return;
+    const h = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !scanRef.current) return;
+      if (document.querySelector('.modal-backdrop, .palette')) return;
+      const a = document.activeElement;
+      if (a?.tagName === 'SELECT') {
+        const hit = selGuard(e);
+        if (hit) {
+          e.preventDefault();
+          e.stopPropagation();
+          onScanRef.current(hit.code);
+          focusScan();
+        }
+        return;
+      }
+      if (isTypingField(a) || e.key.length !== 1 || e.key === ' ') return;
+      setMenu(null);
+      scanRef.current.focus();
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renting]);
+
   /* ---------- Theke: Startzustand (Suche + heutiger Tag) ---------- */
 
   /** Barcode im Startfeld: verliehen → Rückgabe dieses Vertrags (Artikel wird zurückgebucht), frei → neuer Verleih */
@@ -893,6 +1100,9 @@ export default function NewRental() {
   }
 
   /* ---------- Theke: Verleih (Kunde gewählt) ---------- */
+  // Kaution: Vorschlag (Summe der Kautionen der Kategorien), solange kein Betrag eingetragen ist
+  const depositSugg = !deposit.amount && depositSuggestion > 0;
+  const noteBtn = <button type="button" className="co-add" onClick={(e) => { e.preventDefault(); setNotesOpen(true); }}><Plus size={14} /> Notiz zum Vertrag</button>;
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
   const targetName = target ? target.name || `Person ${tIdx + 1}` : customer ? customerName(customer) : '';
@@ -939,18 +1149,18 @@ export default function NewRental() {
           ) : (
             <div className="cbar-pick">
               <span className="cbar-label">Kunde</span>
-              <div className="grow"><CustomerPicker value={null} onChange={pickCustomer} autoFocus={!items.length} /></div>
+              <div className="grow"><CustomerPicker value={null} onChange={pickCustomer} onScan={onScan} autoFocus={!items.length || s.prevCustomerId != null} /></div>
             </div>
           )}
 
           <div className="period">
             <div className="stepper" title="Miettage">
-              <button type="button" onClick={() => setDays(days - 1)} disabled={days <= minDays} aria-label="Einen Tag weniger"><Minus size={16} /></button>
+              <button type="button" onClick={() => { setDays(days - 1); backToScan(); }} disabled={days <= minDays} aria-label="Einen Tag weniger"><Minus size={16} /></button>
               <span><b>{days}</b> {days === 1 ? 'Tag' : 'Tage'}</span>
-              <button type="button" onClick={() => setDays(days + 1)} aria-label="Einen Tag mehr"><Plus size={16} /></button>
+              <button type="button" onClick={() => { setDays(days + 1); backToScan(); }} aria-label="Einen Tag mehr"><Plus size={16} /></button>
             </div>
             <div className="pop-anchor">
-              <button type="button" className={`period-btn ${menu === 'period' ? 'on' : ''} ${badPeriod || dateBad ? 'warn' : ''}`} onClick={() => setMenu(menu === 'period' ? null : 'period')} title="Ausgabe und Rückgabe ändern">
+              <button type="button" className={`period-btn ${menu === 'period' ? 'on' : ''} ${badPeriod || dateBad ? 'warn' : ''}`} onClick={() => (menu === 'period' ? closeMenu() : setMenu('period'))} title="Ausgabe und Rückgabe ändern">
                 <span className="pb-c"><small>Ausgabe</small><b>{dayLabel(start)} {fmtTime(start)}</b></span>
                 <ArrowRight size={15} className="pb-arrow" />
                 <span className="pb-c"><small>Rückgabe</small><b>{dayLabel(end)} {fmtTime(end)}</b></span>
@@ -992,7 +1202,7 @@ export default function NewRental() {
               )}
             </ScanInput>
             <div className="pop-anchor">
-              <button type="button" className={`btn btn-soft btn-lg ${menu === 'cats' ? 'on' : ''}`} onClick={() => setMenu(menu === 'cats' ? null : 'cats')} title="Artikel ohne Barcode nach Kategorie wählen">
+              <button type="button" className={`btn btn-soft btn-lg ${menu === 'cats' ? 'on' : ''}`} onClick={() => (menu === 'cats' ? closeMenu() : setMenu('cats'))} title="Artikel ohne Barcode nach Kategorie wählen">
                 Ohne Barcode <ChevronDown size={16} />
               </button>
               <Popover open={menu === 'cats'} onClose={closeMenu} align="right" className="pop-cats">
@@ -1082,19 +1292,20 @@ export default function NewRental() {
           <span className="co-meta">{items.length} Artikel · {days} {days === 1 ? 'Tag' : 'Tage'}{persons.length > 1 ? ` · ${persons.length} Personen` : ''}</span>
         </div>
 
-        <div className="co-body scroll-fade">
+        {/* kurzer Fade unten (fade-short): ein Eingabefeld am unteren Rand wirkt sonst gesperrt */}
+        <div className="co-body scroll-fade fade-short">
           <div className="co-rows">
             <div className="co-row"><span>Miete</span><b>{fmtMoney(subtotal)}</b></div>
             <div className="co-row">
               <span>Rabatt</span>
               <span className="co-pct" title={badDiscount ? 'Rabatt nur 0–100 % – Abschließen ist gesperrt' : undefined}>
-                <PercentInput bare value={discount} inputClassName={badDiscount ? 'bad' : ''} aria-invalid={badDiscount || undefined} onChange={(v) => set({ discount: v })} onBlur={() => String(discount).trim() === '' && set({ discount: 0 })} aria-label="Rabatt in Prozent" /> %
+                <PercentInput bare value={discount} inputClassName={badDiscount ? 'bad' : ''} aria-invalid={badDiscount || undefined} onChange={(v) => set({ discount: v })} onScan={scanFromField} onBlur={() => String(discount).trim() === '' && set({ discount: 0 })} aria-label="Rabatt in Prozent" /> %
               </span>
               <b className={discountAmt > 0 ? '' : 'dim'}>{discountAmt > 0 ? fmtMoney(-discountAmt) : '–'}</b>
             </div>
             <label className="co-row clickable-row">
               <span>Bruchschutz <small>{fmtPct(settings.insurance_percent)} %</small></span>
-              <span className="switch"><input type="checkbox" checked={insurance} onChange={(e) => set({ insurance: e.target.checked })} /><i /></span>
+              <span className="switch"><input type="checkbox" checked={insurance} onChange={(e) => { set({ insurance: e.target.checked }); backToScan(); }} /><i /></span>
               <b className={insurance ? '' : 'dim'}>{insurance ? fmtMoney(insuranceFee) : '–'}</b>
             </label>
             {/* Gesamt (Vertragssumme) vor dem Abzug der Anzahlung – „Zu zahlen“ oben ist Gesamt minus Anzahlung */}
@@ -1112,19 +1323,21 @@ export default function NewRental() {
                 </span>
               )}
             </div>
-            <PayMethodPicker value={pay.method} onChange={(m) => set({ pay: { method: m, amount: null, given: '' } })} withLater />
+            <PayMethodPicker value={pay.method} onChange={(m) => { set({ pay: { method: m, amount: null, given: '' } }); backToScan(); }} withLater />
             {pay.method !== 'later' && (
               // Bar: wer hier den gegebenen Schein einträgt (mehr als zu zahlen), meint „Gegeben“ – beim Verlassen dorthin verschieben
               <label className="co-field" onBlur={() => set((x) => (x.pay.method === 'bar' && x.pay.given === '' && x.pay.amount != null && parseNum(x.pay.amount) > toPay + 0.009 ? { pay: { ...x.pay, amount: null, given: x.pay.amount } } : {}))}>
                 <span>Jetzt bezahlt</span>
-                <MoneyInput value={pay.amount ?? fmtNum(toPay)} inputClassName={over > 0.009 ? 'bad' : ''} onChange={(v) => set((x) => ({ pay: { ...x.pay, amount: v } }))} />
+                {/* Scan ins Feld: folgte der Betrag dem zu Zahlenden, folgt er weiter (sonst bliebe er beim alten Betrag stehen) */}
+                <MoneyInput value={pay.amount ?? fmtNum(toPay)} inputClassName={over > 0.009 ? 'bad' : ''} onChange={(v) => set((x) => ({ pay: { ...x.pay, amount: v } }))}
+                  onScan={(code, before) => { if (before === fmtNum(toPay)) set((x) => ({ pay: { ...x.pay, amount: null } })); scanFromField(code); }} />
               </label>
             )}
             {showCash && (
               // Gegeben und Rückgeld in einer Zeile; das Rückgeld rechnet eine Bar-Kaution mit (wird zusammen kassiert)
               <label className="co-field co-cash">
                 <span>Gegeben</span>
-                <MoneyInput value={pay.given} placeholder="Betrag" onChange={(v) => set((x) => ({ pay: { ...x.pay, given: v } }))} />
+                <MoneyInput value={pay.given} placeholder="Betrag" onChange={(v) => set((x) => ({ pay: { ...x.pay, given: v } }))} onScan={scanFromField} />
                 <span className="co-chg"><small>Rückgeld</small><b className={change == null ? 'dim' : change < 0 ? 'bad' : ''}>{change == null ? '–' : fmtMoney(change)}</b></span>
               </label>
             )}
@@ -1135,7 +1348,7 @@ export default function NewRental() {
             <label className="co-depl">
               <span className="co-sec-l">Kaution</span>
               <span className="co-dep">
-                <MoneyInput value={deposit.amount} placeholder="Betrag" ariaLabel="Kaution Betrag" onChange={setDepositAmount} />
+                <MoneyInput value={deposit.amount} placeholder="Betrag" ariaLabel="Kaution Betrag" onChange={setDepositAmount} onScan={scanFromField} />
                 <span className="sel-l">
                   <span aria-hidden="true">Art</span>
                   <select className={`input ${deposit.type ? '' : 'is-empty'} ${depositNoType ? 'bad' : ''}`} value={deposit.type} onChange={(e) => set((x) => ({ deposit: { amount: x.deposit.amount, type: e.target.value, auto: false } }))} aria-label="Art der Kaution">
@@ -1144,16 +1357,19 @@ export default function NewRental() {
                   </select>
                 </span>
               </span>
-              {!deposit.amount && depositSuggestion > 0 && (
-                <button type="button" className="co-sugg" onClick={(e) => { e.preventDefault(); setDepositAmount(fmtNum(depositSuggestion)); }} title="Summe der Kautionen der gewählten Kategorien – Art „Bar“ ist vorbelegt">
+              {depositSugg && (
+                <button type="button" className="co-sugg" onClick={(e) => { e.preventDefault(); setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }} title="Summe der Kautionen der gewählten Kategorien – Art „Bar“ ist vorbelegt">
                   Vorschlag {fmtMoney(depositSuggestion)} übernehmen
                 </button>
               )}
+              {/* „+ Notiz“ rechts in der Kopfzeile der Kaution – spart bei 768 px Höhe eine Zeile (Kaution bleibt bei Bar +
+                  Bruchschutz + Hinweis unter dem Knopf ganz sichtbar); steht dort der Vorschlag, folgt sie unter der Kaution */}
+              {!depositSugg && !(notes || notesOpen) && noteBtn}
             </label>
             {notes || notesOpen ? (
               <label className="co-field"><span>Notiz</span><Input value={notes} autoFocus={notesOpen && !notes} placeholder="zum Vertrag" onChange={(e) => set({ notes: e.target.value })} /></label>
             ) : (
-              <button type="button" className="co-add" onClick={() => setNotesOpen(true)}><Plus size={14} /> Notiz zum Vertrag</button>
+              depositSugg && noteBtn
             )}
           </div>
 
@@ -1177,7 +1393,7 @@ export default function NewRental() {
                   Reservierung {resHint.r.reservation_no} <button type="button" className="cta-link" onClick={() => takeOver(resHint.r.id)}>übernehmen</button>?
                 </div>
               )}
-              {dinMissing.length > 0 && <div className="cta-reason warn" title="Abschließen fragt nach – Z-Wert in der Personenzeile ergänzen"><AlertTriangle size={14} /> Z-Wert fehlt: {dinMissing.map((p) => p.name || 'Person').join(', ')}</div>}
+              {dinMissing.length > 0 && <div className="cta-reason warn" title="Abschließen fragt nach – Z-Wert in der Personenzeile ergänzen"><AlertTriangle size={14} /> Z-Wert fehlt: {dinMissing.map(nameOf).join(', ')}</div>}
               {dinOdd.length > 0 && <div className="cta-reason warn" title={`Abschließen fragt nach – ${dinOdd.map((p) => `${nameOf(p)}: ${oddOf(p).map((o) => o.text).join(', ')}`).join(' · ')}`}><AlertTriangle size={14} /> Maße prüfen: {dinOdd.map(nameOf).join(', ')}</div>}
               {over > 0.009 && <div className="cta-reason warn" title="Abschließen fragt nach – sonst als Guthaben gebucht">{fmtMoney(over)} mehr als zu zahlen{pay.method === 'bar' ? ' – in „Gegeben“ eintragen' : ''}</div>}
             </>
@@ -1192,33 +1408,6 @@ export default function NewRental() {
       {modals}
     </div>
   );
-}
-
-/**
- * Barcode-Scanner in Namens- und Maßfeldern erkennen: ein Scanner „tippt“ seine Zeichen in wenigen Millisekunden und schickt
- * gleich danach Enter (F10 setzt den Fokus ins Namensfeld, Enter dort öffnet die Maße – ohne diese Prüfung landete der Scan im
- * Namen und der nächste im Jahrgang). Mindestens 4 Zeichen mit je < 40 ms Abstand, Enter < 80 ms danach; von Hand schafft
- * das niemand, gehaltene Tasten (Wiederholung) zählen nicht. Aufruf in onKeyDown; bei Enter → { code, before } oder null
- * (before = Feldwert vor dem ersten gescannten Zeichen).
- */
-function useScanGuard() {
-  const seq = useRef([]);
-  return (e) => {
-    const now = performance.now();
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
-      const last = seq.current.at(-1);
-      if (!last || now - last.t > 40 || last.el !== e.target) seq.current = [];
-      seq.current.push({ t: now, ch: e.key, before: e.target.value, el: e.target });
-      return null;
-    }
-    if (e.key !== 'Enter') {
-      seq.current = [];
-      return null;
-    }
-    const q = seq.current;
-    seq.current = [];
-    return q.length >= 4 && q.at(-1).el === e.target && now - q.at(-1).t < 80 ? { code: q.map((x) => x.ch).join(''), before: q[0].before } : null;
-  };
 }
 
 /** Eine Person mit ihren Artikeln – Maße als eine Zeile, Bearbeiten aufgeklappt darunter */
@@ -1364,7 +1553,7 @@ function MeasureRow({ p, d, odd, update, close, scan }) {
       scan(hit.code);
       return;
     }
-    // Enter auf „von Hand“/„Fertig“ löst den Knopf selbst aus
+    // Enter auf „Selbst eingeben“/„Fertig“ löst den Knopf selbst aus
     if (e.key !== 'Enter' || (e.target.tagName === 'BUTTON' && e.target.getAttribute('role') !== 'radio')) return;
     e.preventDefault();
     const els = [...e.currentTarget.querySelectorAll('input, [role=radio][tabindex="0"]')];
@@ -1395,7 +1584,7 @@ function MeasureRow({ p, d, odd, update, close, scan }) {
       {unit('weight_kg', 'Gewicht', 'kg', true)}
       {unit('shoe_size', 'Schuh', 'EU', true)}
       {unit('sole_length_mm', 'Sohle', 'mm')}
-      <div className="me-f">
+      <div className="me-f me-type">
         <span>Fahrkönnen</span>
         <div className="seg-type" role="radiogroup" aria-label="Fahrkönnen" onKeyDown={onTypeKey}>
           {TYPES.map(([v, l, t]) => (
@@ -1411,7 +1600,13 @@ function MeasureRow({ p, d, odd, update, close, scan }) {
           ) : (
             <b className={d.din == null ? 'none' : odd.length ? 'odd' : ''} title={d.din == null ? 'Gewicht und Sohlenlänge eingeben' : odd.length ? `Maße prüfen: ${odd.map((o) => o.text).join(', ')} – damit wäre der Z-Wert falsch` : 'nach ISO 11088 – vom Techniker prüfen'}>{d.din == null ? '–' : odd.length ? 'prüfen' : fmtDin(d.din)}</b>
           )}
-          <button type="button" className="me-hand" onClick={() => update({ din_manual: !p.din_manual, din: d.din })}>{p.din_manual ? 'automatisch' : 'von Hand'}</button>
+          {/* Aktion, kein Zustand: „Selbst eingeben“ öffnet ein Feld für den Z-Wert, „Automatisch rechnen“ rechnet wieder nach ISO 11088 */}
+          {/* schmale Bildschirme: kurzes Verb („Eingeben“/„Rechnen“), damit die Zeile nicht gequetscht wird */}
+          <button type="button" className="me-hand" onClick={() => update({ din_manual: !p.din_manual, din: d.din })} aria-label={p.din_manual ? 'Z-Wert automatisch rechnen' : 'Z-Wert selbst eingeben'} title={p.din_manual ? 'Z-Wert wieder nach ISO 11088 aus den Maßen rechnen' : 'Z-Wert selbst eintragen (z. B. Vorgabe des Technikers)'}>
+            {p.din_manual ? <Calculator size={14} /> : <Pencil size={13} />}
+            <span className="me-hand-l">{p.din_manual ? 'Automatisch rechnen' : 'Selbst eingeben'}</span>
+            <span className="me-hand-s">{p.din_manual ? 'Rechnen' : 'Eingeben'}</span>
+          </button>
         </div>
       </div>
       <button type="button" className="btn btn-soft me-done" onClick={close}>Fertig</button>

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, UserPlus, CalendarPlus, PackageSearch, Check, Undo2, PackageCheck, ArrowRight } from 'lucide-react';
+import { Search, UserPlus, CalendarPlus, PackageSearch, Check, PackageCheck, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useDrafts } from '../lib/drafts.js';
@@ -8,7 +8,7 @@ import { fmtTime, customerName } from '../lib/format.js';
 import { toDate, isoDay, dayWord, since, until, useNow } from '../lib/when.js';
 import { Kbd, Segmented, Popover, useToast } from './ui.jsx';
 import { useUniSearch, UniResults, useTall, LIMITS_TALL, LIMITS_LOW } from './UniSearch.jsx';
-import TodayRow, { intoRows, rowKeys } from './TodayRow.jsx';
+import TodayRow, { intoRows, rowKeys, openRow } from './TodayRow.jsx';
 
 const OPEN_RES = ['open', 'confirmed'];
 
@@ -27,6 +27,7 @@ export default function CounterHome({ onCustomer, onReservation, onArticle, onNe
   const term = q.trim();
   const tall = useTall();
   const s = useUniSearch(term, tall ? LIMITS_TALL : LIMITS_LOW);
+  // Dashboard nur noch für Kennzahlen (Datumszeile) und Auslastung („Jetzt frei“) – die Rückgaben lädt TodayList selbst
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'reservations', 'articles']);
 
   // solange die Startseite steht: kleines Suchfeld oben ausblenden (das große Feld macht dasselbe, Strg+K bleibt)
@@ -137,25 +138,17 @@ function TodayList({ now, dash, onReservation, onResume, onWithoutBarcode, backT
   const { list: drafts } = useDrafts();
   const today = isoDay(now);
   const tomorrow = isoDay(new Date(now.getTime() + 86400000));
-  // Abholungen über /reservations (mit Kurzinhalt „Ski Standard ×1“), Rückgaben aus dem Dashboard
+  // Abholungen über /reservations (mit Kurzinhalt „Ski Standard ×1“); Rückgaben über dieselbe Abfrage wie die Rückgabe –
+  // vollständig (die Dashboard-Liste endet nach 30 Verträgen) und mit Betrag; „payments“: Kassieren an einer anderen Kasse
   const { data: resv } = useApi('/reservations', { to: tomorrow }, ['reservations']);
+  const { data: open } = useApi('/rentals', { filter: 'open', limit: 1000 }, ['rentals', 'payments']);
 
   const rows = [];
-  for (const r of dash?.dueList || []) {
+  for (const r of open || []) {
+    if (r.end_at.slice(0, 10) > today) continue;
     const at = toDate(r.end_at);
-    const late = at < now;
-    const n = r.items_out;
-    rows.push({
-      key: `r${r.id}`, type: 'return', late, at, tone: late ? 'danger' : '',
-      name: customerName(r),
-      // unter der Uhrzeit nur ein anderer Tag („gestern“, „Fr 04.12.“) – wie in der Rückgabe und der Suche
-      when: r.end_at.slice(0, 10) !== today ? dayWord(at, now) : '',
-      kind: late ? `Rückgabe überfällig ${since(at, now)}` : `Rückgabe ${until(at, now)}`,
-      detail: `${r.contract_no} · ${n} Artikel ${late ? 'offen' : ''}`.trim(),
-      phone: r.phone, hotel: r.hotel,
-      action: 'Rücknehmen', icon: Undo2,
-      go: () => nav(`/rueckgabe?vertrag=${r.id}`)
-    });
+    // gleiche Zeile wie in der Rückgabe („x von y Artikeln offen“, „€ … offen“)
+    rows.push({ ...openRow(r, now), key: `r${r.id}`, type: 'return', late: at < now, at, go: () => nav(`/rueckgabe?vertrag=${r.id}`) });
   }
   for (const r of resv || []) {
     const day = r.start_at.slice(0, 10);
@@ -195,15 +188,16 @@ function TodayList({ now, dash, onReservation, onResume, onWithoutBarcode, backT
   const nDraft = drafts.length;
   const showDrafts = view === 'all' && nDraft > 0;
   const showLater = later.length > 0 && (view === 'all' || view === 'pickup');
-  const loaded = !!dash && !!resv;
-  const status = [counts.all && `${counts.all} ${counts.all === 1 ? 'Vorgang' : 'Vorgänge'} offen`, nDraft && `${nDraft} in Arbeit`].filter(Boolean).join(' · ') || (loaded ? 'alles erledigt' : '…');
+  const loaded = !!dash && !!resv && !!open;
+  // die Zahl offener Vorgänge steht schon im Segment „Alle“ – im Titel nur, was kein Segment zählt (Entwürfe) oder der Leerzustand
+  const status = nDraft ? `${nDraft} in Arbeit` : counts.all ? '' : loaded ? 'alles erledigt' : '…';
   const kpi = dash?.kpi;
   const dateLine = now.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <section className="today surface">
       <header className="td-head">
-        <h2>Heute <span>· {status}</span></h2>
+        <h2>Heute{status && <span> · {status}</span>}</h2>
         {counts.all > 0 && (
           <Segmented value={view} onChange={setFilter} items={[
             ['all', 'Alle', counts.all],
@@ -338,9 +332,11 @@ function Availability({ cats, resv, tomorrow, onPick }) {
   if (!list.length) return null;
   const shown = list.slice(0, fit);
   const rest = list.length - shown.length;
+  const anyNeed = list.some((c) => c.need);
+  const order = `Frei / gesamt je Kategorie${anyNeed ? ' · umrandet = für Abholungen heute/morgen gebraucht (stehen vorne)' : ''}, dann das Knappste zuerst · Klick: Artikel ohne Barcode wählen`;
   return (
     <div className="td-avail" ref={rowRef}>
-      <span className="td-avail-l">Jetzt frei</span>
+      <span className="td-avail-l" title={order}>Jetzt frei</span>
       {shown.map((c) => <AvChip key={c.id} c={c} onPick={onPick} />)}
       {rest > 0 && (
         <div className="pop-anchor">
@@ -348,7 +344,7 @@ function Availability({ cats, resv, tomorrow, onPick }) {
             +{rest} weitere
           </button>
           <Popover open={more} onClose={() => setMore(false)} align="right" className="av-pop" width={520}>
-            <div className="pop-sub">Jetzt frei · alle Kategorien</div>
+            <div className="pop-sub">Jetzt frei · alle Kategorien{anyNeed && <> · <i className="av-key" />für Abholungen heute/morgen</>}</div>
             <div className="av-grid">
               {list.map((c) => <AvChip key={c.id} c={c} onPick={(id) => { setMore(false); onPick?.(id); }} />)}
             </div>

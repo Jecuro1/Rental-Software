@@ -6,6 +6,7 @@ import { LiveProvider, useLiveStatus } from './lib/live.jsx';
 import { useApi, useHotkey } from './lib/hooks.js';
 import { useDrafts } from './lib/drafts.js';
 import { FKeyProvider } from './lib/fkeys.jsx';
+import { canLeave, hasLeaveGuard } from './lib/leaveGuard.js';
 import { ROLE_LABEL } from './lib/format.js';
 import { Spinner, Kbd, Popover, BrandMark } from './components/ui.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
@@ -75,8 +76,21 @@ function Shell() {
 
   // „Theke“ (Reiter, F2, Marke) führt immer zum Startzustand – ein offener Verleih wird dabei zur Seite gelegt
   const HOME = { home: true };
+  // Maskenwechsel über Menüzeile, F2–F8, Logo und Chip: hat die offene Maske eine Verlassen-Sperre (Rückgabe mit offenem
+  // Geld oder offener Kaution), erst deren Rückfrage – auf derselben Maske (z. B. F3 in der Rückgabe) wird nicht gefragt
+  const go = async (to, opts) => {
+    if (to !== loc.pathname && !(await canLeave())) return;
+    nav(to, opts);
+  };
+  const stateFor = (to) => (to === '/' ? { state: HOME } : undefined);
+  /** Klick auf einen Menü-Link: ohne Sperre normal (NavLink), mit Sperre erst fragen; Strg/Mittelklick bleiben unberührt */
+  const guardLink = (to) => (e) => {
+    if (!hasLeaveGuard() || to === loc.pathname || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    go(to, stateFor(to));
+  };
   const globals = { F1: { label: 'Hilfe', fn: () => setHelp(true) } };
-  for (const [k, to, label] of MODULES) globals[k] = { label, fn: () => nav(to, to === '/' ? { state: HOME } : undefined) };
+  for (const [k, to, label] of MODULES) globals[k] = { label, fn: () => go(to, stateFor(to)) };
 
   const k = dash?.kpi || {};
   // F1-Hilfe: Abschnitt der aktuellen Maske markieren (Theke/Rückgabe haben einen eigenen, Listen den gemeinsamen)
@@ -96,7 +110,7 @@ function Shell() {
     <FKeyProvider globals={globals}>
       <div className="app">
         <header className="topbar no-print">
-          <NavLink to="/" state={HOME} className="brand" title="AlpinRent – Theke (F2)">
+          <NavLink to="/" state={HOME} className="brand" title="AlpinRent – Theke (F2)" onClick={guardLink('/')}>
             <BrandMark />
             <b>AlpinRent</b>
           </NavLink>
@@ -105,7 +119,7 @@ function Shell() {
             {MODULES.map(([fk, to, label]) => {
               const badge = to === '/rueckgabe' ? k.overdue : 0;
               return (
-                <NavLink key={to} to={to} state={to === '/' ? HOME : undefined} className={`tn ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})${badge ? ` · ${badge} überfällig` : ''}`}>
+                <NavLink key={to} to={to} state={to === '/' ? HOME : undefined} onClick={guardLink(to)} className={`tn ${isActive(to) ? 'active' : ''}`} title={`${label} (${fk})${badge ? ` · ${badge} überfällig` : ''}`}>
                   {label}
                   {badge ? <span className="tn-badge" aria-label={`${badge} überfällig`}>{badge}</span> : null}
                 </NavLink>
@@ -113,7 +127,7 @@ function Shell() {
             })}
             <span className="tn-sep" aria-hidden="true" />
             {extra.map(([to, label]) => (
-              <NavLink key={to} to={to} className={`tn ${isActive(to) ? 'active' : ''}`}>{label}</NavLink>
+              <NavLink key={to} to={to} onClick={guardLink(to)} className={`tn ${isActive(to) ? 'active' : ''}`}>{label}</NavLink>
             ))}
           </nav>
 
@@ -123,7 +137,7 @@ function Shell() {
                 type="button"
                 className="tb-draft"
                 aria-label={one ? `In Arbeit: ${one.name} – fortsetzen` : `In Arbeit: ${parked.length} Verleihe`}
-                onClick={() => nav('/', { state: one ? { resume: one.id } : HOME })}
+                onClick={() => go('/', { state: one ? { resume: one.id } : HOME })}
                 title={one ? `Verleih in Arbeit: ${one.name} · ${one.items} Artikel – fortsetzen` : `${parked.length} Verleihe in Arbeit – auf der Theke fortsetzen`}
               >
                 <i /> <span className="tb-draft-l">In Arbeit</span> <b>{one ? one.name : `${parked.length} Verleihe`}</b>
@@ -152,7 +166,7 @@ function Shell() {
                 <button className="menu-row" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
                   {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />} {theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'}
                 </button>
-                <button className="menu-row" onClick={logout}><LogOut size={17} /> Abmelden</button>
+                <button className="menu-row" onClick={async () => { setMenu(false); if (await canLeave()) logout(); }}><LogOut size={17} /> Abmelden</button>
               </Popover>
             </div>
           </div>

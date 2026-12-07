@@ -312,16 +312,13 @@ function Prices({ onDirty }) {
     }
   };
   // Preisliste wechseln oder neu anlegen: offene Eingaben erst nach Rückfrage verwerfen
-  const keepEdits = async (extra = '') => dirty && !(await confirm({ ...discardAsk('an der Preisliste'), message: `Die Änderungen an der Preisliste sind noch nicht gespeichert.${extra}` }));
+  const keepEdits = async () => dirty && !(await confirm(discardAsk('an der Preisliste')));
   const pickList = async (id) => {
     if (id === sel || (await keepEdits())) return;
     setSel(id);
   };
-  const openNew = async () => {
-    if (await keepEdits(' Die neue Liste übernimmt die gespeicherten Preise.')) return;
-    if (dirty) undo();
-    setNewList({ name: '', valid_from: '', valid_to: '', copy_from: sel });
-  };
+  // „Neue Preisliste“ steht nur ohne offene Änderungen im Kartenkopf (sonst dort Verwerfen/Speichern) – kopiert die gespeicherten Preise
+  const openNew = () => setNewList({ name: '', valid_from: '', valid_to: '', copy_from: sel });
   const createList = async () => {
     if (newBad) return toast.error(DATE_HINT);
     try {
@@ -352,15 +349,17 @@ function Prices({ onDirty }) {
     <div className="price-col">
       <div className="set-bar">
         <Tabs tabs={data.lists.map((l) => [l.id, <>{l.name} {l.id === data.active && <Badge color="green">aktiv</Badge>}</>])} value={sel} onChange={pickList} />
-        <Button variant="quiet" icon={Copy} onClick={openNew}>Neue Preisliste</Button>
       </div>
+      {/* alles in der Karte: Kopf mit Erklärung (grau = berechnet), „Neue Preisliste“ wie „Neue Kategorie“ im Kartenkopf.
+          Während offener Änderungen stehen dort Verwerfen/Speichern – die neue Liste kopiert ohnehin nur Gespeichertes */}
       <Card
-        title={<>Preisstaffel <span className="head-sub muted">Gesamtpreis je Mietdauer</span></>}
+        title={<>Preisstaffel <span className="head-sub muted" title="Preis für die ganze Mietdauer; graue Felder: letzter Staffelpreis plus Folgetage">Gesamtpreise · grau = berechnet</span></>}
         actions={
           <>
+            {!dirty && <Button variant="quiet" icon={Copy} title="Neue Preisliste als Kopie der gewählten anlegen" onClick={openNew}>Neue Preisliste</Button>}
             {shownDays < MAX_TIER_DAYS && <Button variant="quiet" icon={Plus} title={`Staffelpreis für ${shownDays + 1} Tage ergänzen`} onClick={addDay}>Staffeltag</Button>}
             <SaveActs dirty={dirty} bad={metaBad && DATE_HINT} busy={busy} onSave={save} onUndo={undo}
-              note={outdated && <span className="foot-note warn" title="Speichern überschreibt die Änderung der anderen Kasse">Inzwischen anderswo geändert</span>} />
+              note={outdated && <span className="foot-note warn" title="Inzwischen an einer anderen Kasse geändert – Speichern überschreibt diese Änderung">Anderswo geändert</span>} />
           </>
         }
         pad={false}
@@ -369,7 +368,7 @@ function Prices({ onDirty }) {
           <Field label="Name"><Input value={meta.name || ''} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></Field>
           <Field label="Gültig von" hint="leer = immer"><DateField value={meta.valid_from} onChange={(v) => setMeta({ ...meta, valid_from: v })} onBad={bad('from')} /></Field>
           <Field label="Gültig bis"><DateField value={meta.valid_to} onChange={(v) => setMeta({ ...meta, valid_to: v })} onBad={bad('to')} /></Field>
-          <Field label="Standard"><label className="check field-check"><input type="checkbox" checked={!!meta.is_default} onChange={(e) => setMeta({ ...meta, is_default: e.target.checked ? 1 : 0 })} /> Standard-Preisliste</label></Field>
+          <Field label="Standard" hint="Listen mit Datum haben Vorrang"><label className="check field-check"><input type="checkbox" checked={!!meta.is_default} onChange={(e) => setMeta({ ...meta, is_default: e.target.checked ? 1 : 0 })} /> Standard-Preisliste</label></Field>
         </div>
         {/* nur belegte Staffeltage; leere Felder zeigen grau den Preis, der dafür berechnet wird. Zu breit: Kategorie bleibt stehen, rechts ein Fade */}
         <div className="price-wrap scroll-fade-x">
@@ -404,7 +403,6 @@ function Prices({ onDirty }) {
             </tbody>
           </table>
         </div>
-        <div className="card-body set-note">Leere Tage: letzter Staffelpreis plus Folgetage (grau = berechnet). Saisonlisten mit Datum haben Vorrang vor der Standardliste.</div>
       </Card>
       <Modal open={!!newList} onClose={() => setNewList(null)} title="Neue Preisliste" width={560}
         footer={<><span className={`foot-note ${newBad ? 'warn' : ''}`}>{newBad ? DATE_HINT : 'Preise der gewählten Liste werden kopiert.'}</span><div className="grow" /><Button variant="ghost" onClick={() => setNewList(null)}>Abbrechen</Button><Button variant="primary" disabled={!newList?.name || newBad} onClick={createList}>Anlegen</Button></>}>
@@ -469,7 +467,7 @@ function Categories() {
             <Field label="Name"><Input autoFocus value={edit.name} onChange={(e) => set({ name: e.target.value })} /></Field>
             <Field label="Gruppe"><Input value={edit.group_name || ''} onChange={(e) => set({ group_name: e.target.value })} /></Field>
             <Field label="Sortierung"><Input type="number" value={edit.sort} onChange={(e) => set({ sort: Number(e.target.value) })} /></Field>
-            <Field label="Kaution-Vorschlag"><MoneyInput value={numText(edit.deposit ?? '')} ariaLabel="Kaution-Vorschlag" onChange={(v) => set({ deposit: v })} /></Field>
+            <Field label="Kautionsvorschlag"><MoneyInput value={numText(edit.deposit ?? '')} ariaLabel="Kautionsvorschlag" onChange={(v) => set({ deposit: v })} /></Field>
             <div className="field span2">
               <span className="field-label">Farbe</span>
               <div className="swatches" role="radiogroup" aria-label="Farbe">

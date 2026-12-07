@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarPlus, CalendarDays, Plus, Trash2, PackageCheck, BarChart3, Pencil, UserX, XCircle, CheckCircle2, FileText, AlertTriangle } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
@@ -15,9 +15,12 @@ import CustomerPicker from '../components/CustomerPicker.jsx';
 const ACTIVE = ['open', 'confirmed'];
 /** „1 Tag“ / „3 Tage“ – wie im Verleih */
 const daysLabel = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+/** Abholzeit vorbei, noch nicht abgeholt (offen/bestätigt) */
+const isLate = (r, now) => ACTIVE.includes(r.status) && toDate(r.start_at) < now;
 /** Abholung/Rückgabe vertauscht (Felder im Format JJJJ-MM-TTTHH:mm, gleich lassen ist erlaubt – wie der Server) */
 const PERIOD_HINT = 'Rückgabe liegt vor der Abholung';
-// „Heute“ = Abholung heute; verspätete Abholungen (vor heute, noch offen) haben ein eigenes rotes Segment – wie „Überfällig“ bei Verträgen
+// „Heute“ = Abholung heute, Zeit noch nicht vorbei; verspätete Abholungen (Abholzeit vorbei, noch offen) haben ein eigenes Segment –
+// Regel wie „Überfällig“/„Heute fällig“ bei Verträgen und wie „Abholung verspätet“ auf der Theke und „Verspätet“ in der Suche
 const DAY_FILTERS = [['today', 'Heute'], ['late', 'Verspätet'], ['tomorrow', 'Morgen'], ['week', '7 Tage'], ['open', 'Alle offenen'], ['all', 'Alle inkl. erledigt']];
 
 export default function Reservations() {
@@ -56,22 +59,22 @@ export default function Reservations() {
   const rows = useMemo(() => {
     const list = data || [];
     const d = (r) => r.start_at.slice(0, 10);
-    if (filter === 'today') return list.filter((r) => d(r) === todayKey);
-    if (filter === 'late') return list.filter((r) => d(r) < todayKey && ACTIVE.includes(r.status));
+    if (filter === 'today') return list.filter((r) => d(r) === todayKey && !isLate(r, now));
+    if (filter === 'late') return list.filter((r) => isLate(r, now));
     if (filter === 'tomorrow') return list.filter((r) => d(r) === tomorrowKey);
     if (filter === 'week') return list.filter((r) => d(r) <= weekKey);
     return list;
-  }, [data, filter, todayKey, tomorrowKey, weekKey]);
+  }, [data, filter, todayKey, tomorrowKey, weekKey, now]);
   const counts = useMemo(() => {
     const list = data || [];
     const d = (r) => r.start_at.slice(0, 10);
     const active = (r) => ACTIVE.includes(r.status);
     return {
-      today: list.filter((r) => d(r) === todayKey && active(r)).length,
-      late: list.filter((r) => d(r) < todayKey && active(r)).length,
+      today: list.filter((r) => d(r) === todayKey && active(r) && !isLate(r, now)).length,
+      late: list.filter((r) => isLate(r, now)).length,
       tomorrow: list.filter((r) => d(r) === tomorrowKey).length
     };
-  }, [data, todayKey, tomorrowKey]);
+  }, [data, todayKey, tomorrowKey, now]);
 
   useEffect(() => {
     if (rows.length && !rows.some((r) => r.id === sel) && !params.get('id')) setSel(rows[0].id);
@@ -108,7 +111,7 @@ export default function Reservations() {
         <span className="title">Reservierungen</span>
         <Segmented value={filter} onChange={setFilter} items={DAY_FILTERS
           .filter(([v]) => v !== 'late' || counts.late > 0 || filter === 'late')
-          .map(([v, l]) => [v, l, v === 'today' ? counts.today : v === 'late' ? counts.late : v === 'tomorrow' ? counts.tomorrow : null, v === 'late' ? 'amber' : null, null, v === 'late' ? 'Abholung vor heute, noch nicht abgeholt' : undefined])} />
+          .map(([v, l]) => [v, l, v === 'today' ? counts.today : v === 'late' ? counts.late : v === 'tomorrow' ? counts.tomorrow : null, v === 'late' ? 'amber' : null, null, v === 'late' ? 'Abholzeit vorbei, noch nicht abgeholt' : undefined])} />
         <div className="tb-spacer" />
         <button type="button" className={`btn btn-quiet ${showAvail ? 'on' : ''}`} aria-pressed={showAvail} onClick={() => setShowAvail(!showAvail)} title="Freie Artikel der nächsten 14 Tage ein- oder ausblenden">
           <BarChart3 size={17} /> Verfügbarkeit <Kbd>F12</Kbd>
@@ -130,7 +133,7 @@ export default function Reservations() {
               <tbody>
                 {rows.map((r) => {
                   const isActive = ACTIVE.includes(r.status);
-                  const late = isActive && r.start_at.slice(0, 10) < todayKey;
+                  const late = isActive && isLate(r, now);
                   return (
                     <tr key={r.id} className={`clickable ${sel === r.id ? 'sel' : ''} ${!isActive ? 'row-muted' : late ? 'is-late' : ''}`} onClick={() => setSel(r.id)} onDoubleClick={() => isActive && nav(`/?reservation=${r.id}`)}>
                       <td className="nowrap">
@@ -176,7 +179,7 @@ export default function Reservations() {
 
 /** Rechte Spalte: Kunde, Zeitraum, Positionen je Person, Beträge – unten EINE Hauptaktion */
 function ReservationCard({ r, now, active, onCustomer, onIssue, onEdit, onRental, setStatus }) {
-  const late = active && r.start_at.slice(0, 10) < toDateInput(now);
+  const late = active && isLate(r, now);
   // Positionen nach Person gruppiert (ohne Namen: „Ohne Namen“)
   const groups = [];
   for (const l of r.lines) {
@@ -210,7 +213,7 @@ function ReservationCard({ r, now, active, onCustomer, onIssue, onEdit, onRental
                 {g.lines.map((l) => (
                   <div key={l.id} className="rc-line" title={[l.height_cm && `${l.height_cm} cm`, l.weight_kg && `${numText(l.weight_kg)} kg`, l.shoe_size && `Schuh ${numText(l.shoe_size)}`].filter(Boolean).join(' · ') || undefined}>
                     <CategoryChip name={l.category_name} color={l.category_color} />
-                    <b>{l.quantity}×</b>
+                    <b>×{l.quantity}</b>
                   </div>
                 ))}
               </div>
@@ -265,7 +268,7 @@ export function AvailabilityStrip() {
                 <th>Kategorie</th>
                 {rows.map((r, i) => {
                   const we = [0, 6].includes(r.day.getDay());
-                  // erste Spalte = heute (hinterlegt), Wochenenden nur am Kürzel getönt
+                  // erste Spalte = heute (hinterlegt, Akzentfarbe), Wochenenden nur am Kürzel fett – neutral, nicht in Akzentfarbe
                   return (
                     <th key={i} className={`num ${we ? 'we' : ''} ${i === 0 ? 'av-today' : ''}`}>
                       <small>{i === 0 ? 'heute' : r.day.toLocaleDateString('de-AT', { weekday: 'short' })}</small>
@@ -306,6 +309,8 @@ export function ReservationModal({ value, onClose, onSaved }) {
   const { data: cats } = useApi(value ? '/categories' : null);
   const [r, setR] = useState(null);
   const [busy, setBusy] = useState(false);
+  // sofort wirksame Sperre: ein Doppelklick auf „Speichern“ legt nur EINE Reservierung an
+  const busyRef = useRef(false);
   // unlesbares Datum in Abholung/Rückgabe: Speichern gesperrt (sonst würde still das alte Datum gespeichert)
   const [badDate, setBadDate] = useState({});
   const dateBad = !!(badDate.start || badDate.end);
@@ -366,6 +371,22 @@ export function ReservationModal({ value, onClose, onSaved }) {
     });
   }, [value, settings.return_hour]);
 
+  // F9 speichert auch im Dialog wie im Kundendialog (die Masken-F-Tasten ruhen bei offenem Dialog, lib/fkeys.jsx – dort ist
+  // die Taste schon preventDefault) – immer mit dem neuesten Stand; nicht, solange darüber ein Dialog liegt (Neuer Kunde,
+  // Rückfrage Überbuchung). Enter speichert bewusst nicht: mitten in der Positionserfassung ginge sonst Halbes raus.
+  const saveRef = useRef(null);
+  const shown = !!r;
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (e) => {
+      if (e.key !== 'F9' || e.repeat || e.ctrlKey || e.altKey || e.metaKey || document.querySelectorAll('.modal-backdrop').length > 1) return;
+      e.preventDefault();
+      saveRef.current?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shown]);
+
   if (!r) return null;
   const setLine = (i, patch) => setR({ ...r, lines: r.lines.map((l, k) => (k === i ? { ...l, ...patch } : l)) });
   // frei je Kategorie und Bedarf über ALLE Zeilen (zwei Personen mit je 1× Ski Premium = 2) – wie der Server zählt
@@ -381,13 +402,17 @@ export function ReservationModal({ value, onClose, onSaved }) {
   const estFresh = !!qPrices && quote.key === quoteNow;
 
   const save = async (force = false) => {
+    if (busyRef.current) return;
     if (dateBad) return toast.error(DATE_HINT);
     if (badPeriod) return toast.error(PERIOD_HINT);
     if (!r.customer) return toast.error('Kunde wählen');
     // Maße mit Komma („72,5“) als Zahl senden
     const lines = r.lines.filter((l) => l.category_id).map((l) => ({ ...l, weight_kg: numOrEmpty(l.weight_kg), shoe_size: numOrEmpty(l.shoe_size) }));
     if (!lines.length) return toast.error('Mindestens eine Position');
+    busyRef.current = true;
     setBusy(true);
+    // Überbuchung bestätigt: erst nach dem Freigeben der Sperre neu speichern (sonst sperrte sie sich selbst)
+    let again = false;
     try {
       const body = { customer_id: r.customer.id, start_at: r.start_at, end_at: r.end_at, source: r.source, notes: r.notes, lines, force, prepaid: parseNum(r.prepaid), prepaid_method: r.prepaid_method };
       const res = r.id ? await api.put(`/reservations/${r.id}`, body) : await api.post('/reservations', body);
@@ -396,15 +421,15 @@ export function ReservationModal({ value, onClose, onSaved }) {
       onClose();
     } catch (e) {
       if (e.status === 409 && e.data?.short) {
-        if (await confirm({ title: 'Nicht ausreichend verfügbar', message: e.data.short.join(' · ') + ' – trotzdem speichern (Überbuchung)?', ok: 'Trotzdem speichern', danger: true })) {
-          setBusy(false);
-          return save(true);
-        }
+        again = await confirm({ title: 'Nicht ausreichend verfügbar', message: e.data.short.join(' · ') + ' – trotzdem speichern (Überbuchung)?', ok: 'Trotzdem speichern', danger: true });
       } else toast.error(e);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+    if (again) return save(true);
   };
+  saveRef.current = () => save();
 
   return (
     <Modal
@@ -416,7 +441,7 @@ export function ReservationModal({ value, onClose, onSaved }) {
         {dateBad || badPeriod
           ? <span className="foot-note warn">{dateBad ? DATE_HINT : PERIOD_HINT}</span>
           : <span className="foot-note res-est" title="Stückpreis je Kategorie für den Zeitraum × Menge – wird beim Speichern so abgelegt">Geschätzt <b className={estFresh ? '' : 'dim'}>{est == null ? '–' : fmtMoney(est)}</b></span>}
-        <div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={dateBad || badPeriod} onClick={() => save()}>Speichern</Button>
+        <div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={dateBad || badPeriod} onClick={() => save()} title="Speichern (F9)">Speichern <Kbd>F9</Kbd></Button>
       </>}
     >
       <div className="form-grid g4 res-top">

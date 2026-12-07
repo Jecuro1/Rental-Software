@@ -3,7 +3,7 @@ import { UserPlus, Search, X, Pencil } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useDebounced } from '../lib/hooks.js';
 import { customerName, fmtPct } from '../lib/format.js';
-import { Button, Badge, useToast } from './ui.jsx';
+import { Button, Badge, useToast, useScanGuard } from './ui.jsx';
 import CustomerModal from './CustomerModal.jsx';
 
 /** Treffer eindeutig genug, um ohne Liste übernommen zu werden: genau einer, oder genau ein Name/eine Kundennummer passt exakt */
@@ -18,9 +18,13 @@ function sure(list, term) {
  * Kunde suchen / anlegen – mit Tastatur bedienbar.
  * Enter nimmt nie eine veraltete Liste: passt die gezeigte Liste nicht zum getippten Begriff (schnell getippt, Kartenleser),
  * wird sofort gesucht – „Neuer Kunde“ nur, wenn es den Kunden wirklich nicht gibt.
+ * onScan(code): ein Barcode-Scan ins Feld (Scanner-Folge + Enter, siehe useScanGuard) sucht keinen Kunden, sondern geht an die
+ * Maske (Verleih nach „Wechseln“: Artikel in den Warenkorb) – das Feld behält, was vorher drinstand. Von Hand getippte
+ * Ziffern (Telefon „0664…“) suchen wie bisher.
  */
-export default function CustomerPicker({ value, onChange, autoFocus }) {
+export default function CustomerPicker({ value, onChange, autoFocus, onScan }) {
   const toast = useToast();
+  const guard = useScanGuard();
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 150);
   // Treffer immer mit dem Begriff, für den sie gelten
@@ -69,6 +73,14 @@ export default function CustomerPicker({ value, onChange, autoFocus }) {
   }
 
   const onKey = async (e) => {
+    const hit = onScan ? guard(e) : null;
+    if (hit) {
+      e.preventDefault();
+      setQ(hit.before);
+      moved.current = false;
+      onScan(hit.code);
+      return;
+    }
     if (e.key === 'ArrowDown') { e.preventDefault(); moved.current = true; setSel((s) => Math.min(list.length - 1, s + 1)); }
     if (e.key === 'ArrowUp') { e.preventDefault(); moved.current = true; setSel((s) => Math.max(0, s - 1)); }
     if (e.key !== 'Enter') return;

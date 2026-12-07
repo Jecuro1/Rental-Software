@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, ScanLine, Undo2, Users, CalendarDays, CalendarPlus, FileText, Package, Wallet, BarChart3, Settings, UserPlus } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { canLeave } from '../lib/leaveGuard.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useToast } from './ui.jsx';
+import { useToast, usePauseModalLock } from './ui.jsx';
 import CustomerModal from './CustomerModal.jsx';
 import { useUniSearch, UniResults, Hi, newCustomerFrom, LIMITS_LOW } from './UniSearch.jsx';
 
@@ -38,6 +39,13 @@ export default function CommandPalette({ onClose }) {
       if (i && !i.closest('.palette-box').contains(document.activeElement)) i.focus();
     }, 0);
 
+  // über einem offenen Dialog: die Seite (mit der Suche) ist hinter dem Dialog gesperrt – solange die Suche offen ist, nicht;
+  // autoFocus griff dann noch ins Gesperrte, deshalb hier noch einmal fokussieren
+  usePauseModalLock(!newCust);
+  useEffect(() => {
+    if (!newCust) inputRef.current?.focus();
+  }, [newCust]);
+
   const funcs = useMemo(() => {
     const t = term.toLowerCase();
     return FUNCS.filter(([label, , , , words, role]) => (!role || can(role)) && (!t || `${label} ${words}`.toLowerCase().includes(t))).map(([label, to, key, Icon]) => ({
@@ -51,8 +59,11 @@ export default function CommandPalette({ onClose }) {
   }, [term, can]);
   const s = useUniSearch(term, LIMITS_LOW, funcs);
 
-  const go = (path, state) => {
+  // Wechsel in eine andere Maske: eine Verlassen-Sperre (Rückgabe mit offenem Geld/Kaution) fragt erst nach.
+  // Ziele in der Rückgabe selbst fragt die Rückgabe beim Öffnen des anderen Vertrags (gleiche Rückfrage, nur einmal).
+  const go = async (path, state) => {
     onClose();
+    if (!path.startsWith('/rueckgabe') && !(await canLeave())) return;
     nav(path, state ? { state } : undefined);
   };
   /** gescannt: verliehen → Rückgabe (gleich zurückgebucht), frei → in den Verleih, sonst Artikel öffnen */
@@ -92,7 +103,7 @@ export default function CommandPalette({ onClose }) {
   };
 
   // „… als neuen Kunden anlegen“: Suche schließt, der Dialog bleibt; gespeichert → Verleih auf der Theke
-  if (newCust) return <CustomerModal open customer={newCust} onClose={onClose} onSaved={(c) => nav(`/?customer=${c.id}`)} />;
+  if (newCust) return <CustomerModal open customer={newCust} onClose={onClose} onSaved={(c) => go(`/?customer=${c.id}`)} />;
 
   return (
     <div className="palette" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

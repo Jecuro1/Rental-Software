@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Printer, Download, Plus, Minus, Receipt, ChevronRight } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Printer, Download, Plus, Minus, ReceiptEuro, ChevronRight } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
@@ -29,6 +29,8 @@ export default function Cash() {
   const { data, reload } = useApi('/payments', { date: from, to }, ['payments']);
   const [move, setMove] = useState(null);
   const [busy, setBusy] = useState(false);
+  // sofort wirksame Sperre: Doppelklick oder zweimal Enter (verstecktes Absenden im Formular) bucht nur einmal
+  const busyRef = useRef(false);
 
   const seg = SEGS.find(([k]) => { const [a, b] = presetRange(k, now); return a === from && b === to; })?.[0];
   const einlage = () => setMove({ dir: 1, amount: '', text: MOVE_TEXT[1][0] });
@@ -59,7 +61,8 @@ export default function Cash() {
 
   const saveMove = async () => {
     const amount = move.dir * Math.abs(Math.round(parseNum(move.amount) * 100) / 100);
-    if (!amount) return;
+    if (!amount || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       await api.post('/payments/cash', { amount, text: move.text });
@@ -69,6 +72,7 @@ export default function Cash() {
     } catch (e) {
       toast.error(e);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -143,7 +147,7 @@ export default function Cash() {
                 {!rows.length && (
                   <tr className="empty-row">
                     <td colSpan={hasLinks ? 6 : 5}>
-                      <EmptyState icon={Receipt} title={q ? 'Keine passende Buchung' : 'Keine Buchungen im Zeitraum'}>{q ? 'Suche anpassen' : 'Oben einen anderen Zeitraum wählen'}</EmptyState>
+                      <EmptyState icon={ReceiptEuro} title={q ? 'Keine passende Buchung' : 'Keine Buchungen im Zeitraum'}>{q ? 'Suche anpassen' : 'Oben einen anderen Zeitraum wählen'}</EmptyState>
                     </td>
                   </tr>
                 )}

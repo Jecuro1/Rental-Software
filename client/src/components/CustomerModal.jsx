@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { SKIER_TYPES, fmtDin, numOrEmpty, numText, parsePct, badPct } from '../lib/format.js';
 import { calculateDin, ageFrom, oddMeasures, DEFAULT_SKIER_TYPE } from '../lib/din.js';
-import { Button, Field, Input, Modal, Select, useToast, PercentInput } from './ui.jsx';
+import { Button, Field, Input, Kbd, Modal, Select, useToast, PercentInput } from './ui.jsx';
 import { DateField, DATE_HINT } from './ListKit.jsx';
 
 export const COUNTRIES = [['AT', 'Österreich'], ['DE', 'Deutschland'], ['CH', 'Schweiz'], ['IT', 'Italien'], ['NL', 'Niederlande'], ['BE', 'Belgien'], ['GB', 'Großbritannien'], ['FR', 'Frankreich'], ['DK', 'Dänemark'], ['SE', 'Schweden'], ['PL', 'Polen'], ['CZ', 'Tschechien'], ['US', 'USA'], ['XX', 'Sonstiges']];
@@ -177,7 +177,7 @@ export default function CustomerModal({ open, customer, onClose, onSaved }) {
           {badDate ? <span className="foot-note warn">{DATE_HINT}</span> : badDisc && <span className="foot-note warn">{badDisc}</span>}
           <div className="grow" />
           <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" loading={busy} disabled={badDate || !!badDisc} onClick={save} title="Speichern (F9)">Speichern</Button>
+          <Button variant="primary" loading={busy} disabled={badDate || !!badDisc} onClick={save} title="Speichern (F9)">Speichern <Kbd>F9</Kbd></Button>
         </>
       }
     >

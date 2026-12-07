@@ -158,7 +158,10 @@ input[type='number'] { -moz-appearance: textfield; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
 .strong { font-weight: 600; }
-.mono { font-variant-numeric: tabular-nums; letter-spacing: 0.01em; white-space: nowrap; }
+/* Kennungen (V-, R-, K-Nummern, Dateinamen; ebenso .sr-num, .sr-no, .rc-no, .cc-who span): normale Ziffern – tabular-nums
+   verbreitert in der Systemschrift auch den Bindestrich („V - 2026 - 000005“). Gleichbreite Ziffern nur für Beträge,
+   Uhrzeiten und Zahlenspalten. */
+.mono { letter-spacing: 0.01em; white-space: nowrap; }
 .green, .ok { color: var(--ok); }
 .red, .danger { color: var(--danger); }
 .amber, .warn { color: var(--warn); }
@@ -205,6 +208,9 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 /* nur unten ausblenden – oben klebt ein Kopf (Personen im Verleih) */
 .scroll-fade.fade-b { animation: fade-bot linear both; animation-timeline: scroll(self); animation-range: calc(100% - 40px) 100%; }
+/* kurzer Fade unten (höchstens 16 px, z. B. Kasse des Verleihs): ein Eingabefeld am Rand wird nie fast ganz ausgegraut */
+@keyframes fade-bot-s { from { --fade-b: 16px; } to { --fade-b: 0px; } }
+.scroll-fade.fade-short { animation: fade-top linear both, fade-bot-s linear both; animation-timeline: scroll(self), scroll(self); animation-range: 0px 32px, calc(100% - 16px) 100%; }
 
 /* =====================================================================
    Programmfenster: schlanke Leiste oben, darunter die Arbeitsfläche
@@ -430,6 +436,10 @@ input[type='radio'] { accent-color: var(--accent); }
 .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .cat-chip { display: inline-flex; align-items: center; gap: 9px; color: var(--text-2); white-space: nowrap; }
 .cat-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); flex: none; }
+/* Arbeitsmasken: graues Kategorie-Symbol statt Farbpunkt (wie Verleih und Rückgabe) – Farbe heißt dort nur Status */
+.cat-chip.with-ico { gap: 8px; }
+.cat-chip.with-ico::before { display: none; }
+.cat-chip.with-ico .cat-ico { flex: none; color: var(--muted); }
 .legend-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .legend-chip i { width: 10px; height: 10px; border-radius: 3px; }
 .legend-chip.red i { background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--danger); }
@@ -528,7 +538,7 @@ b.c2-main { font-weight: 600; }
 .table .c2-sub { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 460px; }
 .table.t2 .row-danger td:first-child { color: inherit; }
 .table .c2-sub.green { color: var(--ok); }
-.table .c2-sub .amber { font-weight: 550; }
+.table .c2-sub :is(.amber, .red) { font-weight: 550; }
 .table.t2 .row-muted .c2-main { color: var(--muted); }
 /* leere Tabellen zeigen keine Spaltenköpfe – nur den ruhigen Hinweis */
 .table:has(> tbody > .empty-row) > :is(thead, tfoot) { display: none; }
@@ -566,6 +576,8 @@ b.c2-main { font-weight: 600; }
   width: 100%; max-height: calc(100vh - 48px); display: flex; flex-direction: column;
   background: var(--surface); border-radius: 24px; box-shadow: var(--shadow-lg); animation: rise 0.18s ease;
 }
+/* Dialograhmen bekommt beim Öffnen den Fokus (ohne Feld mit autoFocus) – kein Fokusrahmen um den ganzen Dialog */
+.modal:focus, .modal:focus-visible { outline: none; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 24px 6px; }
 .modal-head h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
 /* zu hohe Dialoge scrollen innen – mit Fade am Schnittrand (wie .scroll-fade) */
@@ -638,7 +650,9 @@ button.fk-row:hover { background: var(--hover); }
    Theke – Startzustand: ein Feld für alles + der heutige Tag
    ===================================================================== */
 .theke { height: 100%; min-height: 0; }
-.home { height: 100%; max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; min-height: 0; }
+/* Start der Theke und der Rückgabe: dieselbe Arbeitsfläche wie Verleih und Listen (bündig mit dem Logo) – beim Wechsel
+   in den Verleih bzw. die Rückgabe springt nichts */
+.home { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 /* alpiner Marken-Moment: zarte Bergsilhouette (Anmeldung) */
 .login-page::before, .login-page::after {
   content: ''; position: absolute; z-index: -1; left: 50%; transform: translateX(-50%); pointer-events: none;
@@ -725,6 +739,10 @@ html[data-home] .tb-search { display: none; }
 .av-chip.low .av-v b { color: var(--warn); }
 .av-chip.none { background: var(--danger-soft); }
 .av-chip.none .av-v b { color: var(--danger); }
+/* für offene Abholungen (heute/morgen) gebraucht – stehen deshalb vorne: feiner Akzent-Rahmen, ändert die Breite nicht (Messung) */
+.av-chip.need { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); }
+[data-theme='dark'] .av-chip.need { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+.av-key { display: inline-block; width: 12px; height: 12px; margin: 0 3px -1px 0; border-radius: 4px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
 button.av-chip:hover:not(:disabled), button.av-chip:focus-visible { background: var(--accent-soft); color: var(--accent-ink); }
 button.av-chip:hover:not(:disabled) .av-v b { color: var(--accent-ink); }
 button.av-chip:disabled { cursor: default; }
@@ -745,7 +763,8 @@ button.av-chip:disabled { cursor: default; }
 .td-main > span { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .td-main em { font-style: normal; font-weight: 600; color: var(--text-2); }
 .td-side { flex: none; width: 210px; display: flex; flex-direction: column; gap: 1px; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
-.td-side small { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.td-side > span, .td-side small { overflow: hidden; text-overflow: ellipsis; }
+.td-side small { font-size: 13px; color: var(--muted); }
 /* Aktion immer sichtbar, aber ruhig: getönt statt Vollton */
 .td-act { flex: none; min-width: 136px; height: 38px; background: var(--track); color: var(--text); }
 .td-act svg { color: var(--muted); transition: color var(--ease); }
@@ -785,21 +804,21 @@ button.av-chip:disabled { cursor: default; }
 .sr-item { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 8px 10px 8px 12px; border-radius: 14px; cursor: pointer; scroll-margin-block: 40px; }
 .sr-item.sel { background: var(--sel); }
 .sr-ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--track); color: var(--text-2); }
-.sr-cat i { width: 12px; height: 12px; border-radius: 4px; background: var(--c, var(--faint)); }
 .sr-new { background: var(--accent-soft); color: var(--accent-ink); }
 .sr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sr-main b { display: block; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sr-main > span { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sr-num { font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.sr-num { letter-spacing: 0.01em; }
 .sr-sep { font-style: normal; font-weight: 500; color: var(--faint); margin: 0 8px; }
-.sr-no { font-size: 14px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sr-no { font-size: 14px; font-weight: 500; color: var(--muted); }
 /* gefundener Text: zarte Akzent-Tönung statt Textmarker */
 .sr-item mark { background: color-mix(in srgb, var(--accent) 15%, transparent); color: inherit; border-radius: 4px; padding: 0 1px; }
 .sr-main > span mark { color: var(--text-2); }
 [data-theme='dark'] .sr-item mark { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 /* abgeschlossen / ausgeschieden: leiser */
 .sr-item.quiet .sr-main b { color: var(--text-2); font-weight: 550; }
-.sr-item > .pill { flex: none; }
+.sr-item > .badge { flex: none; }
+.sr-item.quiet > .badge { background: var(--track); color: var(--muted); }
 .sr-item > .kbd { flex: none; }
 /* Aktion: in jeder Zeile als leises Wort, auf der gewählten Zeile als Knopf mit ↵ – feste Spalte, damit nichts springt */
 .sr-go { flex: none; min-width: 156px; display: flex; justify-content: flex-end; }
@@ -1064,8 +1083,13 @@ button.av-chip:disabled { cursor: default; }
 /* Z-Wert aus unplausiblen Maßen: statt der Zahl „prüfen“ */
 .me-zv b.odd { color: var(--warn); font-size: 15px; font-weight: 650; }
 .me-din { width: 72px; }
-.me-hand { padding: 4px 2px; border-radius: 6px; font-size: 13.5px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
-.me-hand:hover { text-decoration: underline; }
+/* Umschalter als ruhige Aktion (Symbol + Verb), farblich von der Zahl abgesetzt – liest sich nicht als Zusatz „(von Hand)“ */
+.me-hand { display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px; margin-left: -2px; border-radius: 7px; font-size: 13px; font-weight: 550; color: var(--muted); white-space: nowrap; transition: background var(--ease), color var(--ease); }
+.me-hand svg { flex: none; }
+.me-hand-s { display: none; }
+/* Fahrkönnen und Z-Wert werden nie gequetscht (I- … III und der Umschalter bleiben lesbar) – bei Platzmangel geben die Zahlenfelder nach */
+.me-row > .me-type, .me-row > .me-z { flex: none; }
+.me-hand:hover, .me-hand:focus-visible { background: var(--accent-soft); color: var(--accent-ink); }
 .me-done { margin-left: auto; height: 38px; }
 
 /* Ohne Barcode: Kategorien nach Gruppen, Namen nie gekürzt (notfalls zweizeilig) */
@@ -1118,7 +1142,7 @@ button.av-chip:disabled { cursor: default; }
 /* Kaution: Überschrift + Vorschlag in einer Zeile, darunter Betrag und Art */
 .co-depl { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 8px; }
 .co-depl > .co-sec-l { grid-area: 1 / 1; }
-.co-depl > .co-sugg { grid-area: 1 / 2; margin: -6px -8px -6px 0; height: 26px; white-space: nowrap; }
+.co-depl > .co-sugg, .co-depl > .co-add { grid-area: 1 / 2; margin: -6px -8px -6px 0; height: 26px; white-space: nowrap; }
 .co-depl > .co-dep { grid-area: 2 / 1 / 3 / 3; }
 .co-dep { flex: 1; min-width: 0; display: flex; gap: 8px; }
 .co-dep .money-in { flex: 1 1 0; }
@@ -1446,9 +1470,13 @@ p.set-note { margin-top: 16px; }
 .price-table td.pc .input::placeholder { color: var(--faint); text-align: center; }
 /* nur belegte Staffeltage, schmale Spalten; die Tabelle endet nach „Folgetag“ (keine durchlaufenden Zeilenlinien) */
 /* Preise so breit wie die Staffel (große Bildschirme: kein leerer Kartenstreifen rechts), höchstens volle Breite */
-.price-col { display: flex; flex-direction: column; gap: 16px; width: fit-content; max-width: 100%; }
-/* Breite gibt nur die Staffel vor – Kopf, Listendaten und Hinweis passen sich an (Breite ändert sich nicht beim Tippen) */
-.price-col > .card > .card-head, .price-col .price-meta, .price-col .card-flush > .set-note { width: 0; min-width: 100%; }
+.price-col { display: flex; flex-direction: column; gap: 16px; width: fit-content; min-width: min(100%, 820px); max-width: 100%; }
+/* Breite gibt nur die Staffel vor – Kopf und Listendaten passen sich an (Breite ändert sich nicht beim Tippen).
+   Bei wenigen Staffeltagen hält min-width Platz für den Kopf; wird es eng (Verwerfen/Speichern), kürzt der Untertitel mit „…“
+   (ganzer Text im Tooltip) – die Knöpfe rücken nie übereinander */
+.price-col > .card > .card-head, .price-col .price-meta { width: 0; min-width: 100%; }
+.price-col .card-acts { flex-shrink: 0; }
+.price-col .card-head .head-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .price-col .card-acts .foot-note { white-space: nowrap; }
 .price-wrap { width: fit-content; max-width: 100%; }
 .price-table { width: auto; }
@@ -1507,8 +1535,6 @@ p.set-note { margin-top: 16px; }
 .lst-table th.col-grow { width: 100%; }
 /* Kategorie-Spalte: Mindestbreite für „Snowboardboots“; zu lange Namen enden mit „…“ statt hart abgeschnitten */
 .lst-table th.col-cat { width: 168px; }
-.table .c2-main > .cat-chip { display: inline; }
-.table .c2-main > .cat-chip::before { display: inline-block; margin-right: 9px; vertical-align: 1px; }
 .lst-table .c2-sub { max-width: none; }
 .lst-table tfoot td { height: 62px; }
 .lst-table tfoot .c2-sub { font-weight: 500; }
@@ -1579,7 +1605,7 @@ p.set-note { margin-top: 16px; }
 /* Platzmangel: zuerst kürzt die Zeile unter dem Namen (Kd.-Nr., Telefon, Ort), erst danach die Chips daneben */
 .cc-who { min-width: min(150px, 100%); flex-shrink: 20; display: flex; flex-direction: column; gap: 1px; }
 .cc-who b { font-family: var(--font-display); font-size: 21px; font-weight: 650; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cc-who span { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.cc-who span { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-tags { display: flex; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 /* „n überfällig“ / „n offen“ als Knopf zum Verlauf (nur mit Reitern) */
 .cc-chip-btn { flex: none; transition: box-shadow var(--ease); }
@@ -1626,7 +1652,7 @@ p.set-note { margin-top: 16px; }
 .res-detail { min-height: 0; overflow: hidden; }
 .res-detail > .empty-state { margin: auto; }
 .rc-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 22px 6px 24px; }
-.rc-no { font-family: var(--font-display); font-size: 19px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.rc-no { font-family: var(--font-display); font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
 .rc-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 22px 12px 24px; }
 .rc-cust { display: block; width: calc(100% + 20px); margin: 0 -10px 6px; padding: 8px 10px; border-radius: 14px; text-align: left; transition: background var(--ease); }
 .rc-cust:hover { background: var(--hover); }
@@ -1665,8 +1691,13 @@ p.set-note { margin-top: 16px; }
 .avail-table thead th { height: 50px; line-height: 1.25; }
 .avail-table thead th small { display: block; font-size: 12px; font-weight: 500; }
 .avail-table td.num, .avail-table th.num { text-align: center; padding: 0 3px; }
+/* letzte Tagesspalte: Kartenrand wie links (22 px) – die enge Tagesspalten-Polsterung überschriebe ihn sonst;
+   eine rote Zelle dort bleibt so breit wie die übrigen (rechter Rand in Kartenfarbe) */
+.avail-table :is(th, td):last-child { padding-right: 22px; }
+.avail-table td.av-red:last-child { box-shadow: inset -19px 0 var(--surface); }
 .avail-table thead th.num { font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.avail-table th.we small { color: var(--accent-ink); }
+/* Wochenende: fett und neutral – Akzentfarbe heißt in der Tabelle nur „heute“ */
+.avail-table th.we small { color: var(--text); font-weight: 650; }
 /* heute: Spalte hinterlegt (Kopf deckend, weil er beim Scrollen stehen bleibt) */
 .avail-table th.av-today { color: var(--accent-ink); font-weight: 700; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); border-radius: 10px 10px 0 0; }
 .avail-table th.av-today small { color: var(--accent-ink); font-weight: 650; }
@@ -1779,7 +1810,8 @@ p.set-note { margin-top: 16px; }
   .topbar { gap: 18px; padding: 0 22px; height: 62px; }
   .tn { padding: 0 11px; }
   .tn-sep { margin: 0 6px; }
-  .td-side { display: none; }
+  /* Erreichbarkeit schmaler: Telefon passt (≈125 px), das Hotel wird gekürzt – voll im Tooltip */
+  .td-side { width: 140px; }
   .tb-draft-n { display: none; }
   .tb-search > span { display: none; }
   .tb-search { padding: 0 8px 0 12px; }
@@ -1820,8 +1852,10 @@ p.set-note { margin-top: 16px; }
   .rep-grid, .rep-body { gap: 20px; }
   .cash-moves .kbd { display: none; }
 }
-@media (min-width: 1601px) {
-  .home.start { max-width: 1520px; }
+@media (max-width: 1500px) {
+  .me-hand-l { display: none; }
+  .me-hand-s { display: inline; }
+  .me-din { width: 60px; }
 }
 @media (max-width: 1440px) {
   .tn { padding: 0 9px; font-size: 15px; }
@@ -1858,6 +1892,12 @@ p.set-note { margin-top: 16px; }
   .stepper button { height: 40px; }
   .cart-scan { padding: 16px 16px 8px; }
   .cart.rent .cart-scan { padding: 14px 14px 8px; }
+  /* Hinweis „↑ Person · n Artikel“: eigener 13-px-Streifen über der Liste – der Hinweis (20 px) sitzt mit Luft zwischen Scanfeld (samt Fokusrahmen)
+     bzw. Hinweiszeile und dem klebenden Personenkopf (Z-Wert-Pille), statt beide zu berühren */
+  .cart.rent .cart-list { padding-top: 13px; }
+  .cart.rent .scan-note { margin-bottom: 8px; }
+  .up-hint { top: 7px; height: 20px; padding: 0 10px 0 8px; gap: 5px; font-size: 12px; transform: translate(-50%, -50%); }
+  .up-hint svg { width: 13px; height: 13px; }
   .scan-note { margin: 0 14px 6px; min-height: 40px; }
   .scan-big { height: 50px; }
   .ig-head { min-height: 40px; padding-top: 4px; }
@@ -1877,7 +1917,9 @@ p.set-note { margin-top: 16px; }
   .co-top { padding-bottom: 10px; }
   .co-amount { font-size: 44px; }
   .co-body { padding-bottom: 4px; }
-  .co-row { min-height: 36px; }
+  /* 34 statt 36 px: Bar + Bruchschutz + Kaution + Hinweis unter dem Knopf passen ohne Scrollen */
+  .co-row { min-height: 34px; }
+  .co-pct .input { height: 34px; }
   .co-field { min-height: 38px; }
   .co-sec { margin-top: 12px; gap: 6px; }
   .co-depl { row-gap: 6px; }

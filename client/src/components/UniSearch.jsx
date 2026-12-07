@@ -3,12 +3,15 @@ import { FileText, CalendarDays, FolderOpen, Package, UserPlus, CornerDownLeft, 
 import { api } from '../lib/api.js';
 import { useDebounced } from '../lib/hooks.js';
 import { fmtTime, fmtWeekday, customerName, articleLabel, STATUS } from '../lib/format.js';
-import { Avatar, Kbd, beep, useToast } from './ui.jsx';
+import { Avatar, Badge, Kbd, beep, useToast } from './ui.jsx';
+import CatIcon from './CatIcon.jsx';
 
 /*
  * Universelle Suche – gemeinsam für das große Feld der Theke (CounterHome) und die Suche Strg+K (CommandPalette):
  * gleiche Treffer, gleiche Reihenfolge, gleiche Aktion je Zeile. Was eine Aktion konkret auslöst, entscheidet
  * die jeweilige Maske über exec(go) mit go = { customer } | { reservation } | { article } | { path } | { create } | { expand }.
+ * Zustände (tag = [Text, Farbe, Punkt?]) wie in den Listen: Badge mit Punkt und den Bezeichnungen aus STATUS
+ * („Überfällig“, „Teilrückgabe“, „Verfügbar“ …); nur Zähler („2 offen“) und „gesperrt“ ohne Punkt wie in der Kundenakte.
  */
 
 const OPEN_RENTAL = ['active', 'partial'];
@@ -90,8 +93,8 @@ function customerRow(c, q, now, ctx) {
     lead: <Avatar name={name} size={38} />,
     title: <Hi text={name} q={q} />,
     sub: <Hi text={[c.customer_no, c.phone, c.hotel || c.city].filter(Boolean).join(' · ')} q={q} />,
-    // überfällig rot wie bei den Verträgen darunter (gezählt aus den Verträgen derselben Suche), sonst neutral „n offen“
-    tag: c.blocked ? ['gesperrt', 'danger'] : ctx?.overBy[c.id] ? [`${ctx.overBy[c.id]} überfällig`, 'danger'] : c.open_rentals > 0 ? [`${c.open_rentals} offen`, ''] : null,
+    // überfällig rot mit Punkt wie in der Kundenakte (gezählt aus den Verträgen derselben Suche), sonst neutral „n offen“
+    tag: c.blocked ? ['gesperrt', 'red', false] : ctx?.overBy[c.id] ? [`${ctx.overBy[c.id]} überfällig`, 'red'] : c.open_rentals > 0 ? [`${c.open_rentals} offen`, 'gray', false] : null,
     // gesperrt: wie in der Kundenmaske kein Verleih – die Akte öffnen
     ...(c.blocked ? { action: 'Akte öffnen', go: akte } : { action: 'Verleih starten', go: { customer: c }, alt: { label: 'Akte', icon: FolderOpen, go: akte } })
   };
@@ -110,7 +113,8 @@ function rentalRow(r, q, now) {
     lead: <span className="sr-ico"><FileText size={18} /></span>,
     title: numTitle(r.contract_no, customerName(r), q),
     sub: <>{sub}{extra && <> · <Hi text={extra} q={q} /></>}</>,
-    tag: over ? ['überfällig', 'danger'] : r.status === 'partial' ? ['teilweise zurück', ''] : open ? null : [(STATUS[r.status]?.[0] || r.status).toLowerCase(), ''],
+    // wie in der Vertragsliste: „Überfällig“, sonst Teilrückgabe/Abgeschlossen/Storniert aus STATUS; offen ohne Abzeichen
+    tag: over ? ['Überfällig', 'red'] : r.status === 'active' ? null : STATUS[r.status] || [r.status, 'gray'],
     quiet: !open,
     action: open ? 'Rücknehmen' : 'Öffnen', // Verb wie in der Heute-Liste der Theke
     go: { path: open ? `/rueckgabe?vertrag=${r.id}` : `/vertraege/${r.id}` },
@@ -125,14 +129,15 @@ function reservationRow(s, q, now) {
     lead: <span className="sr-ico"><CalendarDays size={18} /></span>,
     title: numTitle(s.reservation_no, customerName(s), q),
     sub: <>Abholung {when(s.start_at, now)} · {s.summary || `${s.qty} Artikel`}{extra && <> · <Hi text={extra} q={q} /></>}</>,
-    tag: toDate(s.start_at) < now ? ['verspätet', 'warn'] : null,
+    tag: toDate(s.start_at) < now ? ['Verspätet', 'amber'] : null,
     action: 'Ausgeben',
     go: { reservation: s.id },
     alt: { label: 'Details', icon: CalendarDays, go: { path: `/reservierungen?id=${s.id}` } }
   };
 }
 
-const ART = { available: ['frei', 'ok'], rented: ['verliehen', 'accent'], reserved: ['reserviert', 'accent'], service: ['im Service', 'warn'], defect: ['defekt', 'danger'] };
+/** Artikel im Bestand – ausgeschiedene und verkaufte stehen leiser da */
+const ART_LIVE = ['available', 'rented', 'reserved', 'service', 'defect'];
 
 function articleRow(a, q) {
   const details = { path: `/inventar?id=${a.id}` };
@@ -140,11 +145,12 @@ function articleRow(a, q) {
   const extra = hasWord(a.serial_no, q) ? `Serien-Nr. ${a.serial_no}` : null;
   return {
     key: `a${a.id}`,
-    lead: <span className="sr-ico sr-cat" style={{ '--c': a.category_color }}><i /></span>,
+    // graues Kategorie-Symbol wie in der Artikelliste, im Verleih und in der Rückgabe – keine Kategoriefarbe neben dem Zustand
+    lead: <span className="sr-ico"><CatIcon name={a.category_name} size={18} /></span>,
     title: numTitle(a.barcode, articleLabel(a) || a.category_name, q),
     sub: <>{a.category_name}{extra && <> · <Hi text={extra} q={q} /></>}</>,
-    tag: ART[a.status] || [(STATUS[a.status]?.[0] || a.status).toLowerCase(), ''],
-    quiet: !rentable && !ART[a.status],
+    tag: STATUS[a.status] || [a.status, 'gray'], // wie in der Artikelliste: Verfügbar, Verliehen, Service …
+    quiet: !ART_LIVE.includes(a.status),
     action: a.status === 'rented' ? 'Rücknehmen' : a.status === 'available' ? 'Zum Verleih' : 'Öffnen',
     go: rentable ? { article: a } : details,
     alt: rentable ? { label: 'Details', icon: Package, go: details } : null
@@ -283,6 +289,8 @@ export function useUniSearch(term, limits, extra = NONE) {
    * Enter: mit ↑/↓ gewählte Zeile ausführen; sonst einen Scanner-Code zuerst als Barcode (onCode),
    * dann den ersten Treffer – wurde vor Ablauf der Wartezeit getippt, wird sofort gesucht und nur ein eindeutiger
    * Treffer (genau einer, oder ein eindeutiger Kunde) ausgeführt, sonst die Liste gezeigt. alt: zweite Aktion (Umschalt).
+   * Nur Ziffern ohne passenden Barcode (fremdes Etikett, Tippfehler): nie von selbst ausführen – sonst öffnete z. B. „1234“
+   * den Verleih der Kundin mit „…1234567“ im Telefon. Stattdessen Meldung + Liste; erst ein weiteres Enter (oder ↓/Enter) wählt.
    */
   const submit = async ({ exec, onCode, alt = false }) => {
     if (busy) return;
@@ -291,9 +299,11 @@ export function useUniSearch(term, limits, extra = NONE) {
     if (!term) return;
     setBusy(true);
     try {
+      let codeMiss = false;
       if (looksLikeCode(term)) {
         const a = await lookupBarcode(term);
         if (a) return onCode(a);
+        codeMiss = /^\d+$/.test(term); // Vertrags-/Kunden-/Reservierungsnummern (V-…, K-…, R-…) und „+43 …“ nicht
       }
       if (showing && found.q === term) {
         if (items[sel]) return pick(items[sel]);
@@ -304,6 +314,10 @@ export function useUniSearch(term, limits, extra = NONE) {
       const list = buildItems(res, term, limits, {}, extra);
       take(term, res);
       const hits = list.filter(isHit);
+      if (codeMiss && hits.length) {
+        beep(220, 200);
+        return toast.warn(`Kein Artikel mit Barcode „${term}“${term.length >= 2 ? ' – Treffer in der Liste, Enter wählt' : ''}`);
+      }
       if (hits.length === 1) return pick(hits[0]);
       // schnell getippt + Enter: ein eindeutiger Kunde gilt wie bei gezeigter Liste (Kunden stehen oben) –
       // „Huber“ + Enter startet den Verleih, egal ob die Treffer schon da waren; sonst Liste zeigen
@@ -340,7 +354,7 @@ function UniRow({ it, sel, onHover, exec }) {
         <b>{it.title}</b>
         {it.sub && <span>{it.sub}</span>}
       </span>
-      {it.tag && <span className={`pill ${it.tag[1]}`}>{it.tag[0]}</span>}
+      {it.tag && <Badge color={it.tag[1]} dot={it.tag[2] !== false}>{it.tag[0]}</Badge>}
       {it.side}
       {it.alt && (
         <button type="button" tabIndex={-1} className="sr-alt" title={`${it.alt.label} (Umschalt + Enter)`} onClick={(e) => { e.stopPropagation(); exec(it.alt.go); }}>

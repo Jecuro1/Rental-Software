@@ -12,16 +12,30 @@ export class ApiError extends Error {
 }
 
 async function request(method, url, body) {
-  const res = await fetch('/api' + url, {
-    method,
-    headers: {
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined
-  });
+  // Server-PC aus oder Netz weg: der Browser meldet nur englisch „Failed to fetch“ – hier eine deutsche Meldung.
+  // Beim Speichern (POST/PUT/DELETE) kann die Anfrage den Server schon erreicht haben: kein blindes „nochmal“, erst prüfen.
+  let res;
+  let text;
+  try {
+    res = await fetch('/api' + url, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    text = await res.text();
+  } catch {
+    // Anmelden speichert nichts – dort genügt der Hinweis auf den Server-PC
+    throw new ApiError(
+      method === 'GET' || url.startsWith('/auth/')
+        ? 'Keine Verbindung zum Server – läuft der Server-PC?'
+        : 'Keine Verbindung zum Server – bitte nach Wiederverbindung prüfen, ob gespeichert wurde',
+      0
+    );
+  }
   let data = null;
-  const text = await res.text();
   try {
     data = text ? JSON.parse(text) : null;
   } catch {

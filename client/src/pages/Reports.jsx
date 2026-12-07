@@ -87,7 +87,7 @@ export default function Reports() {
             <BarChart data={byDay} height={210} labelFn={dm} />
             <BarLabels data={byDay} labelFn={dm} />
           </Card>
-          <Card title="Umsatz je Kategorie">
+          <Card title="Mietumsatz je Kategorie">
             <HBars data={cut('cat', data.byCategory, SHORT_CAT)} all={data.byCategory} />
             {moreBtn('cat', data.byCategory, SHORT_CAT)}
           </Card>
@@ -97,8 +97,8 @@ export default function Reports() {
           <Card title="Einnahmen nach Bereich">
             <HBars data={data.byType.map((x) => ({ name: TYPE_LABEL[x.ref_type] || x.ref_type, revenue: x.amount }))} />
           </Card>
-          <Card title="Nach Mitarbeiter"><HBars data={data.byUser} /></Card>
-          <Card title="Nach Herkunftsland"><HBars data={data.byCountry.map((x) => ({ ...x, name: COUNTRY[x.country] || x.country }))} /></Card>
+          <Card title="Mietumsatz je Mitarbeiter"><HBars data={data.byUser} /></Card>
+          <Card title="Mietumsatz je Herkunftsland"><HBars data={data.byCountry.map((x) => ({ ...x, name: COUNTRY[x.country] || x.country }))} /></Card>
         </div>
         <div className="rep-grid rep-2e">
           <Card title={<>Top-Artikel <span className="head-sub muted">{top.length >= LIMIT ? `die ${LIMIT} umsatzstärksten seit Anschaffung` : 'Umsatz seit Anschaffung'}</span></>} pad={false}>
@@ -108,7 +108,7 @@ export default function Reports() {
                 {cut('top', top).map((a) => (
                   <tr key={a.id}>
                     <td className="cl-flex"><ArtCell a={a} /></td>
-                    <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} /></td>
+                    <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} dot /></td>
                     <td className="num">{a.rental_count}</td>
                     <td className="num strong">{fmtMoney(a.revenue)}</td>
                     {hasRoi && <td className="num">{a.roi != null ? `${a.roi} %` : <span className="dash">–</span>}</td>}
@@ -126,7 +126,7 @@ export default function Reports() {
                 {cut('idle', data.idle).map((a) => (
                   <tr key={a.id}>
                     <td className="cl-flex"><ArtCell a={a} /></td>
-                    <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} /></td>
+                    <td className="nowrap"><CategoryChip name={a.category} color={catColor[a.category]} dot /></td>
                     <td className="num nowrap">
                       {a.last_rental ? <><span className="c2-main">{ago(a.last_rental)}</span><span className="c2-sub">{listStamp(a.last_rental, now, false)}</span></> : <span className="muted">noch nie</span>}
                     </td>

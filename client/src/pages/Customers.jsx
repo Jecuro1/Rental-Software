@@ -40,7 +40,8 @@ export default function Customers() {
   const [tab, setTab] = useState('base');
   const tabFor = useRef(null); // Kunde, für den der Startreiter schon gewählt wurde
   const [busy, setBusy] = useState(false);
-  const [badDate, setBadDate] = useState(false); // Geburtsdatum unlesbar → Speichern gesperrt
+  const [badDate, setBadDate] = useState(false); // Geburtsdatum unlesbar → Speichern meldet „Datum prüfen“
+  const [fieldsKey, setFieldsKey] = useState(0); // neu aufbauen = getippten Datums-Text verwerfen (Wert selbst ist unverändert)
 
   useEffect(() => {
     if (routeId && Number(routeId) !== sel) {
@@ -55,6 +56,8 @@ export default function Customers() {
   }, [rows, sel, isNew, routeId]);
 
   const dirty = form && JSON.stringify(form) !== saved;
+  // unlesbares Geburtsdatum zählt als offene Eingabe: Kopf zeigt Verwerfen/Speichern, Wechsel fragt nach
+  const editing = dirty || badDate;
 
   /*
    * Formular aus der Akte befüllen – beim ersten Laden, bei einem anderen Kunden und solange nichts geändert ist.
@@ -80,14 +83,16 @@ export default function Customers() {
 
   const select = async (id) => {
     if (id === sel && !isNew) return;
-    if (dirty && !(await confirm({ title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
+    if (editing && !(await confirm({ title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
+    if (badDate) setFieldsKey((k) => k + 1);
     setIsNew(false);
     setSel(id);
     nav(`/kunden/${id}`, { replace: true });
   };
 
   const newCustomer = async () => {
-    if (dirty && !(await confirm({ title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
+    if (editing && !(await confirm({ title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
+    if (badDate) setFieldsKey((k) => k + 1);
     setIsNew(true);
     setTab('base');
     tabFor.current = null;
@@ -116,17 +121,28 @@ export default function Customers() {
       } else if (isNew || !rows.some((r) => r.id === sel)) select(rows[0].id);
       return;
     }
-    if (k === pickedFor.current || isNew || dirty) return;
+    if (k === pickedFor.current || isNew || editing) return;
     pickedFor.current = k;
     if ((dq || filter !== 'all') && rows.length && !rows.some((r) => r.id === sel)) {
       setSel(rows[0].id);
       nav(`/kunden/${rows[0].id}`, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, filter, dirty, isNew]);
+  }, [data, filter, editing, isNew]);
 
   const save = async () => {
-    if (badDate) return toast.error(DATE_HINT);
+    if (badDate) {
+      // Grund nennen und ins Feld springen (F9 direkt im Feld: kurz verlassen, damit der Rahmen das Feld markiert)
+      setTab('base');
+      setTimeout(() => {
+        const el = document.querySelector('.cust-card .cc-form input.date-de');
+        if (!el) return;
+        if (document.activeElement === el) el.blur();
+        el.focus();
+        el.select();
+      }, 0);
+      return toast.error(DATE_HINT);
+    }
     if (!form?.last_name) {
       setTab('base');
       return toast.error('Nachname fehlt');
@@ -168,7 +184,13 @@ export default function Customers() {
     }
   };
 
-  const undo = () => (isNew ? (setIsNew(false), setForm(null)) : setForm(JSON.parse(saved)));
+  const undo = () => {
+    if (badDate) setFieldsKey((k) => k + 1); // auch ein nur getipptes, unlesbares Datum verwerfen
+    if (isNew) {
+      setIsNew(false);
+      setForm(null);
+    } else setForm(JSON.parse(saved));
+  };
   const cid = !isNew && form?.id;
   const blocked = !!form?.blocked;
   const startRental = () => nav(`/?customer=${cid}`);
@@ -177,10 +199,11 @@ export default function Customers() {
   useRowNav(rows, sel, (id) => select(id), null);
   // F9 Speichern · F10 Neu · F11 Nebenaktion · F12 Abbrechen (wie in allen Listen)
   useFKeys({
-    F9: { label: 'Speichern', fn: save, disabled: !form || (!dirty && !isNew) || busy || badDate },
+    // unlesbares Datum sperrt F9 nicht still – save() nennt den Grund und springt ins Feld
+    F9: { label: 'Speichern', fn: save, disabled: !form || (!editing && !isNew) || busy },
     F10: { label: 'Neuer Kunde', fn: newCustomer },
-    F11: { label: 'Verleih starten', fn: startRental, disabled: !cid || blocked || dirty },
-    F12: { label: isNew ? 'Abbrechen' : 'Änderungen verwerfen', fn: undo, disabled: !dirty && !isNew }
+    F11: { label: 'Verleih starten', fn: startRental, disabled: !cid || blocked || editing },
+    F12: { label: isNew ? 'Abbrechen' : 'Änderungen verwerfen', fn: undo, disabled: !editing && !isNew }
   });
 
   // Enter im Suchfeld: gewählten Treffer behalten, sonst den ersten öffnen; keine Treffer → „{q}“ neu anlegen.
@@ -281,9 +304,11 @@ export default function Customers() {
                 <Avatar name={isNew ? customerName(form) || 'Neu' : customerName(form)} size={46} />
                 <div className="cc-who">
                   <b>{isNew ? customerName(form) || 'Neuer Kunde' : customerName(form)}</b>
-                  <span>
-                    {isNew ? 'wird beim Speichern angelegt' : [form.customer_no, form.phone, form.city].filter(Boolean).join(' · ')}
-                  </span>
+                  {/* Ort steht schon in der Liste links und im Formular – hier nur Nummer und Telefon (bei 1366 sonst „Mü…“) */}
+                  {(() => {
+                    const sub = isNew ? 'wird beim Speichern angelegt' : [form.customer_no, form.phone].filter(Boolean).join(' · ');
+                    return <span title={sub || undefined}>{sub}</span>;
+                  })()}
                 </div>
                 <div className="cc-tags">
                   {blocked && <Badge color="red">gesperrt</Badge>}
@@ -300,10 +325,10 @@ export default function Customers() {
                   {parsePct(form.discount_percent) > 0 && <Badge color="green">−{fmtPct(parsePct(form.discount_percent))} % Stammrabatt</Badge>}
                 </div>
                 <div className="cc-acts">
-                  {dirty || isNew ? (
+                  {editing || isNew ? (
                     <>
                       <button type="button" className="btn btn-ghost" onClick={undo}>{isNew ? 'Abbrechen' : 'Verwerfen'} <Kbd>F12</Kbd></button>
-                      <button type="button" className="btn btn-primary" disabled={busy || badDate} title={badDate ? DATE_HINT : undefined} onClick={save}><Save size={17} /> Speichern <Kbd>F9</Kbd></button>
+                      <button type="button" className="btn btn-primary" disabled={busy} title={badDate ? DATE_HINT : undefined} onClick={save}><Save size={17} /> Speichern <Kbd>F9</Kbd></button>
                     </>
                   ) : cid && !blocked ? (
                     <>
@@ -319,7 +344,7 @@ export default function Customers() {
                 {wide ? (
                   <>
                     <div className="cc-form scroll-fade">
-                      <CustomerFields c={form} set={setForm} autoFocus={false} onBadDate={setBadDate} />
+                      <CustomerFields key={fieldsKey} c={form} set={setForm} autoFocus={false} onBadDate={setBadDate} />
                     </div>
                     {!isNew && (
                       <div className="cc-side">
@@ -340,7 +365,7 @@ export default function Customers() {
                     </div>
                     {tab === 'hist' && !isNew ? histView : (
                       <div className="cc-form scroll-fade">
-                        <CustomerFields c={form} set={setForm} autoFocus={false} part={tab === 'body' ? 'body' : 'base'} onBadDate={setBadDate} />
+                        <CustomerFields key={fieldsKey} c={form} set={setForm} autoFocus={false} part={tab === 'body' ? 'body' : 'base'} onBadDate={setBadDate} />
                       </div>
                     )}
                   </>

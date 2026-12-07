@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, ArrowLeft, User, Settings2, CheckCheck, AlertTriangle, Plus } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -13,7 +13,7 @@ import { DateTimeField, DATE_HINT } from '../components/ListKit.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 import ItemLine, { groupByPerson } from '../components/ItemLine.jsx';
-import { MoneyRows, DepositInfo, PaymentList, hasDeposit, lateFeeComing } from '../components/RentalMoney.jsx';
+import { MoneyRows, DepositInfo, PaymentList, hasDeposit, useLateSoon, LATE_SOON, SALDO_SOON } from '../components/RentalMoney.jsx';
 
 export const openPrint = (url) => window.open(url, '_blank', 'width=900,height=1000');
 
@@ -44,6 +44,8 @@ export default function RentalDetail() {
   const { data: r, setData, loading } = useApi(`/rentals/${id}`, null, ['rentals']);
   const [modal, setModal] = useState(null);
   const [busy, setBusy] = useState(false);
+  // sofort wirksame Sperre für Buchungen (kassieren, Kaution, verlängern …): ein Doppelklick bucht nur einmal
+  const busyRef = useRef(false);
   // „Artikel hinzufügen“: mehrere Scans nacheinander – Warteschlange, damit schnelle Scans sich nicht überholen
   const addQueue = useRef(Promise.resolve());
   const [added, setAdded] = useState([]);
@@ -60,6 +62,8 @@ export default function RentalDetail() {
   }, [params, r, setParams]);
 
   const isOpen = !!r && ['active', 'partial'].includes(r.status);
+  // überfällig: Verspätung, die beim Zurückbuchen jetzt noch dazukäme – dieselbe Schätzung wie in der Rückgabe
+  const soon = useLateSoon(r, now, settings);
   const print = () => openPrint(`/print/contract/${r.id}`);
   const extend = () => setModal('extend');
 
@@ -83,6 +87,8 @@ export default function RentalDetail() {
   if (!r) return null;
 
   const act = async (fn, msg) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       setData(await fn());
@@ -91,6 +97,7 @@ export default function RentalDetail() {
     } catch (e) {
       toast.error(e);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -123,8 +130,10 @@ export default function RentalDetail() {
   const groups = groupByPerson(r, true);
   const returnOne = (i) => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`);
   const bal = r.balance;
-  // Überfällig und bisher alles bezahlt: beim Zurückbuchen kommt Verspätung dazu – wie in der Rückgabe kein grünes „alles bezahlt“
-  const lateComing = lateFeeComing(r, now, settings);
+  // Verspätung im Anmarsch: wie in der Rückgabe kein grünes „alles bezahlt“, sondern der Saldo bei Rückgabe jetzt („≈“)
+  const lateComing = !!soon && (soon.rest == null || soon.rest > 0.009);
+  const rest = lateComing && soon.rest != null ? soon.rest : 0;
+  const atReturn = rest ? round2(bal + rest) : null;
 
   return (
     <div className="page fill">
@@ -220,15 +229,17 @@ export default function RentalDetail() {
 
         <aside className="checkout surface">
           <div className="co-top">
-            <span className="co-label">{bal < -0.009 ? 'Guthaben Kunde' : bal > 0.009 ? 'Saldo offen' : 'Saldo'}</span>
-            <div className={`co-amount ${Math.abs(bal) > 0.009 ? '' : 'zero'}`}>{fmtMoney(Math.abs(bal))}</div>
+            <span className="co-label">{atReturn != null ? (atReturn < -0.009 ? 'Guthaben bei Rückgabe jetzt' : SALDO_SOON) : bal < -0.009 ? 'Guthaben Kunde' : bal > 0.009 ? 'Saldo offen' : 'Saldo'}</span>
+            <div className={`co-amount ${atReturn != null || Math.abs(bal) > 0.009 ? '' : 'zero'}`}>{atReturn != null ? `≈\u00a0${fmtMoney(Math.abs(atReturn))}` : fmtMoney(Math.abs(bal))}</div>
             <span className={`co-meta ${Math.abs(bal) <= 0.009 && !lateComing ? 'ok' : ''}`}>
-              {/* Verspätung im Anmarsch auch bei offenem Saldo nennen (wie die Rückgabe) – sonst wirkt der Betrag endgültig */}
-              {Math.abs(bal) > 0.009 ? (bal < 0 ? 'an den Kunden auszuzahlen' : lateComing ? 'zu kassieren · Verspätung folgt bei Rückgabe' : 'noch zu kassieren') : lateComing ? 'bisher bezahlt · Verspätung folgt bei Rückgabe' : 'alles bezahlt'}
+              {/* Verspätung im Anmarsch auch bei offenem Saldo nennen (gleicher Text wie die Rückgabe) – sonst wirkt der Betrag endgültig */}
+              {atReturn != null ? LATE_SOON
+                : Math.abs(bal) > 0.009 ? (bal < 0 ? 'an den Kunden auszuzahlen' : lateComing ? `zu kassieren · ${LATE_SOON}` : 'noch zu kassieren')
+                : lateComing ? `bisher bezahlt · ${LATE_SOON}` : 'alles bezahlt'}
             </span>
           </div>
           <div className="co-body scroll-fade">
-            <MoneyRows r={r} />
+            <MoneyRows r={r} late={rest} />
             {Math.abs(bal) > 0.009 && r.status !== 'cancelled' && (
               <PaymentBox due={bal} busy={busy} onPay={(p) => act(() => api.post(`/rentals/${r.id}/pay`, p), 'Zahlung gebucht')} />
             )}
@@ -377,24 +388,32 @@ function ExtendModal({ open, r, busy, onClose, onSave }) {
   );
 }
 
-/** Vertrag anpassen: Rabatt, Bruchschutz, Notiz, bei gebuchter Verspätung auch diese (senken/erlassen) – Speichern rechts unten wie in allen Dialogen */
+/**
+ * Vertrag anpassen: Rabatt, Bruchschutz, Notiz, bei gebuchter Verspätung auch diese (senken/erlassen) – Speichern rechts unten
+ * wie in allen Dialogen. Gesendet wird nur, was sich geändert hat: der Server lehnt für Mitarbeiter jeden Rabatt über 20 % ab,
+ * auch einen unveränderten (z. B. 25 % Stammrabatt Partnerhotel) – sonst ließen sich Notiz, Bruchschutz und Verspätung nicht ändern.
+ */
 function AdjustModal({ open, r, busy, onClose, onSave }) {
-  const { settings } = useAuth();
+  const { settings, can } = useAuth();
   const [d, setD] = useState(r.discount_percent);
   const [ins, setIns] = useState(!!r.insurance);
   const [notes, setNotes] = useState(r.notes || '');
+  // Stand beim Öffnen – Vergleichsbasis für „geändert“ (nicht der live neu geladene Vertrag)
+  const [was, setWas] = useState(() => ({ d: Number(r.discount_percent) || 0, ins: !!r.insurance, notes: r.notes || '' }));
   // Verspätung: Betrag beim Öffnen (Obergrenze) und Eingabe; 0 oder leer = ganz erlassen
   const [lateWas, setLateWas] = useState(0);
   const [late, setLate] = useState('');
-  // nur beim Öffnen befüllen: Live-Neuladen des Vertrags (Änderung an einer anderen Kasse) darf Getipptes nicht überschreiben
+  // nur beim Öffnen befüllen: Live-Neuladen des Vertrags (Änderung an einer anderen Kasse) darf Getipptes nicht überschreiben;
+  // vor dem ersten Zeichnen (sonst blitzte kurz der Stand vom letzten Öffnen samt Hinweis auf)
   const rRef = useRef(r);
   rRef.current = r;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const x = rRef.current;
     setD(x.discount_percent);
     setIns(!!x.insurance);
     setNotes(x.notes || '');
+    setWas({ d: Number(x.discount_percent) || 0, ins: !!x.insurance, notes: x.notes || '' });
     setLateWas(Number(x.late_fee) || 0);
     setLate(fmtNum(x.late_fee));
   }, [open]);
@@ -402,17 +421,30 @@ function AdjustModal({ open, r, busy, onClose, onSave }) {
   // Komma erlaubt („5,5“), Unlesbares sperrt Speichern
   const dNum = parsePct(d);
   const badD = !Number.isFinite(dNum) || dNum < 0 || dNum > 100;
+  const dChanged = !badD && Math.abs(dNum - was.d) > 0.0001;
+  // Mitarbeiter: Rabatt über 20 % nur durch Leitung (Regel des Servers) – gleich im Feld zeigen statt Fehlermeldung nach dem Speichern
+  const staffD = dChanged && dNum > 20 && !can('manager');
   // Verspätung nur senken (0 bis gebuchter Betrag) – Unlesbares sperrt Speichern statt still 0 zu werden
   const showLate = lateWas > 0;
   const lNum = round2(parseNum(late));
   const badL = showLate && (!/^[\d\s.,€]*$/.test(String(late)) || lNum < 0 || lNum > lateWas + 0.009);
-  const save = () => !badD && !badL && onSave({ discount_percent: dNum, insurance: ins, notes, ...(showLate && Math.abs(lNum - lateWas) > 0.009 ? { late_fee: lNum } : {}) });
+  const save = () => {
+    if (badD || staffD || badL) return;
+    const body = {};
+    if (dChanged) body.discount_percent = dNum;
+    if (ins !== was.ins) body.insurance = ins;
+    if (notes !== was.notes) body.notes = notes;
+    if (showLate && Math.abs(lNum - lateWas) > 0.009) body.late_fee = lNum;
+    if (!Object.keys(body).length) return onClose();
+    onSave(body);
+  };
+  const warn = badD ? 'Rabatt nur 0–100 %' : staffD ? 'Rabatt über 20 % nur durch Leitung' : badL ? `Verspätung nur 0 bis ${fmtMoney(lateWas)}` : '';
   return (
     <Modal open={open} onClose={onClose} title="Vertrag anpassen" width={520}
-      footer={<>{badD ? <span className="foot-note warn">Rabatt nur 0–100 %</span> : badL && <span className="foot-note warn">Verspätung nur 0 bis {fmtMoney(lateWas)}</span>}<div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={badD || badL} onClick={save}>Speichern</Button></>}>
+      footer={<>{warn && <span className="foot-note warn">{warn}</span>}<div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={badD || staffD || badL} onClick={save}>Speichern</Button></>}>
       <form className="form-grid g2" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
         <button type="submit" hidden />
-        <Field label="Rabatt"><PercentInput autoFocus value={d} inputClassName={badD ? 'bad' : ''} aria-invalid={badD || undefined} onChange={setD} /></Field>
+        <Field label="Rabatt"><PercentInput autoFocus value={d} inputClassName={badD || staffD ? 'bad' : ''} aria-invalid={badD || staffD || undefined} onChange={setD} /></Field>
         {/* gleicher Schalter und gleiche Angabe wie in der Kasse des Verleihs */}
         <Field label="Bruchschutz">
           <span className="switch-row field-check">

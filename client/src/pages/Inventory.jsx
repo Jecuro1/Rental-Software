@@ -6,8 +6,8 @@ import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { articleLabel, condWarn, fmtMoney, customerName, numOrEmpty, numText, STATUS } from '../lib/format.js';
-import { useNow } from '../lib/when.js';
-import { Button, Field, Input, Select, Modal, StatusBadge, CategoryChip, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput } from '../components/ui.jsx';
+import { useNow, toDate, dueText } from '../lib/when.js';
+import { Button, Field, Input, Select, Modal, StatusBadge, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput } from '../components/ui.jsx';
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon from '../components/CatIcon.jsx';
 import { openPrint } from './RentalDetail.jsx';
@@ -176,7 +176,8 @@ export default function Inventory() {
                       </div>
                     </td>
                     <td className="cl-flex">
-                      <span className="c2-main"><CategoryChip name={a.category_name} color={a.category_color} /></span>
+                      {/* nur Text – das Kategorie-Symbol steht schon vorne in der Artikelzeile */}
+                      <span className="c2-main">{a.category_name}</span>
                       {(condWarn(a) || a.location) && (
                         <span className="c2-sub">
                           {condWarn(a) && <span className="amber">{a.condition}</span>}
@@ -332,20 +333,24 @@ function ArticleModal({ value, cats, onClose }) {
           <table className="table t2">
             <thead><tr><th>Vertrag</th><th>Zeitraum</th><th>Bemerkung</th><th className="num">Preis</th></tr></thead>
             <tbody>
-              {(a.history || []).map((h) => (
-                <tr key={h.id} className="clickable" title="Vertrag öffnen" onClick={() => { onClose(); nav(`/vertraege/${h.rental_id}`); }}>
-                  <td>
-                    <b className="c2-main">{customerName(h)}</b>
-                    <span className="c2-sub">{h.contract_no}</span>
-                  </td>
-                  <td className="nowrap">
-                    <span className="c2-main">{listStamp(h.issued_at || h.start_at, now, false)} → {h.returned_at ? listStamp(h.returned_at, now, false) : 'unterwegs'}</span>
-                    <span className="c2-sub">{h.returned_at ? 'zurück' : `Rückgabe ${listStamp(h.end_at, now)}`}</span>
-                  </td>
-                  <td className={h.damage_note ? 'amber' : 'muted'}>{h.damage_note || '–'}</td>
-                  <td className="num">{fmtMoney(h.price)}</td>
-                </tr>
-              ))}
+              {(a.history || []).map((h) => {
+                // überfällig wie in Verträgen und Vertrag-Detail: rot „überfällig seit …“ statt grau „Rückgabe …“
+                const late = !h.returned_at && !!h.end_at && toDate(h.end_at) < now;
+                return (
+                  <tr key={h.id} className="clickable" title="Vertrag öffnen" onClick={() => { onClose(); nav(`/vertraege/${h.rental_id}`); }}>
+                    <td>
+                      <b className="c2-main">{customerName(h)}</b>
+                      <span className="c2-sub">{h.contract_no}</span>
+                    </td>
+                    <td className="nowrap">
+                      <span className="c2-main">{listStamp(h.issued_at || h.start_at, now, false)} → {h.returned_at ? listStamp(h.returned_at, now, false) : 'unterwegs'}</span>
+                      <span className="c2-sub">{h.returned_at ? 'zurück' : late ? <b className="red">{dueText(h.end_at, now)}</b> : `Rückgabe ${listStamp(h.end_at, now)}`}</span>
+                    </td>
+                    <td className={h.damage_note ? 'amber' : 'muted'}>{h.damage_note || '–'}</td>
+                    <td className="num">{fmtMoney(h.price)}</td>
+                  </tr>
+                );
+              })}
               {!a.history?.length && <tr className="empty-row slim"><td colSpan={4}><EmptyState compact icon={Package} title="Noch nie verliehen" /></td></tr>}
             </tbody>
           </table>

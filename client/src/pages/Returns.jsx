@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, FileText, X, CheckCheck, ScanLine, Undo2, Repeat } from 'lucide-react';
+import { AlertTriangle, Check, FileText, X, CheckCheck, ScanLine, Repeat } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useLive } from '../lib/live.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtTime, customerName, parseNum, STATUS } from '../lib/format.js';
-import { toDate, isoDay, dayDiff, dayWord, since, until, dayTime, stamp, dueText, useNow } from '../lib/when.js';
-import { Input, ScanInput, beep, useToast, useConfirm, PayMethodPicker, Segmented, Kbd, Avatar, MoneyInput } from '../components/ui.jsx';
-import TodayRow, { intoRows, rowKeys } from '../components/TodayRow.jsx';
+import { fmtMoney, customerName, parseNum, round2, STATUS } from '../lib/format.js';
+import { setLeaveGuard } from '../lib/leaveGuard.js';
+import { toDate, isoDay, dayTime, stamp, dueText, useNow } from '../lib/when.js';
+import { Input, ScanInput, beep, useToast, useConfirm, PayMethodPicker, Segmented, Kbd, Avatar, MoneyInput, useScanGuard } from '../components/ui.jsx';
+import TodayRow, { intoRows, rowKeys, openRow } from '../components/TodayRow.jsx';
 import ItemLine, { groupByPerson } from '../components/ItemLine.jsx';
-import { MoneyRows, DepositInfo, PaymentList, hasDeposit, depositType, lateFeeComing } from '../components/RentalMoney.jsx';
+import { MoneyRows, DepositInfo, PaymentList, hasDeposit, depositType, useLateSoon, LATE_SOON, SALDO_SOON } from '../components/RentalMoney.jsx';
 
 /** Schaden aus: kein Vermerk, keine Gebühr */
 const NO_DMG = { on: false, note: '', fee: '' };
@@ -51,8 +52,6 @@ export default function Returns() {
   const [damage, setDamage] = useState(NO_DMG);
   // Verspätung erlassen (Kulanz): Vertrags-Id – solange gesetzt, bucht jeder weitere Artikel dieses Vertrags ohne Verspätung
   const [waived, setWaived] = useState(null);
-  // Hinweis „Verspätung jetzt …“ höchstens einmal je Vertrag (der Betrag steht danach in der Abrechnung)
-  const lateNoted = useRef(null);
   // Zeitpunkt von „Nächster Kunde“: ein zweites, prellendes F12 schaltet am Start nicht gleich „Schaden“ ein
   const leftAt = useRef(0);
   // Tauschen („Schuh drückt“): { item: null } = alten Artikel scannen, { item } = neuen Artikel scannen
@@ -76,8 +75,14 @@ export default function Returns() {
   const due = rental ? Math.max(0, rental.balance) : 0;
   const refund = !!rental && rental.balance < -0.009 && rental.status !== 'cancelled';
   const depositOpen = hasDeposit(rental) && !rental.deposit_returned;
-  // genau EIN nächster Schritt ist betont: kassieren / erstatten → Kaution → nächster Kunde
-  const next = !rental ? null : due > 0.009 ? 'pay' : refund ? 'refund' : allBack && depositOpen ? 'deposit' : allBack ? 'done' : null;
+  // überfällig: Verspätung, die beim Zurückbuchen der offenen Artikel JETZT noch dazukommt (Server bucht sie je Artikel).
+  // Der Kopf zeigt gleich den Saldo bei Rückgabe („≈“) – er bleibt beim Weiterscannen gleich, statt mit jedem Scan zu wachsen.
+  const soon = useLateSoon(rental, now, settings, !rental || allBack || waived === rental.id);
+  const lateSoon = !!soon && (soon.rest == null || soon.rest > 0.009); // rest null: Preise laden noch → vorsichtshalber „kommt“
+  const rest = lateSoon && soon.rest != null ? soon.rest : 0;
+  // genau EIN nächster Schritt ist betont: kassieren / erstatten → Kaution → nächster Kunde. Kommt noch Verspätung dazu,
+  // ist der nächste Schritt „weiter scannen“ – kein Teilbetrag als Hauptknopf (F9 kassiert ihn nur nach Rückfrage)
+  const next = !rental || lateSoon ? null : due > 0.009 ? 'pay' : refund ? 'refund' : allBack && depositOpen ? 'deposit' : allBack ? 'done' : null;
   // alles zurück, aber Geld oder Kaution offen → vor dem Verlassen nachfragen (Teilrückgabe: Weggehen ist normal, keine Frage)
   const pending = allBack && (due > 0.009 || refund || depositOpen);
   const change = method === 'bar' && given ? parseNum(given) - due : null;
@@ -121,7 +126,7 @@ export default function Returns() {
       // von der Theke gescannt: Artikel gleich zurückbuchen – der Vertrag kommt mit der Antwort
       if (scan) {
         returnBarcode(scan, asked)
-          .then((it) => toast(it ? `${itemText(it)} (${scan}) zurück` : `${scan} zurück`))
+          .then((it) => it !== false && toast(it ? `${itemText(it)} (${scan}) zurück` : `${scan} zurück`))
           .catch((e) => {
             toast.error(e);
             if (id) loadRental(id);
@@ -139,7 +144,6 @@ export default function Returns() {
   const refocus = () => setTimeout(() => scanRef.current?.focus(), 30);
   const reset = () => {
     leftAt.current = Date.now();
-    lateNoted.current = null;
     setRental(null);
     setDamage(NO_DMG);
     setSwap(null);
@@ -173,17 +177,48 @@ export default function Returns() {
       cancel: 'Zurück',
       focusCancel: true
     });
+  /** nach „Trotzdem weiter“: kurz sagen, was offen bleibt und wo der Vertrag steht (in der Rückgabe steht er nicht mehr) */
+  const leftBehind = () => {
+    const left = leftOpen(rental);
+    if (left.length) toast.warn(`${rental.contract_no}: ${left.join(', ')} – ${due > 0.009 ? 'unter Verträge › Unbezahlt' : 'unter Verträge'}`);
+  };
   /** Nächster Kunde (F12, Esc, X, Knopf) – bei offenem Geld oder offener Kaution erst nachfragen */
   const leave = async () => {
-    if (pending && !(await confirmLeave())) return refocus();
+    if (pending) {
+      if (!(await confirmLeave())) return refocus();
+      leftBehind();
+    }
     reset();
   };
+  // dieselbe Rückfrage beim Wechsel in eine andere Maske (Menüzeile, F2–F8, Logo, „In Arbeit“, Suche, Abmelden):
+  // registriert nur, solange alles zurück und Geld/Kaution offen ist; „Zurück“ lässt den Fokus im Scanfeld
+  const leaveAsk = useRef(null);
+  leaveAsk.current = async () => {
+    const ok = await confirmLeave();
+    if (ok) leftBehind();
+    else refocus();
+    return ok;
+  };
+  useEffect(() => (pending ? setLeaveGuard(() => leaveAsk.current()) : undefined), [pending]);
 
-  /** Artikel zurückbuchen; quiet: Wechsel in einen anderen Vertrag wurde schon bestätigt (kein Hinweisband) */
-  const returnBarcode = async (code, quiet = false) => {
+  /**
+   * Artikel zurückbuchen; quiet: Wechsel in einen anderen Vertrag wurde schon bestätigt (kein Hinweisband).
+   * dmg: Schadensangaben, wie sie wirklich gemeint sind – bei einem Scan in die Schadensfelder steht im Zustand dieses
+   * Durchlaufs noch der Wert MIT den gescannten Zeichen („301008“), der bereinigte kommt so direkt mit.
+   * Ergebnis: der zurückgebuchte Artikel, false = nichts gebucht (Rückfrage zur Gebühr mit „Korrigieren“ beantwortet).
+   */
+  const returnBarcode = async (code, quiet = false, dmg = damage) => {
     const prev = rental;
     const body = { barcode: code };
-    if (damage.on) Object.assign(body, { damage_note: damage.note || 'Schaden', damage_fee: parseNum(damage.fee), to_service: true });
+    if (dmg.on) {
+      const fee = parseNum(dmg.fee);
+      // unplausibel hohe Gebühr (Tippfehler, Scan ins Feld): nur nachfragen – Enter/Esc = Korrigieren, gebucht wird nichts
+      if (fee > 2000 && !(await confirm({ title: 'Schadensgebühr prüfen', message: `Schadensgebühr ${fmtMoney(fee)} – stimmt das?`, ok: 'Stimmt, buchen', cancel: 'Korrigieren', focusCancel: true }))) {
+        setTimeout(() => document.querySelector('.dmg-bar .dmg-fee input')?.focus(), 80);
+        return false;
+      }
+      Object.assign(body, { damage_note: dmg.note || 'Schaden', damage_fee: fee, to_service: true });
+    }
     // Verspätung dieses Vertrags erlassen → auch der nächste Artikel ohne Verspätung (nur Artikel dieses Vertrags)
     if (rental && waived === rental.id && open.some((i) => i.barcode === code)) body.waive_late_fee = true;
     const r = await api.post('/rentals/return', body);
@@ -204,21 +239,21 @@ export default function Returns() {
       beep(r.rental_status === 'closed' ? 1318 : 1046);
     }
     // Schaden sichtbar bestätigen: der Artikel ist jetzt für den Verleih gesperrt
-    if (damage.on) toast.warn(`${it ? itemText(it) : code} (${code}) als Schaden erfasst – Artikel in Service`);
-    if (r.late_fee > 0) noteLate(r.rental);
+    if (dmg.on) toast.warn(`${it ? itemText(it) : code} (${code}) als Schaden erfasst – Artikel in Service`);
     return it;
   };
 
-  /** Verspätung: EIN Hinweis je Vertrag mit dem Gesamtbetrag – weitere Artikel ändern nur die Abrechnung rechts */
-  const noteLate = (r) => {
-    if (!(r.late_fee > 0) || lateNoted.current === r.id) return;
-    lateNoted.current = r.id;
-    toast.warn(`Verspätung jetzt ${fmtMoney(r.late_fee)}`);
-  };
-
-  /** Verspätung erlassen (Kulanz): gebuchte Verspätung auf 0; weitere Artikel dieses Vertrags kommen ohne Verspätung zurück */
+  /**
+   * Verspätung erlassen (Kulanz): gebuchte Verspätung auf 0; weitere Artikel dieses Vertrags kommen ohne Verspätung zurück.
+   * Vor dem ersten Scan ist noch nichts gebucht – dann genügt es, sich das für die folgenden Scans zu merken.
+   */
   const waiveLate = async () => {
     const id = rental.id;
+    if (!(rental.late_fee > 0)) {
+      setWaived(id);
+      toast('Verspätung erlassen');
+      return refocus();
+    }
     if (await act(() => api.put(`/rentals/${id}`, { late_fee: 0 }), 'Verspätung erlassen')) setWaived(id);
   };
 
@@ -249,7 +284,8 @@ export default function Returns() {
     }
   };
 
-  const onScan = async (code) => {
+  /** dmg: bereinigte Schadensangaben bei einem Scan in die Schadensfelder (siehe returnBarcode) */
+  const onScan = async (code, dmg) => {
     if (swap) return swapScan(code);
     // Artikel eines anderen Vertrags, dieser hier ist zurück, aber Geld/Kaution offen → erst fragen, dann buchen
     let asked = false;
@@ -258,7 +294,8 @@ export default function Returns() {
       asked = true;
     }
     try {
-      await returnBarcode(code, asked);
+      // „Korrigieren“ bei der Gebühr: Fokus bleibt im Gebührfeld (returnBarcode setzt ihn), nicht zurück ins Scanfeld
+      if ((await returnBarcode(code, asked, dmg || damage)) === false) return;
     } catch (e) {
       if (e.status === 404) await notReturned(code);
       else toast.error(e);
@@ -287,13 +324,14 @@ export default function Returns() {
 
   const returnOne = async (code) => {
     setBusy(true);
+    let r;
     try {
-      await returnBarcode(code);
+      r = await returnBarcode(code);
     } catch (e) {
       toast.error(e);
     } finally {
       setBusy(false);
-      refocus();
+      if (r !== false) refocus();
     }
   };
 
@@ -360,6 +398,19 @@ export default function Returns() {
   };
   const pay = () => act(() => checked(() => api.post(`/rentals/${rental.id}/pay`, { amount: due, method })), `${fmtMoney(due)} kassiert`);
   const payBack = () => act(() => checked(() => api.post(`/rentals/${rental.id}/pay`, { amount: rental.balance, method })), 'Guthaben erstattet');
+  /** F9, solange für offene Artikel noch Verspätung kommt: Teilbetrag nur nach Rückfrage (Fokus auf „Weiter scannen“) */
+  const payEarly = async () => {
+    const n = open.length;
+    const ok = await confirm({
+      title: refund ? 'Guthaben jetzt erstatten?' : 'Teilbetrag jetzt kassieren?',
+      message: `Für ${n === 1 ? 'den offenen Artikel' : `die ${n} offenen Artikel`} kommt bei Rückgabe noch ${rest ? `≈\u00a0${fmtMoney(rest)} ` : ''}Verspätung dazu.`,
+      ok: refund ? `${fmtMoney(-rental.balance)} jetzt erstatten` : `${fmtMoney(due)} jetzt kassieren`,
+      cancel: 'Weiter scannen',
+      focusCancel: true
+    });
+    if (!ok) return refocus();
+    return refund ? payBack() : pay();
+  };
   const depositBack = () => act(() => api.post(`/rentals/${rental.id}/deposit-return`), 'Kaution zurückgegeben');
 
   /** Alle zurück (F10): bucht ohne Scan – erst die nicht gescannten Teile zeigen, Fokus auf „Abbrechen“ */
@@ -389,9 +440,7 @@ export default function Returns() {
     if (!ok) return refocus();
     setDamage(NO_DMG);
     setSwap(null);
-    const before = rental.late_fee || 0;
-    const nr = await act(() => api.post(`/rentals/${rental.id}/return-all`, waived === rental.id ? { waive_late_fee: true } : {}), 'Alle Artikel zurückgenommen');
-    if (nr && nr.late_fee > before + 0.009) noteLate(nr);
+    await act(() => api.post(`/rentals/${rental.id}/return-all`, waived === rental.id ? { waive_late_fee: true } : {}), 'Alle Artikel zurückgenommen');
   };
 
   const toggleDamage = () => {
@@ -401,7 +450,7 @@ export default function Returns() {
   };
 
   useFKeys({
-    F9: { label: refund ? 'Erstatten' : 'Kassieren', fn: refund ? payBack : pay, disabled: !rental || (due <= 0.009 && !refund) || busy, go: true },
+    F9: { label: refund ? 'Erstatten' : lateSoon ? 'Teilbetrag kassieren' : 'Kassieren', fn: lateSoon ? payEarly : refund ? payBack : pay, disabled: !rental || (due <= 0.009 && !refund) || busy, go: true },
     F10: { label: 'Alle zurück', fn: returnAll, disabled: !rental || !open.length || busy },
     F11: { label: 'Kaution zurück', fn: depositBack, disabled: !depositOpen || !allBack || busy },
     // Start: F12 = Schaden – aber nicht gleich nach „Nächster Kunde“ (doppelt gedrücktes F12); Ausschalten geht immer
@@ -463,8 +512,8 @@ export default function Returns() {
 
   if (!rental) {
     const dateLine = now.toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' });
-    const dueParts = [lists.today.length > 0 && `${lists.today.length} heute fällig`, lists.overdue.length > 0 && `${lists.overdue.length} überfällig`].filter(Boolean);
-    const dueLine = openList ? (dueParts.length ? ` · ${dueParts.join(' · ')}` : ' · nichts mehr fällig') : '';
+    // „überfällig“ zählt schon das Segment daneben – rechts nur, was keinem Segment entspricht (heute fällig)
+    const dueLine = !openList ? '' : lists.today.length ? ` · ${lists.today.length} heute fällig` : lists.overdue.length ? '' : ' · nichts mehr fällig';
     return (
       <div className="theke">
         {/* gleicher Aufbau wie der Start der Theke: EINE Zeile (Feld + Tauschen/Schaden), darunter sofort die offenen Verträge */}
@@ -497,7 +546,7 @@ export default function Returns() {
               </button>
             </div>
           </div>
-          {swap ? <SwapBar swap={swap} onCancel={toggleSwap} /> : damage.on && <DamageBar damage={damage} setDamage={setDamage} toggle={toggleDamage} />}
+          {swap ? <SwapBar swap={swap} onCancel={toggleSwap} /> : damage.on && <DamageBar damage={damage} setDamage={setDamage} toggle={toggleDamage} onScan={onScan} refocus={refocus} />}
 
           <section className="today surface">
             <header className="td-head">
@@ -528,9 +577,8 @@ export default function Returns() {
   // Zuschläge nur benennen – Beträge stehen darunter in der Abrechnung
   const extra = [rental.late_fee > 0 && 'Verspätung', rental.damage_fee > 0 && 'Schaden'].filter(Boolean).join(' und ');
   const extraOnly = due <= (rental.late_fee || 0) + (rental.damage_fee || 0) + 0.009;
-  // Regel wie der Server (lateFeeFor): nach der Kulanzzeit UND an einem späteren Tag als geplant kommt beim Zurückbuchen
-  // Verspätung dazu – der Betrag erst dann, hier nur der Hinweis statt eines grünen „alles bezahlt“ (wie im Vertragsdetail)
-  const lateComing = !allBack && waived !== rental.id && lateFeeComing(rental, now, settings);
+  // Saldo, wie er bei Rückgabe jetzt wäre (gebuchter Saldo + noch kommende Verspätung) – gleich im Vertragsdetail
+  const atReturn = rest ? round2(rental.balance + rest) : null;
   const scanHint = damage.on
     ? 'Artikel MIT SCHADEN scannen …'
     : swap
@@ -585,7 +633,7 @@ export default function Returns() {
             </div>
           )}
           {swap && <SwapBar swap={swap} onCancel={toggleSwap} inline />}
-          {damage.on && <DamageBar damage={damage} setDamage={setDamage} inline />}
+          {damage.on && <DamageBar damage={damage} setDamage={setDamage} onScan={onScan} refocus={refocus} inline />}
 
           {/* Fortschritt nur, solange etwas offen ist – „alles zurück“ sagen dann Kopf und Kasse */}
           {!allBack && (
@@ -629,21 +677,24 @@ export default function Returns() {
 
       <aside className="checkout surface">
         <div className="co-top">
-          <span className={`co-label ${next === 'done' ? 'ok' : ''}`}>{next === 'done' ? <><Check size={16} strokeWidth={2.6} /> Erledigt</> : refund ? 'Guthaben Kunde' : due > 0.009 ? 'Saldo offen' : 'Saldo'}</span>
-          <div className={`co-amount ${due > 0.009 || refund ? '' : 'zero'}`}>{fmtMoney(refund ? -rental.balance : due)}</div>
+          <span className={`co-label ${next === 'done' ? 'ok' : ''}`}>
+            {next === 'done' ? <><Check size={16} strokeWidth={2.6} /> Erledigt</> : atReturn != null ? (atReturn < -0.009 ? 'Guthaben bei Rückgabe jetzt' : SALDO_SOON) : refund ? 'Guthaben Kunde' : due > 0.009 ? 'Saldo offen' : 'Saldo'}
+          </span>
+          <div className={`co-amount ${atReturn != null || due > 0.009 || refund ? '' : 'zero'}`}>{atReturn != null ? `≈\u00a0${fmtMoney(Math.abs(atReturn))}` : fmtMoney(refund ? -rental.balance : due)}</div>
           {/* „alles bezahlt“ grün wie im Vertrag – gleiche Bedingung: nichts offen, kein Guthaben, keine Verspätung im Anmarsch */}
-          <span className={`co-meta ${next === 'done' || (due <= 0.009 && !refund && !lateComing) ? 'ok' : ''}`}>
+          <span className={`co-meta ${next === 'done' || (due <= 0.009 && !refund && !lateSoon) ? 'ok' : ''}`}>
             {next === 'done' ? 'Alles zurück und bezahlt'
-              : due > 0.009 ? (!extra ? (lateComing ? 'zu kassieren · Verspätung folgt beim Scan' : 'bei Rückgabe zu kassieren') : extraOnly ? `Nachzahlung für ${extra}` : `inkl. ${extra}`)
+              : atReturn != null ? LATE_SOON
+              : lateSoon ? `${due > 0.009 ? 'zu kassieren' : refund ? 'Guthaben' : 'bisher bezahlt'} · ${LATE_SOON}`
+              : due > 0.009 ? (!extra ? 'bei Rückgabe zu kassieren' : extraOnly ? `Nachzahlung für ${extra}` : `inkl. ${extra}`)
               : refund ? 'an den Kunden auszuzahlen'
-              : lateComing ? 'bisher bezahlt · Verspätung folgt beim Scan'
               : waived === rental.id ? 'alles bezahlt · Verspätung erlassen'
               : 'alles bezahlt'}
           </span>
         </div>
 
         <div className="co-body scroll-fade">
-          <MoneyRows r={rental} onWaive={waiveLate} busy={busy} />
+          <MoneyRows r={rental} onWaive={waiveLate} busy={busy} late={rest} />
 
           {(due > 0.009 || refund) && (
             <div className="co-sec">
@@ -652,7 +703,8 @@ export default function Returns() {
               <PayMethodPicker value={method} onChange={setMethod} />
               {method === 'bar' && due > 0.009 && (
                 <>
-                  <label className="co-field"><span>Gegeben</span><MoneyInput value={given} placeholder="Betrag" onChange={setGiven} /></label>
+                  {/* Scan ins Feld (wie im Verleih): Betrag bleibt, der Artikel geht ans Scanfeld der Rückgabe */}
+                  <label className="co-field"><span>Gegeben</span><MoneyInput value={given} placeholder="Betrag" onChange={setGiven} onScan={(code) => onScan(code)} /></label>
                   <div className="co-field"><span>Rückgeld</span><b className={`co-change ${change < 0 ? 'bad' : ''}`}>{change == null ? '–' : fmtMoney(change)}</b></div>
                 </>
               )}
@@ -682,36 +734,39 @@ export default function Returns() {
   );
 }
 
-/** offener Vertrag als Zeile der Tagesliste (gleiche Sprache wie „Heute“ auf der Theke) */
-function openRow(r, now) {
-  const at = toDate(r.end_at);
-  const late = at < now;
-  const d = dayDiff(now, at);
-  const bal = r.total - r.paid;
-  return {
-    tone: late ? 'danger' : '',
-    time: fmtTime(r.end_at),
-    // unter der Uhrzeit nur ein anderer Tag („gestern“, „Fr 04.12.“) – „überfällig“ sagen Punkt und Satz
-    when: d === 0 ? '' : dayWord(at, now),
-    name: customerName(r),
-    kind: late ? `Rückgabe überfällig ${since(at, now)}` : `Rückgabe ${until(at, now)}`,
-    detail: [r.contract_no, r.items_out < r.items ? `${r.items_out} von ${r.items} Artikeln offen` : `${r.items_out} Artikel offen`, bal > 0.009 && `${fmtMoney(bal)} offen`].filter(Boolean).join(' · '),
-    phone: r.phone,
-    hotel: r.hotel,
-    action: 'Rücknehmen',
-    icon: Undo2,
-    label: `Rücknehmen ${r.contract_no}`
+/**
+ * Schaden erfassen (nur wenn eingeschaltet): kurzer Hinweis + Felder; am Start zusätzlich „Aus“.
+ * Gewohnte Reihenfolge: Vermerk, Gebühr, dann scannen – landet der Scan noch in einem der Felder, behält das Feld seinen
+ * Wert und der Artikel wird mit genau diesem Vermerk und dieser Gebühr als Schaden zurückgebucht.
+ * Enter von Hand: im Vermerk weiter zur Gebühr, in der Gebühr zurück ins Scanfeld.
+ */
+function DamageBar({ damage, setDamage, toggle, inline, onScan, refocus }) {
+  const guard = useScanGuard();
+  const feeKey = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    refocus();
   };
-}
-
-/** Schaden erfassen (nur wenn eingeschaltet): kurzer Hinweis + Felder; am Start zusätzlich „Aus“ */
-function DamageBar({ damage, setDamage, toggle, inline }) {
+  const noteKey = (e) => {
+    const hit = guard(e);
+    if (hit) {
+      e.preventDefault();
+      const d = { ...damage, note: hit.before };
+      setDamage(d);
+      onScan(hit.code, d);
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.currentTarget.closest('.dmg-bar')?.querySelector('.dmg-fee input')?.focus();
+  };
   return (
     <div className={`dmg-bar ${inline ? 'inline' : ''}`}>
       <AlertTriangle size={17} />
       <span className="dmg-t">Nächster Scan wird als Schaden erfasst</span>
-      <Input placeholder="Was ist kaputt?" value={damage.note} onChange={(e) => setDamage({ ...damage, note: e.target.value })} />
-      <MoneyInput className="dmg-fee" placeholder="Gebühr" ariaLabel="Schadensgebühr" value={damage.fee} onChange={(v) => setDamage({ ...damage, fee: v })} />
+      <Input placeholder="Was ist kaputt?" aria-label="Was ist kaputt?" value={damage.note} onChange={(e) => setDamage({ ...damage, note: e.target.value })} onKeyDown={noteKey} />
+      <MoneyInput className="dmg-fee" placeholder="Gebühr" ariaLabel="Schadensgebühr" value={damage.fee} onChange={(v) => setDamage({ ...damage, fee: v })}
+        onScan={(code, before) => onScan(code, { ...damage, fee: before })} onKeyDown={feeKey} />
       {!inline && <button type="button" className="btn btn-soft" onClick={toggle}>Aus</button>}
     </div>
   );

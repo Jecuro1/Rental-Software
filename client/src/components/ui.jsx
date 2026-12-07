@@ -4,10 +4,15 @@ import { useLocation } from 'react-router-dom';
 import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS, fmtNum, parseNum, numText } from '../lib/format.js';
+import CatIcon from './CatIcon.jsx';
 
-export function Button({ variant = 'default', size, icon: Icon, children, loading, className = '', ...p }) {
+/**
+ * Knopf; loading: Drehsymbol und gesperrt. disabled steht bewusst NACH den übrigen Angaben – ein disabled={false} des
+ * Aufrufers darf die Ladesperre nie aufheben (sonst bucht ein Doppelklick zweimal).
+ */
+export function Button({ variant = 'default', size, icon: Icon, children, loading, disabled, className = '', ...p }) {
   return (
-    <button className={`btn btn-${variant} ${size ? 'btn-' + size : ''} ${className}`} disabled={loading || p.disabled} aria-busy={loading || undefined} {...p}>
+    <button className={`btn btn-${variant} ${size ? 'btn-' + size : ''} ${className}`} {...p} disabled={!!loading || !!disabled} aria-busy={loading || undefined}>
       {loading ? <Loader2 size={16} className="spin" /> : Icon ? <Icon size={size === 'lg' ? 20 : 16} /> : null}
       {children}
     </button>
@@ -115,8 +120,20 @@ export function StatusBadge({ status }) {
   );
 }
 
-/** Kategorie mit Farbpunkt; ist die Farbe unbekannt, ohne Punkt (nie eine „falsche“ Farbe zeigen) */
-export function CategoryChip({ name, color }) {
+/**
+ * Kategorie in Arbeitsmasken: graues Kategorie-Symbol wie in Verleih und Rückgabe – keine bunten Punkte neben den
+ * Statusfarben (rot „ausgebucht“, bernstein „knapp“). dot: farbiger Punkt statt Symbol, nur passend zu farbigen
+ * Diagrammbalken (Statistik); ist die Farbe unbekannt, ohne Punkt (nie eine „falsche“ Farbe zeigen).
+ */
+export function CategoryChip({ name, color, dot }) {
+  if (!dot) {
+    return (
+      <span className="cat-chip with-ico">
+        <CatIcon name={name} size={16} />
+        {name}
+      </span>
+    );
+  }
   return (
     <span className={`cat-chip ${color ? '' : 'no-dot'}`} style={color ? { '--c': color } : undefined}>
       {name}
@@ -160,10 +177,52 @@ export function Empty({ icon: Icon = Info, title, children }) {
 
 /** offene Dialoge in Öffnungsreihenfolge – Esc schließt nur den obersten (z. B. „Neuer Kunde“ über „Neue Reservierung“) */
 const modalStack = [];
+/** Suche Strg+K offen (liegt über Dialogen, gehört aber zur Seite): Sperre der Seite und Tab-Schleife ruhen solange */
+let lockPaused = 0;
 
+/**
+ * Alles hinter dem obersten Dialog sperren (inert): Tab, Enter und Klicks erreichen die Seite dahinter nicht mehr – auch
+ * nicht einen darunterliegenden Dialog. Nach jedem Öffnen/Schließen neu gesetzt; angefasst werden nur selbst gesperrte
+ * Elemente (data-modal-inert), so bleibt die Sperre auch richtig, wenn Dialoge in anderer Reihenfolge schließen.
+ */
+function syncInert() {
+  const top = lockPaused ? null : modalStack.at(-1)?.el;
+  for (const el of document.body.children) {
+    const lock = !!top && el !== top && !el.contains(top);
+    if (lock && !el.inert) {
+      el.inert = true;
+      el.dataset.modalInert = '1';
+    } else if (!lock && el.dataset.modalInert) {
+      el.inert = false;
+      delete el.dataset.modalInert;
+    }
+  }
+}
+
+/** bedienbare Elemente eines Dialogs in Tab-Reihenfolge (sichtbar, nicht gesperrt) */
+const focusables = (root) =>
+  [...root.querySelectorAll('button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')].filter(
+    (el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest('[inert]')
+  );
+
+/**
+ * Dialog. Fokusführung: beim Öffnen bleibt ein Feld mit autoFocus vorn – sonst bekommt der Dialograhmen selbst den Fokus
+ * (bewusst NICHT das erste Feld: ein Scan oder Enter löst dort sonst etwas aus, z. B. Verlängern oder einen geänderten
+ * Barcode). Tab bleibt im Dialog, die Seite dahinter ist gesperrt; beim Schließen geht der Fokus an den Auslöser zurück,
+ * falls er sonst ins Leere fiele (gezielte Fokussierungen der Masken, z. B. ins Scanfeld, gehen vor).
+ */
 export function Modal({ open, onClose, title, children, footer, width = 560 }) {
   const close = useRef(onClose);
   close.current = onClose;
+  const backRef = useRef(null);
+  const boxRef = useRef(null);
+  // Auslöser merken, bevor Felder im Dialog (autoFocus) den Fokus nehmen – Effekte liefen erst danach
+  const prevFocus = useRef(null);
+  const wasOpen = useRef(false);
+  if (open !== wasOpen.current) {
+    if (open) prevFocus.current = document.activeElement;
+    wasOpen.current = open;
+  }
   // Klick daneben schließt erst, wenn der Dialog kurz offen ist: sonst trifft der zweite Klick eines Doppelklicks
   // (der den Dialog geöffnet hat) den Hintergrund und gilt als „Abbrechen“
   const openedAt = useRef(0);
@@ -172,26 +231,68 @@ export function Modal({ open, onClose, title, children, footer, width = 560 }) {
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    const me = {};
+    const me = { el: backRef.current };
+    const prev = prevFocus.current;
     modalStack.push(me);
+    syncInert();
+    // Fokus in den Dialog – erst nach Feldern, die ihn selbst (auch etwas später) nehmen
+    const t = setTimeout(() => {
+      const box = boxRef.current;
+      if (box && modalStack.at(-1) === me && !box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    }, 0);
     const h = (e) => {
-      // schon behandelt (Feld im Dialog, Suche) oder nicht der oberste Dialog → nichts tun
-      if (e.key !== 'Escape' || e.defaultPrevented || modalStack.at(-1) !== me) return;
+      if (modalStack.at(-1) !== me) return;
+      if (e.key === 'Tab') {
+        if (e.defaultPrevented || lockPaused) return;
+        // Tab und Umschalt+Tab bleiben im Dialog (vom letzten zum ersten Element und zurück)
+        const box = boxRef.current;
+        if (!box) return;
+        const els = focusables(box);
+        const a = document.activeElement;
+        const i = els.indexOf(a);
+        if (!els.length) {
+          e.preventDefault();
+          box.focus({ preventScroll: true });
+        } else if (!box.contains(a) || a === box || i < 0) {
+          e.preventDefault();
+          (e.shiftKey ? els.at(-1) : els[0]).focus();
+        } else if (!e.shiftKey && i === els.length - 1) {
+          e.preventDefault();
+          els[0].focus();
+        } else if (e.shiftKey && i === 0) {
+          e.preventDefault();
+          els.at(-1).focus();
+        }
+        return;
+      }
+      // schon behandelt (Feld im Dialog, Suche) → nichts tun
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       close.current?.();
     };
     window.addEventListener('keydown', h);
     return () => {
+      clearTimeout(t);
       window.removeEventListener('keydown', h);
       const i = modalStack.indexOf(me);
       if (i >= 0) modalStack.splice(i, 1);
+      syncInert();
+      // Fokus zurück an den Auslöser – nur wenn er sonst auf <body> fiele und der Auslöser noch bedienbar ist
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (a && a !== document.body) return;
+        if (!prev?.isConnected || prev === document.body || prev.closest('[inert]')) return;
+        const top = modalStack.at(-1)?.el;
+        if (top && !top.contains(prev)) return;
+        prev.focus?.({ preventScroll: true });
+      }, 0);
     };
   }, [open]);
   if (!open) return null;
   // direkt in <body>: Scrollbereiche mit Fade (Maske) würden den Dialog sonst mit abschneiden
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 450 && onClose?.()}>
-      <div className="modal" style={{ maxWidth: width }}>
+    <div ref={backRef} className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 450 && onClose?.()}>
+      <div ref={boxRef} className="modal" style={{ maxWidth: width }} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1}>
         <header className="modal-head">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Schließen">
@@ -204,6 +305,28 @@ export function Modal({ open, onClose, title, children, footer, width = 560 }) {
     </div>,
     document.body
   );
+}
+
+/**
+ * Für die Suche Strg+K: sie liegt über einem offenen Dialog, gehört aber zur Seite (die hinter dem Dialog gesperrt ist).
+ * active: solange die Suche selbst zu sehen ist, ruhen Sperre und Tab-Schleife des Dialogs.
+ */
+export function usePauseModalLock(active = true) {
+  useEffect(() => {
+    if (!active) return;
+    lockPaused++;
+    syncInert();
+    return () => {
+      lockPaused--;
+      syncInert();
+      // Suche zu, Dialog noch offen: Fokus zurück in den Dialog (das Suchfeld ist weg)
+      setTimeout(() => {
+        const box = modalStack.at(-1)?.el?.querySelector('.modal');
+        const a = document.activeElement;
+        if (box && (!a || a === document.body || a.closest('[inert]'))) box.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [active]);
 }
 
 export function Tabs({ tabs, value, onChange }) {
@@ -300,11 +423,61 @@ export const useToast = () => useContext(ToastCtx);
 
 /* ---------------- Betragsfeld ---------------- */
 
+/* ---------------- Scanner in Eingabefeldern erkennen ---------------- */
+
+/**
+ * Barcode-Scanner in Eingabefeldern erkennen (Namen, Maße, Beträge, Schadensvermerk): ein Scanner „tippt“ seine Zeichen in
+ * wenigen Millisekunden und schickt gleich danach Enter – ohne diese Prüfung landete z. B. ein Scan nach „30“ im Feld
+ * Schadensgebühr als „301008“. Mindestens 4 Zeichen mit je < 40 ms Abstand, Enter < 80 ms danach; von Hand schafft das
+ * niemand, gehaltene Tasten (Wiederholung) zählen nicht. Aufruf in onKeyDown; bei Enter → { code, before } oder null
+ * (before = Feldwert vor dem ersten gescannten Zeichen).
+ */
+export function useScanGuard() {
+  const seq = useRef([]);
+  return (e) => {
+    const now = performance.now();
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      const last = seq.current.at(-1);
+      if (!last || now - last.t > 40 || last.el !== e.target) seq.current = [];
+      seq.current.push({ t: now, ch: e.key, before: e.target.value, el: e.target });
+      return null;
+    }
+    if (e.key !== 'Enter') {
+      seq.current = [];
+      return null;
+    }
+    const q = seq.current;
+    seq.current = [];
+    return q.length >= 4 && q.at(-1).el === e.target && now - q.at(-1).t < 80 ? { code: q.map((x) => x.ch).join(''), before: q[0].before } : null;
+  };
+}
+
+/**
+ * onKeyDown für Zahlenfelder (Betrag, Prozent): Scan erkannt → Feld zurück auf den Wert davor; mit onScan(code, before)
+ * geht der Code an das Scanziel der Maske, sonst nur ein tiefer Ton (nichts landet unbemerkt als Betrag im Feld).
+ */
+function useNumberScanKey(onChange, onScan, onKeyDown) {
+  const guard = useScanGuard();
+  return (e) => {
+    const hit = guard(e);
+    if (hit) {
+      e.preventDefault();
+      onChange(hit.before);
+      if (onScan) onScan(hit.code, hit.before);
+      else beep(440, 160);
+      return;
+    }
+    onKeyDown?.(e);
+  };
+}
+
 /**
  * Betragsfeld mit Komma („361,00“) – Textfeld statt type="number" (sonst verschluckt der Browser je nach Sprache das Komma).
  * Beim Verlassen sauber formatiert; gelesen wird mit parseNum. className: Zusatzklasse des Rahmens (z. B. 'money-big', 'dmg-fee').
+ * onScan(code, before): Scan ins Feld (Scanner-Folge + Enter) → Feld behält seinen Wert, der Code geht an die Maske.
  */
-export function MoneyInput({ value, onChange, placeholder, ariaLabel, className = '', inputClassName = '', autoFocus, disabled }) {
+export function MoneyInput({ value, onChange, placeholder, ariaLabel, className = '', inputClassName = '', autoFocus, disabled, onScan, onKeyDown }) {
+  const onKey = useNumberScanKey(onChange, onScan, onKeyDown);
   return (
     <span className={`money-in ${className}`}>
       <i>€</i>
@@ -320,6 +493,7 @@ export function MoneyInput({ value, onChange, placeholder, ariaLabel, className 
         disabled={disabled}
         onFocus={(e) => e.target.select()}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKey}
         onBlur={(e) => {
           // nur echte Eingaben umformatieren – ein unverändert verlassenes Vorgabefeld folgt weiter dem Betrag
           const t = e.target.value.trim();
@@ -335,11 +509,13 @@ export function MoneyInput({ value, onChange, placeholder, ariaLabel, className 
  * der Browser je nach Sprache das Komma („7,5“ → 75 %), und Mausrad oder Pfeiltasten verstellen den Wert unbemerkt.
  * value: Zahl oder Getipptes (Zahl wird deutsch gezeigt), onChange liefert den Text; gelesen wird mit parsePct.
  * bare: nur das Feld ohne „%“ darin (z. B. Kasse des Verleihs, dort steht das „%“ daneben).
+ * onScan(code, before): Scan ins Feld → Wert bleibt, der Code geht an die Maske (wie MoneyInput).
  */
-export const PercentInput = forwardRef(function PercentInput({ value, onChange, bare, className = '', inputClassName = '', ...p }, ref) {
+export const PercentInput = forwardRef(function PercentInput({ value, onChange, bare, className = '', inputClassName = '', onScan, onKeyDown, ...p }, ref) {
+  const onKey = useNumberScanKey(onChange, onScan, onKeyDown);
   const field = (
     <Input ref={ref} type="text" inputMode="decimal" autoComplete="off" className={inputClassName} value={numText(value)}
-      onFocus={(e) => e.target.select()} onChange={(e) => onChange(e.target.value)} {...p} />
+      onFocus={(e) => e.target.select()} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} {...p} />
   );
   return bare ? field : <span className={`unit-in ${className}`}>{field}<i>%</i></span>;
 });

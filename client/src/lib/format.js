@@ -48,10 +48,16 @@ export function daysBetween(a, b) {
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 /** Geldbetrag für Eingabefelder: 361 → „361,00“ */
 export const fmtNum = (n) => (Number(n) || 0).toFixed(2).replace('.', ',');
-/** Eingabe mit Komma oder Punkt → Zahl („361,00“, „1.234,50“, „361.5“, „-12,50“); unlesbar → 0 */
+/**
+ * Eingabe mit Komma oder Punkt → Zahl („361,00“, „1.234,50“, „361.5“, „-12,50“); unlesbar → 0.
+ * Punkt ohne Komma in Dreiergruppen ist der österreichische Tausenderpunkt: „1.000“ → 1000, „12.500“ → 12500
+ * (nicht € 1,00). „361.5“, „12.50“ und „0.500“ bleiben Dezimalzahlen. Zahlen (z. B. vom Server) bleiben, wie sie sind.
+ */
 export function parseNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   let s = String(v ?? '').trim().replace(/[\s€]/g, '');
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^[+-]?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
   const n = Number(s);
   return Number.isFinite(n) ? n : 0;
 }
@@ -85,8 +91,12 @@ export const condWarn = (a) => !!a.condition && !['neu', 'sehr gut', 'gut'].incl
 export const articleLabel = (a) =>
   [a.brand, a.model, a.length_cm ? `${a.length_cm} cm` : null, a.size].filter(Boolean).join(' · ');
 
+/**
+ * Zustand → [Text, Farbe]. Normalzustand (Artikel verfügbar, Reservierung bestätigt) grau – Farbe nur für Abweichungen:
+ * verliehen Akzent, Service/Teilrückgabe bernstein, Defekt/Nicht erschienen rot (sonst wäre jede Listenzeile bunt)
+ */
 export const STATUS = {
-  available: ['Verfügbar', 'green'],
+  available: ['Verfügbar', 'gray'],
   rented: ['Verliehen', 'blue'],
   reserved: ['Reserviert', 'violet'],
   service: ['Service', 'amber'],
@@ -98,7 +108,7 @@ export const STATUS = {
   closed: ['Abgeschlossen', 'green'],
   cancelled: ['Storniert', 'gray'],
   open: ['Offen', 'amber'],
-  confirmed: ['Bestätigt', 'blue'],
+  confirmed: ['Bestätigt', 'gray'],
   picked_up: ['Abgeholt', 'green'],
   no_show: ['Nicht erschienen', 'red'],
   received: ['Angenommen', 'gray'],
