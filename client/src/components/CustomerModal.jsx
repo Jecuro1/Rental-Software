@@ -163,6 +163,7 @@ export default function CustomerModal({ open, customer, onClose, onSaved }) {
   };
 
   saveRef.current = save;
+  const badDisc = discountProblem(c.discount_percent);
 
   return (
     <Modal
@@ -172,10 +173,11 @@ export default function CustomerModal({ open, customer, onClose, onSaved }) {
       width={800}
       footer={
         <>
-          {badDate && <span className="foot-note warn">{DATE_HINT}</span>}
+          {/* unlesbares Datum oder Stammrabatt außerhalb 0–100 %: Hinweis und Speichern gesperrt – wie „Vertrag anpassen“ und Stammdaten */}
+          {badDate ? <span className="foot-note warn">{DATE_HINT}</span> : badDisc && <span className="foot-note warn">{badDisc}</span>}
           <div className="grow" />
           <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" loading={busy} disabled={badDate} onClick={save} title="Speichern (F9)">Speichern</Button>
+          <Button variant="primary" loading={busy} disabled={badDate || !!badDisc} onClick={save} title="Speichern (F9)">Speichern</Button>
         </>
       }
     >

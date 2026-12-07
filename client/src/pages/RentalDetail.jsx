@@ -223,7 +223,8 @@ export default function RentalDetail() {
             <span className="co-label">{bal < -0.009 ? 'Guthaben Kunde' : bal > 0.009 ? 'Saldo offen' : 'Saldo'}</span>
             <div className={`co-amount ${Math.abs(bal) > 0.009 ? '' : 'zero'}`}>{fmtMoney(Math.abs(bal))}</div>
             <span className={`co-meta ${Math.abs(bal) <= 0.009 && !lateComing ? 'ok' : ''}`}>
-              {Math.abs(bal) > 0.009 ? (bal < 0 ? 'an den Kunden auszuzahlen' : 'noch zu kassieren') : lateComing ? 'bisher bezahlt · Verspätung folgt bei Rückgabe' : 'alles bezahlt'}
+              {/* Verspätung im Anmarsch auch bei offenem Saldo nennen (wie die Rückgabe) – sonst wirkt der Betrag endgültig */}
+              {Math.abs(bal) > 0.009 ? (bal < 0 ? 'an den Kunden auszuzahlen' : lateComing ? 'zu kassieren · Verspätung folgt bei Rückgabe' : 'noch zu kassieren') : lateComing ? 'bisher bezahlt · Verspätung folgt bei Rückgabe' : 'alles bezahlt'}
             </span>
           </div>
           <div className="co-body scroll-fade">

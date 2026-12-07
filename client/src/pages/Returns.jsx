@@ -634,7 +634,7 @@ export default function Returns() {
           {/* „alles bezahlt“ grün wie im Vertrag – gleiche Bedingung: nichts offen, kein Guthaben, keine Verspätung im Anmarsch */}
           <span className={`co-meta ${next === 'done' || (due <= 0.009 && !refund && !lateComing) ? 'ok' : ''}`}>
             {next === 'done' ? 'Alles zurück und bezahlt'
-              : due > 0.009 ? (!extra ? 'bei Rückgabe zu kassieren' : extraOnly ? `Nachzahlung für ${extra}` : `inkl. ${extra}`)
+              : due > 0.009 ? (!extra ? (lateComing ? 'zu kassieren · Verspätung folgt beim Scan' : 'bei Rückgabe zu kassieren') : extraOnly ? `Nachzahlung für ${extra}` : `inkl. ${extra}`)
               : refund ? 'an den Kunden auszuzahlen'
               : lateComing ? 'bisher bezahlt · Verspätung folgt beim Scan'
               : waived === rental.id ? 'alles bezahlt · Verspätung erlassen'
@@ -647,7 +647,8 @@ export default function Returns() {
 
           {(due > 0.009 || refund) && (
             <div className="co-sec">
-              <div className="co-sec-l">{refund ? 'Erstattung' : extra ? 'Nachzahlung' : 'Zahlung'} · Zahlart</div>
+              {/* „Nachzahlung“ nur, wenn allein Zuschläge offen sind (wie der Text oben) – sonst ist es die normale Zahlung inkl. Zuschlag */}
+              <div className="co-sec-l">{refund ? 'Erstattung' : extra && extraOnly ? 'Nachzahlung' : 'Zahlung'} · Zahlart</div>
               <PayMethodPicker value={method} onChange={setMethod} />
               {method === 'bar' && due > 0.009 && (
                 <>
