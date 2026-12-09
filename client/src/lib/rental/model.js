@@ -423,3 +423,63 @@ export function rowFlags(item, rental, reissued) {
   const again = !!reissued && (reissued instanceof Set ? reissued.has(item?.id) : [].concat(reissued).includes(item?.id));
   return { swapped, damage, reissued: again };
 }
+
+/** Vorname für Chips, Raster und Unterleiste („Max Müller“ → „Max“; „Person 2“ bleibt) */
+export const firstName = (n) => {
+  const t = String(n || '').trim();
+  return /^Person \d+$/.test(t) ? t : t.split(/\s+/)[0];
+};
+
+/**
+ * Kürzel der Personen-Chips (DESIGN §2.15): ein Buchstabe; teilen sich zwei Personen den Anfangsbuchstaben, bekommen sie
+ * zwei („Ma“/„Mi“). Namenlose Personen und Platzhalter heißen „P“ bzw. bei mehreren „P2“, „P3“ (Platz in der Gruppe).
+ */
+export function personInitials(persons) {
+  const base = persons.map((p, k) => {
+    const n = firstName(p?.name);
+    const anon = !n || /^Person \d+$/.test(n);
+    return { one: anon ? 'P' : n.charAt(0).toLocaleUpperCase('de'), two: anon ? `P${k + 1}` : n.charAt(0).toLocaleUpperCase('de') + n.slice(1, 2).toLocaleLowerCase('de') };
+  });
+  return base.map((b, k) => (base.some((o, j) => j !== k && o.one === b.one) ? b.two : b.one));
+}
+
+/**
+ * Welche Personen die Chip-Reihe zeigt (DESIGN §2.15, J8) – ohne Breiten zu messen, nur aus Zahlen der Dichte:
+ *   max     höchstens so viele Chips (L 4, S 3); bei mehr Personen bleiben max−1 Plätze und ein Knopf „+n ▾“.
+ *           Die gewählte Person ist immer sichtbar (sie rückt in den letzten Platz).
+ *   budget  Breite der Reihe in px; base(k) = Breite des Chips nur mit Kürzel, extra(k) = Mehrbreite mit Vornamen
+ *           (Schätzung), more = „+n“-Knopf, gap = Abstand.
+ * Den Vornamen zeigt immer die gewählte Person, die übrigen der Reihe nach, solange die Schätzung ins Budget passt.
+ * Ergebnis: { chips: [{ idx, named }], hidden: Zahl der Personen im „+n“ }.
+ */
+export function chipLayout(n, active, { max, budget, more, gap, base, extra }) {
+  if (!n) return { chips: [], hidden: 0 };
+  const a = Math.min(Math.max(0, active), n - 1);
+  let idx = [...Array(n).keys()];
+  if (n > max) {
+    const slots = Math.max(1, max - 1);
+    idx = idx.slice(0, slots);
+    if (a >= slots) idx[slots - 1] = a;
+  }
+  const hidden = n - idx.length;
+  let used = idx.reduce((t, k) => t + base(k), 0) + (idx.length - 1) * gap + (hidden ? more + gap : 0) + extra(a);
+  const named = new Set([a]);
+  for (const k of idx) {
+    if (named.has(k) || used + extra(k) > budget) continue;
+    used += extra(k);
+    named.add(k);
+  }
+  return { chips: idx.map((k) => ({ idx: k, named: named.has(k) })), hidden };
+}
+
+/**
+ * Vorschlag nach einer Rückgabe (SPEC §2.2): Person rp des zurückgebuchten Altvertrags, wenn sie noch nicht in der Gruppe
+ * ist – nicht die Person des Kunden selbst (isSelfName) und keine Entwurfsperson mit gleichem Namen (nameKey). Sonst null.
+ */
+export function suggestPersonAfterReturn(state, rp, customer) {
+  const k = nameKey(rp?.name);
+  if (!k || /^person \d+$/.test(k)) return null;
+  if (customer && isSelfName(customer, rp.name)) return null;
+  if ((state?.persons || []).some((p) => nameKey(p.name) === k)) return null;
+  return rp;
+}

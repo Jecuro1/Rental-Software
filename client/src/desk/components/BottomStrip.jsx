@@ -10,6 +10,7 @@ import { fmtNum, fmtMoney } from '../../lib/format.js';
 import { Popover } from '../../components/ui.jsx';
 import { UniResults } from '../../components/UniSearch.jsx';
 import { useMedia } from '../../lib/hooks.js';
+import { firstName } from '../../lib/rental/model.js';
 
 export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Verleih scannen – oder Namen tippen';
 /** kurze Fassung für schmale Bildschirme (S), damit der Text nicht abgeschnitten wird */
@@ -90,7 +91,7 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         {scan}
       </div>
       <div className="dk-bx dk-bx-z">
-        <div className="dk-bl"><span>Z-Wert · Sohle · Stock</span>{z.name ? <b className="dk-bl-who">{z.name}</b> : null}</div>
+        <div className="dk-bl"><span>Z-Wert · Sohle · Stock</span>{z.name ? <b className="dk-bl-who" title={z.name}>{firstName(z.name)}</b> : null}</div>
         <output className="dk-z" aria-label="Z-Wert / Sohle / Stock">
           {z.none ? (
             <span className="dk-znote">kein Z-Wert nötig{z.cat ? <> · {z.cat}</> : null}</span>

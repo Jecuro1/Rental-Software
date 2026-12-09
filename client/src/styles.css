@@ -1968,10 +1968,10 @@ output.dk-in .dk-lock { position: static; margin-left: auto; flex: none; }
 .dk-in.w-zip { flex: 0 0 64px; width: 64px; font-variant-numeric: tabular-nums; }
 .dk-in.w-cc { flex: 0 0 58px; width: 58px; }
 .dk-in.w-date { flex: 0 0 104px; width: 104px; font-variant-numeric: tabular-nums; }
+.dk-in.w-date::placeholder { font-size: 12.5px; } /* „TT.MM.JJJJ“ ganz sichtbar */
 .dk-in.w-dep { flex: 0 0 104px; width: 104px; }
 .dk-in.w-num { width: 100%; text-align: right; padding-right: 9px; font-variant-numeric: tabular-nums; }
-.dk-in.w-year { flex: 0 0 64px; width: 64px; font-variant-numeric: tabular-nums; text-align: right; }
-.dk-in.w-year::placeholder { color: transparent; } /* bei L steht „Jg.“ davor */
+.dk-in.w-year { flex: 0 0 75px; width: 75px; padding-left: 27px; padding-right: 7px; font-variant-numeric: tabular-nums; text-align: right; }
 .dk-in.w-din { flex: 0 0 58px; width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
 .dk-in.w-days { flex: 0 0 46px; width: 46px; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; padding: 0 4px; }
 .dk-in.w-skill { flex: 0 0 58px; width: 58px; }
@@ -1994,6 +1994,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 }
 .dk-ib:hover { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
 .dk-ib:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
+/* Angebot (offene Reservierung des Kunden): Nummer als Akzent-Platzhalter, Übernehmen-Knopf getönt – kein grauer „gesperrter“ Wert */
+.dk-in.has-offer::placeholder { color: var(--accent-ink); opacity: 0.75; }
+.dk-ib.offer { background: var(--accent-soft); color: var(--accent-ink); }
+.dk-ib.offer:hover { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
 .dk-ib.sm { width: 22px; height: 22px; border-radius: 6px; background: transparent; color: var(--muted); }
 .dk-ib.sm:hover { background: var(--field); box-shadow: none; }
 .dk-ib[aria-disabled='true'] { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
@@ -2030,32 +2034,68 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk .dk-pct > i { right: 8px; font-size: var(--dk-fs-xs); }
 .dk .dk-pct.is-warn .input { box-shadow: 0 0 0 1.5px var(--warn); }
 
-/* Gruppe (G3) */
+/* Kaution Betrag: Vorschlag als Angebot (Platzhalter in Akzentfarbe) + Übernehmen-Knopf rechts im Feld */
+.dk-dep-amt { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+.dk-dep-amt > .dk-money { flex: 1 1 0; }
+.dk .dk-dep-amt .input.has-offer { padding-right: 30px; }
+.dk-dep-amt .input.has-offer::placeholder { color: var(--accent-ink); opacity: 0.75; }
+.dk-sugg {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-grid; place-items: center;
+  width: 22px; height: calc(var(--dk-fh) - 10px); padding: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
+}
+.dk-sugg:hover { background: var(--accent-fill); color: var(--on-accent); }
+.dk-sugg:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
+/* Gruppe (G3): Kopf „Person n von m“ + Entfernen/Hinzufügen, Chip-Reihe ‹ Chips +n › (DESIGN §2.15) */
+.dk-gh .dk-gh-del { width: 24px; height: 24px; }
+.dk-gh .dk-gh-del:hover:not([aria-disabled='true']) { background: var(--danger-soft); color: var(--danger); }
+.dk-gh .dk-gh-add svg { flex: none; }
 .dk-chips { display: flex; align-items: center; gap: 4px; min-width: 0; height: var(--dk-fh); }
-.dk-chiprow { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
+.dk-chiprow { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.dk-chips > .dk-ib:last-child { margin-left: auto; }
 .dk-chip {
-  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: var(--dk-fh); padding: 0 9px 0 5px;
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: var(--dk-fh); padding: 0 9px 0 4px;
   border-radius: calc(var(--dk-fh) / 2); background: var(--field); color: var(--text-2); font-size: var(--dk-fs-s); font-weight: 550; white-space: nowrap;
 }
+.dk-chip.ini { flex: none; position: relative; padding: 0 10px 0 4px; }
+.dk-chip.ini:not(:has(.dk-chip-c)) { padding: 0 4px; }
 .dk-chip:hover { color: var(--text); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-2); }
 .dk-chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-.dk-chip-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dk-chip-c { font-size: 12px; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-.dk-chip[aria-pressed='true'] .dk-chip-c { color: var(--accent-ink); opacity: 0.75; }
+.dk-chip-n { min-width: 0; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
+/* Zahl der neuen Positionen: hinter dem Vornamen; am Chip nur mit Kürzel als Plakette rechts oben – wird nie gekürzt */
+.dk-chip-c { flex: none; font-size: 12px; color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
+.dk-chip.ini .dk-chip-c {
+  position: absolute; top: 2px; right: 1px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
+  background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--line-2); font-size: 10px; line-height: 15px; text-align: center;
+}
+.dk-chip[aria-pressed='true'] .dk-chip-c { color: var(--accent-ink); }
+.dk-chip.ini[aria-pressed='true'] .dk-chip-c { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .dk-ini {
   flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
   background: var(--track); color: var(--text-2); font-size: 11px; font-weight: 700; line-height: 1;
 }
-.dk-chip .dk-ini { width: 22px; height: 22px; }
+.dk-chip .dk-ini { width: 22px; height: 22px; letter-spacing: -0.02em; }
 .dk-chip[aria-pressed='true'] .dk-ini { background: var(--accent-fill); color: var(--on-accent); }
 .dk-chip-none { font-size: var(--dk-fs-s); color: var(--placeholder); padding-left: 6px; }
-.dk-chip-add {
-  flex: none; display: inline-grid; place-items: center; width: var(--dk-fh); height: var(--dk-fh); border-radius: 50%;
-  color: var(--accent-ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
-  background-image: none; border: 0;
+/* „+n ▾“: weitere Personen (Popover mit Name, Jahrgang, Zahl) */
+.dk-chip-more {
+  flex: none; display: inline-flex; align-items: center; gap: 2px; height: var(--dk-fh); padding: 0 7px 0 9px; border-radius: calc(var(--dk-fh) / 2);
+  background: transparent; color: var(--text-2); font-size: var(--dk-fs-s); font-weight: 650; box-shadow: inset 0 0 0 1px var(--line-2); font-variant-numeric: tabular-nums;
 }
-.dk-chip-add:hover { background: var(--accent-soft); }
-.dk-chip-add[aria-disabled='true'] { color: var(--faint); box-shadow: inset 0 0 0 1px var(--line-2); background: transparent; cursor: default; }
+.dk-chip-more:hover, .dk-chip-more[aria-expanded='true'] { background: var(--hover); color: var(--text); }
+.dk-chip-more svg { color: var(--muted); }
+.dk-chips .pop-anchor { display: flex; flex: none; }
+.dk-pplist .menu-row { gap: 10px; }
+.dk-pplist .menu-row[aria-current] { background: var(--sel); font-weight: 600; }
+.dk-pplist .menu-row .dk-ini { width: 22px; height: 22px; }
+.dk-pplist .menu-row[aria-current] .dk-ini { background: var(--accent-fill); color: var(--on-accent); }
+.dk-pp-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-pp-m { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dk-pp-c { flex: none; min-width: 18px; text-align: right; font-size: 12.5px; font-weight: 650; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.dk-pplist .menu-row svg { color: var(--accent-ink); }
+.dk-pp-x { flex: none; width: 14px; }
+/* Jahrgang mit „Jg.“ im Feld (spart die Beschriftung daneben – der Name der Person bekommt den Platz) */
+.dk-pre { position: relative; flex: none; display: flex; }
+.dk-pre > .dk-u { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; z-index: 1; }
 .dk-zv {
   flex: none; display: inline-flex; align-items: center; gap: 5px; height: var(--dk-fh); padding: 0 9px; border-radius: var(--dk-r-f);
   background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -2540,27 +2580,38 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-tool { padding: 0 9px; gap: 6px; }
   .dk-form { padding: 8px 0 10px; }
   .dk-gh { height: 18px; margin-bottom: 5px; }
-  .dk-gh .dk-long { display: none; } /* Kaution-Vorschlag: nur der Betrag, Text im title */
   .dk-in { padding: 0 7px; }
   .dk-r { gap: 6px; }
   .dk-fx { gap: 5px; }
   .dk-mini { height: 22px; padding: 0 7px; }
-  .dk-in.w-zip { flex-basis: 52px; width: 52px; }
+  .dk-in.w-zip { flex-basis: 47px; width: 47px; padding: 0 4px; text-align: center; }
   .dk-in.w-cc { flex-basis: 46px; width: 46px; }
   .dk-in.w-date { flex-basis: 88px; width: 88px; }
   .dk-in.w-dep { flex-basis: 68px; width: 68px; }
   .dk .dk-money .input { padding-left: 18px; padding-right: 6px; }
   .dk .dk-money > i { left: 7px; }
-  .dk-in.w-year { flex-basis: 50px; width: 50px; }
+  .dk-in.w-year { flex-basis: 64px; width: 64px; padding-left: 23px; padding-right: 4px; }
+  .dk-pre > .dk-u { left: 6px; }
   .dk-in.w-skill { flex-basis: 52px; width: 52px; }
   .dk-in.w-din { flex-basis: 46px; width: 46px; }
   .dk-in.w-days { flex-basis: 36px; width: 36px; }
   .dk-qd { width: 32px; }
-  .dk-chip { padding: 0 7px 0 4px; gap: 5px; }
+  .dk-chip { padding: 0 8px 0 4px; gap: 5px; }
+  .dk-chip.ini { padding: 0 9px 0 4px; }
+  .dk-chip.ini:not(:has(.dk-chip-c)) { padding: 0 4px; }
   .dk-chip .dk-ini { width: 18px; height: 18px; font-size: 10px; }
+  .dk-chip-n { max-width: 60px; }
+  .dk-chip-c { font-size: 11.5px; }
+  .dk-chip.ini .dk-chip-c { top: 0; right: 0; min-width: 14px; height: 14px; line-height: 14px; font-size: 9.5px; }
+  .dk-chip-more { padding: 0 5px 0 7px; }
+  .dk-gh .dk-gh-del { width: 22px; height: 22px; }
+  .dk-gh .dk-gh-add { width: 22px; padding: 0; justify-content: center; }
   /* Einheiten als Suffix im Feld */
   .dk-unit > .dk-u { position: absolute; right: 5px; pointer-events: none; font-size: 10.5px; }
   .dk-unit > .dk-in.w-num { padding-left: 5px; padding-right: 21px; }
+  /* breite Einheiten: 3 px Luft zwischen Zahl und Einheit („265 mm“, „160 cm“) – EU und kg bleiben, damit „42,5“ Platz hat */
+  .dk-unit[data-u='mm'] > .dk-in.w-num { padding-right: 25px; }
+  .dk-unit[data-u='cm'] > .dk-in.w-num { padding-right: 24px; }
   .dk-pole { display: none; }
   .dk-tile { gap: 7px; padding: 0 6px 0 7px; }
   .dk-tile-ico { width: 20px; height: 20px; border-radius: 6px; }
@@ -2617,14 +2668,16 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-grp:nth-child(4) { --dk-lab: 60px; }
   .dk-qd { width: 28px; }
   .dk-in.w-days { flex-basis: 32px; width: 32px; }
-  /* Gruppe: Personenwahl über Chips und Strg+↑/↓, Pfeile entfallen; „Jg.“ steht als Platzhalter im Feld */
-  .dk-chips > .dk-ib.sm, .dk-jg { display: none; }
-  .dk-in.w-year::placeholder { color: var(--placeholder); }
   /* Kunde: Geburtsdatum nur bei L (Kundenakte zeigt es immer) */
   .dk-geb { display: none; }
   /* Reservierungsliste gibt es bei S nur über die Kachel „Reservierungen“ – die Nummer bleibt ungekürzt */
   .dk-res-list { display: none; }
-  .dk-in.w-cc { flex-basis: 48px; width: 48px; }
+  /* Staat: nur der Ländercode mit kleinem Pfeil – der Ort bekommt den Platz („München“, „Innsbruck“ ungekürzt) */
+  .dk-in.w-cc { flex-basis: 38px; width: 38px; padding: 0 12px 0 6px; background-size: 10px; background-position: right 3px center; }
+  select.dk-in.w-cc.is-changed { background-size: auto, 10px; background-position: 0 0, right 3px center; }
+  /* Kautionsvorschlag im schmalen Betragsfeld: ohne „€“, damit der Vorschlag ungekürzt neben dem Knopf steht */
+  .dk-dep-amt:has(.dk-sugg) .money-in > i { visibility: hidden; }
+  .dk .dk-dep-amt .input.has-offer { padding-left: 4px; padding-right: 28px; }
   .dk-in.w-dep { flex-basis: 74px; width: 74px; padding-left: 6px; }
   /* Auswahlfelder: schmaler Pfeil, damit „AT“, „Ausweis“ und Stufen ungekürzt bleiben */
   select.dk-in { padding-right: 17px; background-position: right 5px center; }
@@ -2641,13 +2694,14 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   /* Unterleiste: „davon“ und „Verspätung“ entfallen, die Beträge bleiben ungekürzt (Volltext im title) */
   .dk-s-hide { display: none; }
   .dk-s-only { display: inline; }
-  /* Reservierung: die Nummer braucht die ganze Zeile – die Beschriftung bleibt nur für Screenreader, der Knopf heißt kurz „Lösen“ */
-  .dk-r.dk-r-res { grid-template-columns: minmax(0, 1fr); }
-  .dk-r-res > .dk-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Reservierung: kurze Beschriftung „Res.“ in eigener schmaler Spalte, damit die Nummer ganz passt; „Lösen“ als Symbol,
+     das Schloss entfällt hier (der Lösen-Knopf zeigt die Übernahme schon) */
+  .dk-r.dk-r-res { grid-template-columns: 30px minmax(0, 1fr); }
   .dk-r-res .dk-mini { width: var(--dk-fh); padding: 0; justify-content: center; }
+  .dk-r-res .dk-lock { display: none; }
+  .dk-r-res .dk-ro-wrap > .dk-in { padding-right: 7px; }
   .dk-ro-wrap > .dk-in { padding-right: 22px; }
   .dk-lock { right: 7px; }
-  .dk-in.w-year { padding: 0 5px; }
   .dk-days-t { margin-left: 2px; }
 }
 @media (hover: none) { .dk-rowact { color: var(--muted); } }

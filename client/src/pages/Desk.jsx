@@ -25,7 +25,7 @@ import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
 import { isoDay, toDate } from '../lib/when.js';
-import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental } from '../lib/rental/model.js';
+import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental, applyArticle, moveItem, suggestPersonAfterReturn } from '../lib/rental/model.js';
 import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
@@ -623,6 +623,49 @@ export default function Desk() {
     say('bad', typeof text === 'string' ? text : '');
   };
 
+  /**
+   * Vorschlag nach Rückgabe (SPEC §2.2): Person eines eigenen Altvertrags, deren Position eben zurückgebucht wurde und die
+   * nicht in der Gruppe ist. Gilt genau für den nächsten Scan (takeSuggest leert ihn) und nur beim selben Kunden.
+   */
+  const suggestRef = useRef(null);
+  const takeSuggest = () => {
+    const x = suggestRef.current;
+    suggestRef.current = null;
+    return x;
+  };
+  const rememberReturn = (res) => {
+    const cur = dRef.current.sRef.current;
+    const mine = !!cur.customer && res.own && res.rental?.customer_id === cur.customer.id;
+    const rp = mine ? res.rental.persons?.find((x) => x.id === res.item?.person_id) : null;
+    const sug = rp ? suggestPersonAfterReturn(cur, rp, cur.customer) : null;
+    suggestRef.current = sug ? { rp: sug, customerId: cur.customer.id } : null;
+  };
+  /** nach Fall f: Artikel liegt bei der Kundenperson und eben kam ein Gerät von X zurück → Hinweisband „Für X?“ */
+  const offerSuggest = (a, idx, before, sug) => {
+    const D = dRef.current;
+    if (!sug || !before.customer || before.customer.blocked || sug.customerId !== before.customer.id || hasArticle(before, a.id)) return;
+    const ps = applyArticle(before, a, idx ?? before.active).persons;
+    const at = ps ? ps.findIndex((p) => p.items.some((x) => x.id === a.id)) : -1;
+    if (at < 0 || !ps[at].is_customer) return;
+    const { rp } = sug;
+    D.setNote({
+      tone: 'warn',
+      key: 'suggest',
+      text: <><b>{a.barcode}</b> liegt bei {ps[at].name || customerName(before.customer)}. Für <b>{rp.name}</b>?</>,
+      action: [`Für ${rp.name}`, () => {
+        const D2 = dRef.current;
+        D2.set((x) => {
+          const p = personFromRental(x, rp, x.customer);
+          const y = { ...x, ...p };
+          return { ...p, ...moveItem(y, a.id, y.active) };
+        });
+        D2.setNote(null);
+        say('ok', `${a.barcode} ${labelOf(a)} → ${rp.name} (neu)`);
+        focusScan();
+      }]
+    });
+  };
+
   /** Fall f: freier Artikel → neue Position (gesperrter Kunde → Hinweis) */
   const addNew = (a, idx) => {
     const D = dRef.current;
@@ -660,6 +703,7 @@ export default function Desk() {
       return res;
     }
     if (!res.ok) return res;
+    rememberReturn(res);
     if (damage && modeRef.current?.kind === 'damage') setMode(null);
     if (res.mismatch) {
       const want = devRef.current.sRef.current.contracts.get(expectRental)?.contract_no || res.rental.contract_no;
@@ -724,7 +768,7 @@ export default function Desk() {
   };
 
   /** R4: Artikel nach Fall a–h (§4.3) – Entscheidung immer aus der frischen Server-Antwort a */
-  const routeArticle = async (a, idx) => {
+  const routeArticle = async (a, idx, sug = takeSuggest()) => {
     const D = dRef.current;
     const cur = D.sRef.current;
     const V = devRef.current;
@@ -813,7 +857,8 @@ export default function Desk() {
         return bad(`${a.barcode} ist schon zurück (an anderem Platz)`);
       }
       case 'f':
-        return addNew(a, idx);
+        addNew(a, idx);
+        return offerSuggest(a, idx, cur, sug);
       default:
         beep(220, 200);
         D.setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {label} ist nicht verfügbar: {dec.statusText || statusText(a.status)}</> });
@@ -835,6 +880,7 @@ export default function Desk() {
 
   const route = async ({ kind: k, code }, idx) => {
     const D = dRef.current;
+    const sug = takeSuggest(); // jeder Scan verbraucht den Vorschlag nach Rückgabe
     if (k === 'customer') {
       const list = await api.get('/customers', { q: code, limit: 5 });
       const hit = exactCustomer(list, code);
@@ -875,7 +921,7 @@ export default function Desk() {
     }
     if (k === 'article') {
       const a = await lookupBarcode(code);
-      if (a) return routeArticle(a, idx);
+      if (a) return routeArticle(a, idx, sug);
       if (modeRef.current?.kind === 'swap') return bad(`Kein Artikel mit Barcode „${code}“`);
       // R5: kein Artikel – als Text suchen (Trefferliste über dem Feld)
       searchAfter.current = true;

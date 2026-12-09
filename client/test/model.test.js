@@ -250,3 +250,48 @@ test('depositAmountPatch: Betrag setzt „Bar“ automatisch und nimmt es wieder
   assert.deepEqual(depositAmountPatch({ amount: '', type: 'ausweis' }, '50'), { deposit: { amount: '50', type: 'ausweis' } });
   assert.deepEqual(depositAmountPatch({ amount: '50', type: 'bar', auto: false }, ''), { deposit: { amount: '', type: 'bar', auto: false } });
 });
+
+/* ---------- Gruppe: Chips und Vorschlag nach Rückgabe (Runde 1 Band) ---------- */
+import { firstName, personInitials, chipLayout, suggestPersonAfterReturn } from '../src/lib/rental/model.js';
+
+test('firstName: Vorname, Platzhalter bleibt', () => {
+  assert.equal(firstName('Max Müller'), 'Max');
+  assert.equal(firstName('Person 2'), 'Person 2');
+  assert.equal(firstName(''), '');
+});
+
+test('personInitials: gleiche Anfangsbuchstaben bekommen zwei Buchstaben, Namenlose P + Platz', () => {
+  const ps = ['Max Müller', 'Lena', 'Tom', 'Mia'].map((name) => newPerson({ name }));
+  assert.deepEqual(personInitials(ps), ['Ma', 'L', 'T', 'Mi']);
+  assert.deepEqual(personInitials([newPerson({ name: 'Sophie' }), newPerson({ name: '' })]), ['S', 'P']);
+  assert.deepEqual(personInitials([newPerson({ name: '' }), newPerson({ name: 'Person 2' }), newPerson({ name: 'Paul' })]), ['P1', 'P2', 'Pa']);
+});
+
+test('chipLayout: höchstens max Chips, gewählte Person immer sichtbar und mit Namen, Rest im „+n“', () => {
+  const dims = { max: 4, budget: 230, more: 42, gap: 4, base: () => 36, extra: () => 50 };
+  // 4 Personen: alle sichtbar, gewählte mit Namen, weitere Namen nur solange das Budget reicht (4×36+12+50 = 206 → keiner mehr)
+  let l = chipLayout(4, 2, dims);
+  assert.equal(l.hidden, 0);
+  assert.deepEqual(l.chips.map((c) => [c.idx, c.named]), [[0, false], [1, false], [2, true], [3, false]]);
+  // 2 Personen: beide mit Namen
+  l = chipLayout(2, 0, dims);
+  assert.deepEqual(l.chips.map((c) => c.named), [true, true]);
+  // 6 Personen, gewählt die fünfte: 3 Plätze, die gewählte rückt in den letzten, „+3“
+  l = chipLayout(6, 4, dims);
+  assert.deepEqual(l.chips.map((c) => c.idx), [0, 1, 4]);
+  assert.equal(l.hidden, 3);
+  assert.equal(l.chips.find((c) => c.idx === 4).named, true);
+  // S: max 3 → ab der 4. Person „+n“
+  assert.equal(chipLayout(4, 0, { ...dims, max: 3 }).hidden, 2);
+  assert.deepEqual(chipLayout(0, 0, dims), { chips: [], hidden: 0 });
+});
+
+test('suggestPersonAfterReturn: nur fremde Person des Altvertrags, nicht Kunde, nicht schon in der Gruppe', () => {
+  const st = { persons: [personFromCustomer(kunde), newPerson({ name: 'Lena' })] };
+  assert.equal(suggestPersonAfterReturn(st, { id: 1, name: 'Tom' }, kunde)?.name, 'Tom');
+  assert.equal(suggestPersonAfterReturn(st, { id: 2, name: 'lena' }, kunde), null);
+  assert.equal(suggestPersonAfterReturn(st, { id: 3, name: 'Anna Müller' }, kunde), null);
+  assert.equal(suggestPersonAfterReturn(st, { id: 4, name: 'Anna' }, kunde), null);
+  assert.equal(suggestPersonAfterReturn(st, { id: 5, name: 'Person 1' }, kunde), null);
+  assert.equal(suggestPersonAfterReturn(st, null, kunde), null);
+});

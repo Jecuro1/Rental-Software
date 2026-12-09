@@ -7,10 +7,12 @@
  *   G4 „Verleih“           Dauer, Schnellwahl, Preisliste, Bruchschutz/Rabatt, Reservierung (Entwurf)
  * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen.
  */
-import { ChevronLeft, ChevronRight, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink } from 'lucide-react';
 import { fmtMoney, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
-import { dinOf, oddOf, ageOf, poleLength, dayLabel } from '../../lib/rental/model.js';
-import { MoneyInput, PercentInput, useScanGuard } from '../../components/ui.jsx';
+import { dinOf, oddOf, ageOf, poleLength, dayLabel, firstName, personInitials, chipLayout } from '../../lib/rental/model.js';
+import { MoneyInput, PercentInput, Popover, useScanGuard } from '../../components/ui.jsx';
+import { useMedia } from '../../lib/hooks.js';
 import { COUNTRIES } from '../../components/CustomerModal.jsx';
 import { DateField } from '../../components/ListKit.jsx';
 import { fmtTime, DATE_HINT } from '../../lib/format.js';
@@ -22,11 +24,23 @@ export const SKILLS = [['', '–', 'nicht erfragt – Typ I angenommen'], ['-1',
 /** Schnellwahl der Dauer (J14) */
 const QUICK_DAYS = [1, 3, 6, 7];
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
-/** Vorname für Chips und Raster („Max Müller“ → „Max“; „Person 2“ bleibt) */
-export const firstName = (n) => {
-  const t = String(n || '').trim();
-  return /^Person \d+$/.test(t) ? t : t.split(/\s+/)[0];
+/** Vorname für Chips und Raster (lebt in model.js, hier für Raster und Unterleiste weitergereicht) */
+export { firstName };
+/**
+ * Maße der Chip-Reihe je Dichte (px, passend zu styles.css „Gruppe (G3)“): Breite der Reihe zwischen ‹ und ›, „+n“-Knopf,
+ * Abstand; Chip nur mit Kürzel (Zahl als Plakette am Kreis) und Mehrbreite mit Vornamen (Zeichen × Zeichenbreite, höchstens
+ * die max-width des Namens, dazu die Zahl hinter dem Namen). Die Schätzung darf knapp daneben liegen: der Name kürzt dann mit
+ * „…“, Kürzel und Zahl nie.
+ */
+const CHIPS = {
+  L: { max: 4, budget: 228, more: 42, gap: 4, ini: 36, iniEmpty: 30, char: 7.4, nameMax: 84, named: 4, count: 12 },
+  S: { max: 3, budget: 159, more: 26, gap: 4, ini: 31, iniEmpty: 26, char: 6.9, nameMax: 60, named: 4, count: 11 }
 };
+const chipDims = (persons, c) => ({
+  ...c,
+  base: (k) => (persons[k]?.items.length ? c.ini : c.iniEmpty),
+  extra: (k) => c.named + Math.min(firstName(persons[k]?.name || `Person ${k + 1}`).length * c.char, c.nameMax) + (persons[k]?.items.length ? c.count : 4)
+});
 
 /** Zeile mit Beschriftung links (DESIGN §2.2) */
 function Row({ label, htmlFor, children, wide, className = '' }) {
@@ -127,7 +141,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
           ) : (
             <input
               id="dk-code"
-              className="dk-in"
+              className="dk-in grow"
               aria-label="Kunden-Code"
               placeholder={cust.isNew ? 'neu' : 'K-…'}
               autoComplete="off"
@@ -162,7 +176,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
               onScan={onScanCode}
               focusScan={focusScan}
               changed={false}
-              placeholder={idle ? 'Nachname suchen' : ''}
+              placeholder={idle ? 'Nachname' : ''}
             />
           )}
           <BandInput label="Vorname" className="grow" {...fld('first_name')} />
@@ -217,6 +231,7 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
   const { deposit } = d.s;
   const { depositSuggestion, depositNoType } = d.totals;
   const sugg = !deposit.amount && depositSuggestion > 0;
+  const suggTxt = fmtNum(depositSuggestion).replace(/,00$/, '');
   const hasCust = !!cust.loaded || cust.isNew || !!d.s.customer;
   const idOdd = deposit.type === 'ausweis' && hasCust && !String(f.id_document || '').trim();
   const notes = String(f.notes || '');
@@ -224,12 +239,6 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
     <section className="dk-grp" aria-label="Kontakt und Kaution">
       <header className="dk-gh">
         <span className="dk-gh-t">Kontakt & Kaution</span>
-        <span className="dk-sp" />
-        {sugg && (
-          <button type="button" className="dk-mini" onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }} title="Summe der Kautionen der gewählten Kategorien – Art „Bar“ wird vorbelegt">
-            <span className="dk-long">Vorschlag </span>{fmtMoney(depositSuggestion)}
-          </button>
-        )}
       </header>
       <div className="dk-rows">
         <Row label="E-Mail" htmlFor="dk-email">
@@ -248,8 +257,20 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
             <option value="">wählen</option>
             {DEPOSIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <MoneyInput value={deposit.amount} placeholder="0,00" ariaLabel="Kaution Betrag" className="dk-money grow" onChange={d.setDepositAmount} onScan={(code) => { d.onScan(code); focusScan(); }}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
+          <span className="dk-dep-amt grow">
+            {/* Scanner im Feld: Wert bleibt, der Code geht wie im Scanfeld an den Scan-Router (SPEC §4.10) */}
+            <MoneyInput value={deposit.amount} placeholder={sugg ? suggTxt : '0,00'} ariaLabel="Kaution Betrag" className="dk-money" inputClassName={sugg ? 'has-offer' : ''}
+              onChange={d.setDepositAmount} onScan={(code) => { onScanCode(code); focusScan(); }}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
+            {/* Kautionsvorschlag als Angebot im Feld (DESIGN §1.4 G2 Zeile 3): Betrag als Platzhalter in Akzentfarbe + Übernehmen-Knopf rechts,
+                nur solange kein Betrag steht; das Feld selbst bleibt anklickbar für einen eigenen Betrag */}
+            {sugg && (
+              <button type="button" className="dk-sugg" aria-label={`Vorschlag ${fmtMoney(depositSuggestion)}`} title={`Kautionsvorschlag ${fmtMoney(depositSuggestion)} übernehmen – Summe der Kautionen der gewählten Kategorien, Art „Bar“ wird vorbelegt`}
+                onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }}>
+                <Undo2 size={13} aria-hidden="true" />
+              </button>
+            )}
+          </span>
         </Row>
         <Row label="Ausweis" htmlFor="dk-idno">
           <BandInput id="dk-idno" label="Ausweis-Nr." className={`grow ${idOdd ? 'is-hl' : ''}`} {...fld('id_document')} warn={idOdd ? 'Ausweis-Nr. fehlt' : null} placeholder={idOdd ? 'Ausweis-Nr. fehlt' : ''} />
@@ -269,6 +290,8 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
   const i = Math.min(active, Math.max(0, n - 1));
   const p = persons[i];
   const guard = useScanGuard();
+  const narrow = useMedia('(max-width: 1600px)');
+  const [more, setMore] = useState(false);
   const canAdd = !!customer;
   const go = (k) => {
     d.set({ active: k });
@@ -333,43 +356,79 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
   const zTitle = !p ? '' : p.din_manual ? 'Z-Wert selbst eingegeben – Klick: automatisch rechnen' : din.din == null ? (needs ? 'Für den Z-Wert Gewicht und Sohlenlänge eingeben' : 'kein Z-Wert nötig') : odd.length ? `Maße prüfen: ${odd.map((o) => o.text).join(', ')}` : `nach ISO 11088 berechnet${din.code ? ` · Code ${din.code}` : ''} – Klick: selbst eingeben`;
   const zState = !p ? 'none' : p.din_manual ? 'hand' : din.din == null ? (needs ? 'missing' : 'none') : odd.length ? 'check' : 'calc';
 
+  const canRemove = !!p && !p.is_customer && n > 1;
+  const inis = personInitials(persons);
+  const lay = chipLayout(n, i, chipDims(persons, narrow ? CHIPS.S : CHIPS.L));
+  const who = (x, k) => x.name || `Person ${k + 1}`;
+  const chipTitle = (x, k) => `${who(x, k)}${x.birth_year ? ` · Jg. ${x.birth_year}` : ''} · ${x.items.length === 1 ? '1 neue Position' : `${x.items.length} neue Positionen`}`;
+
   return (
     <section className="dk-grp dk-group" role="group" aria-label="Gruppe">
       <header className="dk-gh">
         <span className="dk-gh-t">{n ? `Person ${i + 1} von ${n}` : 'Person'}</span>
         {meta && <span className="dk-gh-meta" title={age != null ? `Alter aus Jahrgang ${p.birth_year}` : 'Fahrkönnen nicht erfragt – Typ I angenommen'}>{meta}</span>}
+        <span className="dk-sp" />
+        {/* nicht in der Tab-Folge: Tab aus „Jahrgang“ geht zu „Größe“, ein reflexhaftes Enter löscht keine Person */}
+        <button
+          type="button"
+          className="dk-ib sm dk-gh-del"
+          tabIndex={-1}
+          aria-label="Person entfernen"
+          aria-disabled={!canRemove || undefined}
+          title={!p ? 'Keine Person' : n <= 1 ? 'Nur eine Person – nicht entfernbar' : p.is_customer ? 'Die Person des Kunden bleibt' : `${who(p, i)} entfernen`}
+          onClick={() => canRemove && d.removePerson(i)}
+        >
+          <Trash2 size={14} />
+        </button>
+        <button type="button" className="dk-mini dk-gh-add" aria-label="Person hinzufügen" title={canAdd ? 'Person hinzufügen (F10)' : 'Zuerst einen Kunden laden'} aria-disabled={!canAdd || undefined} onClick={onAddPerson}>
+          <Plus size={13} aria-hidden="true" /><span className="dk-s-hide">Person</span>
+        </button>
       </header>
       <div className="dk-rows">
         <div className="dk-r span">
           <div className="dk-chips">
             <button type="button" className="dk-ib sm" aria-label="Vorherige Person" title={i > 0 ? 'Vorherige Person (Strg+↑)' : 'Erste Person'} aria-disabled={i <= 0 || undefined} onClick={() => i > 0 && go(i - 1)}><ChevronLeft size={15} /></button>
             <div className="dk-chiprow">
-              {n ? persons.map((x, k) => (
-                <button key={x.key} type="button" className="dk-chip" aria-pressed={k === i} onClick={() => go(k)} title={`${x.name || `Person ${k + 1}`}${x.birth_year ? ` · Jg. ${x.birth_year}` : ''} · ${x.items.length} neue Positionen`}>
-                  <span className="dk-ini" aria-hidden="true">{(x.name || `P${k + 1}`).trim().charAt(0).toUpperCase()}</span>
-                  <span className="dk-chip-n">{firstName(x.name) || `Person ${k + 1}`}</span>
-                  {x.items.length ? <span className="dk-chip-c" aria-hidden="true">{x.items.length}</span> : null}
-                </button>
-              )) : <span className="dk-chip-none">keine Person</span>}
+              {n ? lay.chips.map(({ idx: k, named }) => {
+                const x = persons[k];
+                return (
+                  <button key={x.key} type="button" className={`dk-chip ${named ? '' : 'ini'}`} aria-pressed={k === i} onClick={() => go(k)} title={chipTitle(x, k)}>
+                    <span className="dk-ini" aria-hidden="true">{inis[k]}</span>
+                    {named ? <span className="dk-chip-n">{firstName(x.name) || `Person ${k + 1}`}</span> : <span className="sr-only">{who(x, k)}</span>}
+                    {x.items.length ? <span className="dk-chip-c" aria-hidden="true">{x.items.length}</span> : null}
+                  </button>
+                );
+              }) : <span className="dk-chip-none">keine Person</span>}
             </div>
+            {/* außerhalb der Chip-Reihe: deren overflow würde das Popover abschneiden */}
+            {lay.hidden ? (
+              <span className="pop-anchor">
+                <button type="button" className="dk-chip-more" aria-haspopup="menu" aria-expanded={more} aria-label={`Weitere Personen (${lay.hidden})`} title="Alle Personen der Gruppe" onClick={() => setMore(!more)}>
+                  +{lay.hidden}<ChevronDown size={12} className="dk-s-hide" aria-hidden="true" />
+                </button>
+                <Popover open={more} onClose={() => setMore(false)} width={280} className="dk-menu dk-pplist">
+                  <div className="pop-sub">Gruppe · {n} Personen</div>
+                  {persons.map((x, k) => (
+                    <button key={x.key} type="button" className="menu-row" aria-current={k === i || undefined} onClick={() => { setMore(false); go(k); }}>
+                      <span className="dk-ini" aria-hidden="true">{inis[k]}</span>
+                      <span className="dk-pp-n">{who(x, k)}</span>
+                      <span className="dk-pp-m">{x.birth_year ? `Jg. ${x.birth_year}` : ''}</span>
+                      <span className="dk-pp-c" title={chipTitle(x, k)}>{x.items.length}</span>
+                      {k === i ? <Check size={14} aria-hidden="true" /> : <i className="dk-pp-x" aria-hidden="true" />}
+                    </button>
+                  ))}
+                </Popover>
+              </span>
+            ) : null}
             <button type="button" className="dk-ib sm" aria-label="Nächste Person" title={i < n - 1 ? 'Nächste Person (Strg+↓)' : 'Letzte Person'} aria-disabled={i >= n - 1 || undefined} onClick={() => i < n - 1 && go(i + 1)}><ChevronRight size={15} /></button>
-            <button type="button" className="dk-chip-add" aria-label="Person hinzufügen" title={canAdd ? 'Person hinzufügen (F10)' : 'Zuerst einen Kunden laden'} aria-disabled={!canAdd || undefined} onClick={onAddPerson}><Plus size={15} /></button>
           </div>
         </div>
         <Row label="Person" htmlFor="dk-pname">
-          <input id="dk-pname" className="dk-in grow" aria-label="Name der Person" autoComplete="off" disabled={!p} placeholder={p ? `Person ${i + 1}` : ''} value={p?.name || ''} onChange={(e) => upd({ name: e.target.value })} onKeyDown={nameKey} />
-          <span className="dk-u lab dk-jg">Jg.</span>
-          <input placeholder={p ? 'Jg.' : ''} className={`dk-in w-year ${badOf.birth_year ? 'is-warn' : ''}`} aria-label="Jahrgang" inputMode="numeric" autoComplete="off" disabled={!p} value={p?.birth_year ?? ''} onChange={(e) => upd({ birth_year: e.target.value })} onKeyDown={fieldKey('birth_year')} title={badOf.birth_year || 'Jahrgang'} />
-          <button
-            type="button"
-            className="dk-ib"
-            aria-label="Person entfernen"
-            aria-disabled={!p || p.is_customer || n <= 1 || undefined}
-            title={!p ? 'Keine Person' : n <= 1 ? 'Nur eine Person – nicht entfernbar' : p.is_customer ? 'Die Person des Kunden bleibt' : 'Person entfernen'}
-            onClick={() => p && !p.is_customer && n > 1 && d.removePerson(i)}
-          >
-            <Trash2 size={15} />
-          </button>
+          <input id="dk-pname" className="dk-in grow" aria-label="Name der Person" autoComplete="off" disabled={!p} placeholder={p ? `Person ${i + 1}` : ''} value={p?.name || ''} title={p?.name || undefined} onChange={(e) => upd({ name: e.target.value })} onKeyDown={nameKey} />
+          <span className="dk-pre">
+            <i className="dk-u" aria-hidden="true">Jg.</i>
+            <input className={`dk-in w-year ${badOf.birth_year ? 'is-warn' : ''}`} aria-label="Jahrgang" inputMode="numeric" autoComplete="off" disabled={!p} value={p?.birth_year ?? ''} onChange={(e) => upd({ birth_year: e.target.value })} onKeyDown={fieldKey('birth_year')} title={badOf.birth_year || 'Jahrgang'} />
+          </span>
         </Row>
         <Row label="Größe">
           {num('height_cm', 'Größe (cm)', 'cm')}
@@ -450,11 +509,11 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
           <span className="dk-sp" />
           <span className="dk-u lab dk-rabatt-l">Rabatt</span>
           <PercentInput value={discount} className={`dk-pct ${totals.badDiscount ? 'is-warn' : ''}`} aria-label="Rabatt" title={totals.badDiscount ? 'Rabatt nur 0–100 %' : 'Rabatt in Prozent'}
-            onChange={onDiscount} onScan={(code) => d.scanFromField(code)}
+            onChange={onDiscount} onScan={(code) => { onScanCode(code); backToScan(); }}
             onBlur={() => String(discount).trim() === '' && d.set({ discount: 0 })}
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())} />
         </Row>
-        <Row label="Reserv." htmlFor="dk-res" className="dk-r-res">
+        <Row label={<><span className="dk-s-hide">Reserv.</span><span className="dk-s-only" title="Reservierung">Res.</span></>} htmlFor="dk-res" className="dk-r-res">
           {res ? (
             <>
               <span className="dk-ro-wrap grow">
@@ -467,7 +526,7 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
             <>
               <input
                 id="dk-res"
-                className="dk-in grow"
+                className={`dk-in grow ${resHint ? 'has-offer' : ''}`}
                 aria-label="Reservierung"
                 placeholder={resHint ? resHint.r.reservation_no : 'R-…'}
                 autoComplete="off"
@@ -480,9 +539,9 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
                   e.currentTarget.value = '';
                   if (v) onScanCode(v);
                 }}
-                title="Reservierungsnummer eingeben – Enter übernimmt"
+                title={resHint ? `Offene Reservierung ${resHint.r.reservation_no} – Knopf daneben übernimmt sie; andere Nummer eingeben, Enter übernimmt` : 'Reservierungsnummer eingeben – Enter übernimmt'}
               />
-              <button type="button" className="dk-ib" aria-label="Reservierung übernehmen" aria-disabled={!resHint || undefined} title={resHint ? `${resHint.r.reservation_no} übernehmen` : idle ? 'Zuerst einen Kunden laden' : 'Keine offene Reservierung dieses Kunden'} onClick={() => resHint && onTakeOver(resHint.r.id)}><Undo2 size={15} /></button>
+              <button type="button" className={`dk-ib ${resHint ? 'offer' : ''}`} aria-label="Reservierung übernehmen" aria-disabled={!resHint || undefined} title={resHint ? `${resHint.r.reservation_no} übernehmen` : idle ? 'Zuerst einen Kunden laden' : 'Keine offene Reservierung dieses Kunden'} onClick={() => resHint && onTakeOver(resHint.r.id)}><Undo2 size={15} /></button>
               <button type="button" className="dk-ib dk-res-list" aria-label="Reservierungsliste" title="Reservierungen öffnen" onClick={onResList}><List size={15} /></button>
             </>
           )}
