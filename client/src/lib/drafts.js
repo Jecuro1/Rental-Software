@@ -21,7 +21,7 @@ function summary(e) {
     id: e.id,
     at: e.at,
     customer_id: customer?.id ?? null,
-    name: customer ? customerName(customer) : persons[0]?.name || 'Ohne Kunde',
+    name: customer ? customerName(customer) : (e.s.cust?.isNew && customerName(e.s.cust.form)) || persons[0]?.name || 'Ohne Kunde',
     items,
     persons: persons.length,
     reservation_no: reservation?.reservation_no || null

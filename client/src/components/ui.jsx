@@ -549,6 +549,7 @@ const ConfirmCtx = createContext(async () => false);
 /**
  * confirm({ title, message, ok, cancel, danger, focusCancel, alt }) → Promise<boolean> (mit alt: true | false | 'alt').
  * alt: Beschriftung einer dritten Wahl zwischen „Abbrechen“ und OK; Esc bleibt „Abbrechen“ (false).
+ * altDanger: die dritte Wahl ist die gefährliche (roter Knopf, z. B. „Verwerfen“) – Fokus dann auf „Abbrechen“.
  * danger: roter Knopf und Fokus auf „Abbrechen“ – ein Enter (auch vom Scanner) bestätigt nie etwas Zerstörerisches.
  * focusCancel: Fokus auf „Abbrechen“ bei normalem Knopf (nicht rückgängig zu machen, aber nicht „gefährlich“).
  * message: Text oder eigener Inhalt (z. B. Liste).
@@ -585,10 +586,10 @@ export function ConfirmProvider({ children }) {
         width={state?.alt ? 560 : 440}
         footer={
           <>
-            <Button variant="ghost" onClick={() => close(false)} autoFocus={!!(state?.danger || state?.focusCancel)}>{state?.cancel || 'Abbrechen'}</Button>
+            <Button variant="ghost" onClick={() => close(false)} autoFocus={!!(state?.danger || state?.focusCancel || state?.altDanger)}>{state?.cancel || 'Abbrechen'}</Button>
             {/* alt: dritte Wahl zwischen Abbrechen und OK – Ergebnis 'alt' (z. B. „Ohne Reservierung abschließen“) */}
-            {state?.alt && <Button onClick={() => close('alt')}>{state.alt}</Button>}
-            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus={!state?.danger && !state?.focusCancel}>
+            {state?.alt && <Button variant={state?.altDanger ? 'danger' : 'default'} onClick={() => close('alt')}>{state.alt}</Button>}
+            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus={!state?.danger && !state?.focusCancel && !state?.altDanger}>
               {state?.ok || 'OK'}
             </Button>
           </>

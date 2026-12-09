@@ -1,23 +1,26 @@
 /**
  * Formularband des Hauptbildschirms (DESIGN §1.4, SPEC §1/§2): vier Gruppen nebeneinander, je ein Kopf und fünf Zeilen.
- *   G1 „Kunde“            Code, Name, Adresse, PLZ/Ort/Staat, Mobil/Geb.Dat.  – Schritt 4: nur lesend (Bearbeiten folgt, §1.2)
+ *   G1 „Kunde“            Code, Name, Adresse, PLZ/Ort/Staat, Mobil/Geb.Dat. – direkt bearbeitbar (useDeskCustomer, §1.2),
+ *                          Nachname ohne geladenen Kunden als Kundensuche (§1.3); gespeichert wird nur explizit
  *   G2 „Kontakt & Kaution“ E-Mail, Hotel, Kaution (Entwurf), Ausweis, Hinweis
  *   G3 Gruppe              Person n von m, Chips, Felder der aktiven Person (Entwurf)
  *   G4 „Verleih“           Dauer, Schnellwahl, Preisliste, Bruchschutz/Rabatt, Reservierung (Entwurf)
  * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen.
  */
 import { ChevronLeft, ChevronRight, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator } from 'lucide-react';
-import { fmtMoney, fmtDate, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
+import { fmtMoney, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
 import { dinOf, oddOf, ageOf, poleLength, dayLabel } from '../../lib/rental/model.js';
 import { MoneyInput, PercentInput, useScanGuard } from '../../components/ui.jsx';
 import { COUNTRIES } from '../../components/CustomerModal.jsx';
-import { fmtTime } from '../../lib/format.js';
+import { DateField } from '../../components/ListKit.jsx';
+import { fmtTime, DATE_HINT } from '../../lib/format.js';
+import { emailOdd } from '../customer.js';
+import { BandInput, LastNameCombo, bandState } from './BandInput.jsx';
 
 /** Fahrkönnen: Wert, Kurzform, volle Bezeichnung (leer = Typ I angenommen) */
 export const SKILLS = [['', '–', 'nicht erfragt – Typ I angenommen'], ['-1', 'I-', 'Typ I- (sehr vorsichtig)'], ['1', 'I', 'Typ I (vorsichtig)'], ['2', 'II', 'Typ II (durchschnittlich)'], ['3', 'III', 'Typ III (sportlich)']];
 /** Schnellwahl der Dauer (J14) */
 const QUICK_DAYS = [1, 3, 6, 7];
-const RO_TITLE = 'Nur Anzeige – Kundendaten ändern in der Kundenakte';
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 /** Vorname für Chips und Raster („Max Müller“ → „Max“; „Person 2“ bleibt) */
 export const firstName = (n) => {
@@ -35,45 +38,69 @@ function Row({ label, htmlFor, children, wide, className = '' }) {
   );
 }
 
-/** schreibgeschütztes Kundenfeld (Schritt 4): sieht aus wie ein Feld, langer Wert endet mit „…“ und steht ganz im title */
-function RoField({ id, label, value, className = '', placeholder }) {
-  const v = value ?? '';
-  return <input id={id} className={`dk-in ${className}`} aria-label={label} value={v} placeholder={placeholder} readOnly title={v ? `${v} · ${RO_TITLE}` : RO_TITLE} />;
-}
-
-export default function FormBand({ d, idle, priceList, settings, onScanCode, onCloseCustomer, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
+/**
+ * cust: useDeskCustomer (form, base, changed, remote, isNew, loaded, busy); band: Aktionen der Seite –
+ *   setField(k, v)  Bandfeld ändern (zieht Name/Jahrgang der Kundenperson mit)
+ *   pick(kunde)     Treffer der Nachname-Suche laden
+ *   create(text)    „„Eingabe“ als neuen Kunden erfassen“
+ *   save()          „Kunde speichern“ / „Kunde anlegen“ (wie Strg+S)
+ */
+export default function FormBand({ d, cust, band, idle, priceList, settings, onScanCode, onCloseCustomer, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
   return (
     <div className="dk-form">
-      <CustomerGroup d={d} idle={idle} settings={settings} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} />
-      <ContactGroup d={d} backToScan={backToScan} focusScan={focusScan} />
-      <GroupPanel d={d} idle={idle} onAddPerson={onAddPerson} backToScan={backToScan} focusScan={focusScan} scanForPerson={scanForPerson} />
+      <CustomerGroup d={d} cust={cust} band={band} idle={idle} settings={settings} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} focusScan={focusScan} />
+      <ContactGroup d={d} cust={cust} band={band} onScanCode={onScanCode} backToScan={backToScan} focusScan={focusScan} />
+      <GroupPanel d={d} cust={cust} idle={idle} onAddPerson={onAddPerson} backToScan={backToScan} focusScan={focusScan} scanForPerson={scanForPerson} />
       <RentalGroup d={d} idle={idle} priceList={priceList} settings={settings} onDays={onDays} onDiscount={onDiscount} onScanCode={onScanCode} onTakeOver={onTakeOver} onResList={onResList} backToScan={backToScan} />
     </div>
   );
 }
 
 /* ---------------------------------------------------------------- G1 Kunde */
-function CustomerGroup({ d, idle, settings, onScanCode, onCloseCustomer }) {
-  const c = d.s.customer;
+/** Eigenschaften eines Bandfelds aus dem Kundenzustand */
+const fieldOf = (cust, band, onScanCode, focusScan) => (k) => ({
+  value: cust.form[k],
+  onChange: (v) => band.setField(k, v),
+  changed: cust.changed.includes(k),
+  remote: cust.remote?.[k],
+  onScan: onScanCode,
+  focusScan,
+  readOnly: cust.walkin || undefined
+});
+
+function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCustomer, focusScan }) {
+  const c = cust.loaded;
+  const f = cust.form;
+  const fld = fieldOf(cust, band, onScanCode, focusScan);
   const walkinSet = !!String(settings?.walkin_customer_no || '').trim();
-  const country = c?.country || '';
-  const known = COUNTRIES.some(([k]) => k === country);
+  const country = f.country || '';
+  const known = !country || COUNTRIES.some(([k]) => k === country);
+  const blocked = !!(c?.blocked || d.s.customer?.blocked);
+  const notes = String(f.notes || '').trim();
   const focusNote = () => document.getElementById('dk-notes')?.focus();
+  const canSave = c ? cust.changed.length > 0 : cust.isNew;
+  const saveTitle = cust.busy ? 'Wird gespeichert …' : !canSave ? 'Keine Änderungen' : c ? `${cust.changedText()} speichern (Strg+S)` : 'Neuen Kunden anlegen (Strg+S)';
+  const st = (k) => bandState({ changed: cust.changed.includes(k), remote: cust.remote?.[k] });
+  const geb = st('birth_date');
   return (
     <section className="dk-grp" aria-label="Kunde">
       <header className="dk-gh">
         <span className="dk-gh-t">Kunde</span>
-        {c?.blocked ? <span className="dk-tag danger" title="Kunde ist gesperrt – kein neuer Verleih">gesperrt</span> : null}
-        {c?.notes ? (
-          <button type="button" className="dk-tag warn dk-tag-btn" title={c.notes} onClick={focusNote}>
+        {blocked ? <span className="dk-tag danger" title="Kunde ist gesperrt – kein neuer Verleih">gesperrt</span> : null}
+        {!c && cust.isNew ? <span className="dk-tag acc" title="Neuer Kunde – wird mit „Kunde anlegen“ (Strg+S) oder beim Kassieren angelegt">neu</span> : null}
+        {cust.dateBad ? <span className="dk-tag warn" title={DATE_HINT}>Datum prüfen</span> : null}
+        {notes ? (
+          <button type="button" className="dk-tag warn dk-tag-btn" title={notes} onClick={focusNote}>
             <TriangleAlert size={12} aria-hidden="true" /> Hinweis
           </button>
         ) : null}
         <span className="dk-sp" />
-        {idle || !c ? (
-          <button type="button" className="dk-mini" aria-disabled="true" title={walkinSet ? 'Laufkunde – folgt mit dem Kassieren für Laufkunden' : 'In den Einstellungen keinen Laufkunden festgelegt'}>Laufkunde</button>
+        {c || cust.isNew ? (
+          <button type="button" className="dk-mini" aria-disabled={!canSave || cust.busy || undefined} title={saveTitle} onClick={() => canSave && !cust.busy && band.save()}>
+            {c ? 'Kunde speichern' : 'Kunde anlegen'}
+          </button>
         ) : (
-          <button type="button" className="dk-mini" aria-disabled="true" title="Keine Änderungen">Kunde speichern</button>
+          <button type="button" className="dk-mini" aria-disabled="true" title={walkinSet ? 'Laufkunde – folgt mit dem Kassieren für Laufkunden' : 'In den Einstellungen keinen Laufkunden festgelegt'}>Laufkunde</button>
         )}
       </header>
       <div className="dk-rows">
@@ -91,40 +118,81 @@ function CustomerGroup({ d, idle, settings, onScanCode, onCloseCustomer }) {
               id="dk-code"
               className="dk-in"
               aria-label="Kunden-Code"
-              placeholder="K-…"
+              placeholder={cust.isNew ? 'neu' : 'K-…'}
               autoComplete="off"
               spellCheck={false}
               onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  focusScan();
+                  return;
+                }
                 if (e.key !== 'Enter') return;
                 e.preventDefault();
                 const v = e.currentTarget.value.trim();
                 e.currentTarget.value = '';
                 if (v) onScanCode(v);
+                else focusScan();
               }}
-              title="Kundennummer eingeben oder Karte scannen – Enter lädt den Kunden"
+              title={cust.isNew ? 'Neuer Kunde – die Kundennummer vergibt das Anlegen' : 'Kundennummer eingeben oder Karte scannen – Enter lädt den Kunden'}
             />
           )}
         </Row>
         <Row label="Name" htmlFor="dk-last">
-          <RoField id="dk-last" label="Nachname" value={c?.last_name} className="grow" placeholder={idle ? 'per Scanfeld' : ''} />
-          <RoField label="Vorname" value={c?.first_name} className="grow" />
+          {c ? (
+            <BandInput id="dk-last" label="Nachname" className="grow" {...fld('last_name')} warn={!String(f.last_name || '').trim() ? 'Nachname fehlt' : null} />
+          ) : (
+            <LastNameCombo
+              id="dk-last"
+              value={f.last_name}
+              onChange={(v) => band.setField('last_name', v)}
+              onPick={band.pick}
+              onCreate={band.create}
+              onScan={onScanCode}
+              focusScan={focusScan}
+              changed={false}
+              placeholder={idle ? 'Nachname suchen' : ''}
+            />
+          )}
+          <BandInput label="Vorname" className="grow" {...fld('first_name')} />
         </Row>
         <Row label="Adresse" htmlFor="dk-street">
-          <RoField id="dk-street" label="Adresse" value={c?.street} className="grow" />
+          <BandInput id="dk-street" label="Adresse" className="grow" {...fld('street')} />
         </Row>
         <Row label="PLZ / Ort" htmlFor="dk-zip">
-          <RoField id="dk-zip" label="PLZ" value={c?.zip} className="w-zip" />
-          <RoField label="Ort" value={c?.city} className="grow" />
-          <select className="dk-in w-cc" aria-label="Staat" value={country} disabled title={`${COUNTRIES.find(([k]) => k === country)?.[1] || country || 'Staat'} · ${RO_TITLE}`}>
+          <BandInput id="dk-zip" label="PLZ" className="w-zip" {...fld('zip')} />
+          <BandInput label="Ort" className="grow" {...fld('city')} />
+          <select
+            className={`dk-in w-cc ${st('country').cls}`}
+            aria-label="Staat"
+            value={country}
+            disabled={cust.walkin}
+            title={st('country').title || COUNTRIES.find(([k]) => k === country)?.[1] || country || 'Staat'}
+            onChange={(e) => band.setField('country', e.target.value)}
+          >
             <option value="">–</option>
             {COUNTRIES.map(([k, l]) => <option key={k} value={k} title={l}>{k}</option>)}
-            {!known && country ? <option value={country}>{country}</option> : null}
+            {!known ? <option value={country}>{country}</option> : null}
           </select>
         </Row>
         <Row label="Mobil" htmlFor="dk-phone">
-          <RoField id="dk-phone" label="Mobil" value={c?.phone} className="grow" />
+          <BandInput id="dk-phone" label="Mobil" className="grow" inputMode="tel" {...fld('phone')} />
           <span className="dk-u lab dk-geb">Geb.</span>
-          <RoField label="Geb.Dat." value={c?.birth_date ? fmtDate(c.birth_date) : ''} className="w-date dk-geb" />
+          <DateField
+            className={`dk-in w-date dk-geb ${geb.cls}`}
+            aria-label="Geb.Dat."
+            value={f.birth_date || ''}
+            disabled={cust.walkin}
+            onChange={(iso) => band.setField('birth_date', iso)}
+            onBad={(b) => cust.setDateBad(b)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') {
+                e.preventDefault();
+                focusScan();
+              }
+            }}
+            {...(geb.title && { title: geb.title })}
+          />
         </Row>
       </div>
     </section>
@@ -132,13 +200,15 @@ function CustomerGroup({ d, idle, settings, onScanCode, onCloseCustomer }) {
 }
 
 /* ---------------------------------------------------------------- G2 Kontakt & Kaution */
-function ContactGroup({ d, backToScan, focusScan }) {
-  const c = d.s.customer;
+function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
+  const f = cust.form;
+  const fld = fieldOf(cust, band, onScanCode, focusScan);
   const { deposit } = d.s;
   const { depositSuggestion, depositNoType } = d.totals;
   const sugg = !deposit.amount && depositSuggestion > 0;
-  const idOdd = deposit.type === 'ausweis' && c && !String(c.id_document || '').trim();
-  const notes = c?.notes || '';
+  const hasCust = !!cust.loaded || cust.isNew || !!d.s.customer;
+  const idOdd = deposit.type === 'ausweis' && hasCust && !String(f.id_document || '').trim();
+  const notes = String(f.notes || '');
   return (
     <section className="dk-grp" aria-label="Kontakt und Kaution">
       <header className="dk-gh">
@@ -151,8 +221,10 @@ function ContactGroup({ d, backToScan, focusScan }) {
         )}
       </header>
       <div className="dk-rows">
-        <Row label="E-Mail" htmlFor="dk-email"><RoField id="dk-email" label="E-Mail" value={c?.email} className="grow" /></Row>
-        <Row label="Hotel" htmlFor="dk-hotel"><RoField id="dk-hotel" label="Hotel" value={c?.hotel} className="grow" /></Row>
+        <Row label="E-Mail" htmlFor="dk-email">
+          <BandInput id="dk-email" label="E-Mail" className="grow" inputMode="email" {...fld('email')} warn={emailOdd(f.email) ? 'E-Mail-Adresse prüfen' : null} />
+        </Row>
+        <Row label="Hotel" htmlFor="dk-hotel"><BandInput id="dk-hotel" label="Hotel" className="grow" {...fld('hotel')} /></Row>
         <Row label="Kaution" htmlFor="dk-dep-type">
           <select
             id="dk-dep-type"
@@ -169,10 +241,10 @@ function ContactGroup({ d, backToScan, focusScan }) {
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
         </Row>
         <Row label="Ausweis" htmlFor="dk-idno">
-          <RoField id="dk-idno" label="Ausweis-Nr." value={c?.id_document} className={`grow ${idOdd ? 'is-warn' : ''}`} placeholder={idOdd ? 'Ausweis-Nr. fehlt' : ''} />
+          <BandInput id="dk-idno" label="Ausweis-Nr." className={`grow ${idOdd ? 'is-hl' : ''}`} {...fld('id_document')} warn={idOdd ? 'Ausweis-Nr. fehlt' : null} placeholder={idOdd ? 'Ausweis-Nr. fehlt' : ''} />
         </Row>
         <Row label="Hinweis" htmlFor="dk-notes" className="tall">
-          <textarea id="dk-notes" className="dk-in dk-note grow" aria-label="Hinweis" value={notes} readOnly rows={2} data-filled={notes ? '1' : undefined} title={notes ? `${notes} · ${RO_TITLE}` : RO_TITLE} />
+          <BandInput id="dk-notes" label="Hinweis" multiline className="dk-note grow" {...fld('notes')} data-filled={notes.trim() ? '1' : undefined} title={notes.trim() || 'Hinweis zum Kunden (für die Theke sichtbar)'} />
         </Row>
       </div>
     </section>
@@ -180,7 +252,7 @@ function ContactGroup({ d, backToScan, focusScan }) {
 }
 
 /* ---------------------------------------------------------------- G3 Gruppe */
-function GroupPanel({ d, idle, onAddPerson, backToScan, focusScan, scanForPerson }) {
+function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanForPerson }) {
   const { persons, active, customer } = d.s;
   const n = persons.length;
   const i = Math.min(active, Math.max(0, n - 1));
@@ -200,6 +272,8 @@ function GroupPanel({ d, idle, onAddPerson, backToScan, focusScan, scanForPerson
   const needs = !!p?.items.some((x) => x.needs_din);
   const pole = p ? poleLength(p.height_cm) : null;
   const badOf = Object.fromEntries(odd.map((o) => [o.field, o.text]));
+  // Maße der Kundenperson gehören zum Kundenstamm: geändert/an anderem Platz geändert wie die Bandfelder markieren
+  const mk = (k) => (p?.is_customer && cust ? bandState({ changed: cust.changed.includes(k), remote: cust.remote?.[k] }) : { cls: '', title: '' });
   /** Feld der aktiven Person: Scanner-Eingabe → Feld behält seinen Wert, Artikel geht an diese Person; Enter → Scanfeld */
   const fieldKey = (k) => (e) => {
     const hit = guard(e);
@@ -232,7 +306,7 @@ function GroupPanel({ d, idle, onAddPerson, backToScan, focusScan, scanForPerson
   const num = (k, label, unit, opts = {}) => (
     <span className="dk-unit" data-u={unit}>
       <input
-        className={`dk-in w-num ${badOf[k] ? 'is-warn' : ''}`}
+        className={`dk-in w-num ${badOf[k] ? 'is-warn' : ''} ${mk(k).cls}`}
         aria-label={label}
         inputMode={opts.dec ? 'decimal' : 'numeric'}
         autoComplete="off"
@@ -240,7 +314,7 @@ function GroupPanel({ d, idle, onAddPerson, backToScan, focusScan, scanForPerson
         value={p ? (opts.dec ? numText(p[k] ?? '') : p[k] ?? '') : ''}
         onChange={(e) => upd({ [k]: e.target.value })}
         onKeyDown={fieldKey(k)}
-        title={badOf[k] ? `${badOf[k]} – ungewöhnlich, bitte prüfen` : label}
+        title={badOf[k] ? `${badOf[k]} – ungewöhnlich, bitte prüfen` : mk(k).title || label}
       />
       <i className="dk-u" aria-hidden="true">{unit}</i>
     </span>
@@ -297,7 +371,7 @@ function GroupPanel({ d, idle, onAddPerson, backToScan, focusScan, scanForPerson
           {num('sole_length_mm', 'Sohle (mm)', 'mm')}
         </Row>
         <Row label="Können" htmlFor="dk-skill">
-          <select id="dk-skill" className="dk-in w-skill" aria-label="Können" title={SKILLS.find(([v]) => v === String(p?.skier_type ?? ''))?.[2] || 'Können'} disabled={!p} value={p ? String(p.skier_type ?? '') : ''} onChange={(e) => { upd({ skier_type: e.target.value }); backToScan(); }}>
+          <select id="dk-skill" className={`dk-in w-skill ${mk('skier_type').cls}`} aria-label="Können" title={mk('skier_type').title || SKILLS.find(([v]) => v === String(p?.skier_type ?? ''))?.[2] || 'Können'} disabled={!p} value={p ? String(p.skier_type ?? '') : ''} onChange={(e) => { upd({ skier_type: e.target.value }); backToScan(); }}>
             {SKILLS.map(([v, l, t]) => <option key={v} value={v} title={t}>{l}</option>)}
           </select>
           <span className="dk-u lab">Z</span>

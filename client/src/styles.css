@@ -1927,6 +1927,25 @@ p.set-note { margin-top: 16px; }
 .dk-in:disabled { background-color: color-mix(in srgb, var(--field) 50%, transparent); color: var(--placeholder); cursor: default; }
 .dk-in.is-warn, .dk-in.is-warn:focus { box-shadow: 0 0 0 1.5px var(--warn); }
 .dk-in.is-empty { color: var(--placeholder); }
+/* Kundenband: geändert (Akzentpunkt oben rechts), an anderem Platz geändert (gelb) – DESIGN §2.2 */
+.dk-in.is-changed { background-image: radial-gradient(circle at calc(100% - 6px) 6px, var(--accent) 0 2.5px, transparent 3px); background-repeat: no-repeat; }
+select.dk-in.is-changed { background-image: radial-gradient(circle at calc(100% - 6px) 6px, var(--accent) 0 2.5px, transparent 3px), var(--chev); background-repeat: no-repeat; background-position: 0 0, right 7px center; }
+textarea.dk-in.dk-note.is-changed[data-filled] { background: radial-gradient(circle at calc(100% - 6px) 6px, var(--accent) 0 2.5px, transparent 3px) no-repeat, var(--dk-note-bg); }
+.dk-in.is-remote, .dk-in.is-remote:focus { background-color: var(--warn-soft); box-shadow: 0 0 0 1.5px var(--warn); }
+/* Nachname als Kundensuche (Leerzustand, SPEC §1.3): Liste klappt unter dem Feld auf */
+.dk-combo { position: relative; display: flex; min-width: 0; }
+.dk-combo > .dk-in { flex: 1; width: 100%; }
+.dk-cdrop {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 40; width: max(100%, 420px); max-height: 360px; overflow: auto;
+  margin: 0; padding: 4px; list-style: none; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-lg);
+}
+.dk-copt { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 8px; cursor: pointer; font-size: var(--dk-fs); }
+.dk-copt[aria-selected='true'] { background: var(--sel); }
+.dk-copt-n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-copt-m { flex: 1; min-width: 0; color: var(--muted); font-size: var(--dk-fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-copt.is-new { color: var(--accent-ink); border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.dk-copt.is-new svg { flex: none; }
+.dk-copt.is-new .dk-copt-n { font-weight: 550; }
 select.dk-in { appearance: none; -webkit-appearance: none; padding-right: 26px; background-image: var(--chev); background-repeat: no-repeat; background-position: right 7px center; cursor: pointer; }
 select.dk-in:disabled { cursor: default; background-image: none; padding-right: 9px; }
 .dk-in.ro, output.dk-in {
@@ -1986,6 +2005,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 }
 .dk-tag.warn { background: var(--warn-soft); color: var(--warn); }
 .dk-tag.danger { background: var(--danger-soft); color: var(--danger); }
+.dk-tag.acc { background: var(--accent-soft); color: var(--accent-ink); }
+/* Rückfrage „Kunde vielleicht schon vorhanden“ */
+.dk-dup-list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.dk-dup-list li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.dk-dup-who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.dk-dup-who .muted { font-size: 13px; }
 .dk-tag-btn:hover { box-shadow: inset 0 0 0 1px currentColor; }
 
 /* Geld- und Prozentfeld im Band (vorhandene MoneyInput/PercentInput) */
@@ -2317,7 +2342,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-zc { display: flex; flex-direction: column; gap: 1px; }
 .dk-zc b { font: 700 22px/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
 .dk-zc b[data-warn] { color: var(--warn); }
-.dk-zc small { font-size: 11.5px; color: var(--muted); }
+.dk-zc small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .dk-znote { align-self: center; font-size: var(--dk-fs-s); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dk-bv { display: flex; align-items: flex-end; gap: 10px; min-width: 0; height: 46px; }
 .dk-big { font: 700 34px/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
@@ -2468,6 +2493,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-enter { display: none; }
   .dk-z, .dk-bv { height: 40px; }
   .dk-zc b { font-size: 19px; }
+  .dk-z { gap: 10px; }
+  .dk-zc small { font-size: 11px; }
   .dk-big { font-size: 28px; }
   .dk-bx-n .dk-bsub { display: none; }
   .dk-sum-v output { font-size: 30px; }

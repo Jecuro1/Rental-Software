@@ -287,7 +287,9 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
   // offene Reservierung des Kunden, Abholzeit erreicht, und reservierte Kategorien liegen im Warenkorb → F9 fragt nach
   const resDue = !!resHint && !reservation && new Date(resHint.r.start_at.replace(' ', 'T')) <= new Date() && items.some((it) => resHint.cats?.includes(it.category_id));
   const openWanted = persons.reduce((n, p) => n + p.wanted.length, 0);
-  const dirty = !!customer || items.length > 0;
+  // Hauptbildschirm: Neukunde im Band (s.cust, SPEC §1.2) – auch ohne Artikel ein Vorgang, der „In Arbeit“ liegen kann
+  const custDirty = !!s.cust && ((!!s.cust.isNew && String(s.cust.form?.last_name ?? '').trim() !== '') || (s.cust.changed?.length || 0) > 0);
+  const dirty = !!customer || items.length > 0 || custDirty;
   const renting = !!customer || persons.length > 0 || !!reservation;
   // gleiche Prüfung wie der Server (Rückgabe nicht vor Ausgabe) – hier nur sichtbar gemacht, statt erst beim Abschließen zu scheitern
   const badPeriod = !!(start && end && end < start);
@@ -319,8 +321,8 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     else dropDraft(s.id);
   }, [dirty, s, prices]);
   useEffect(() => {
-    setActiveDraft(renting ? s.id : null);
-  }, [renting, s.id]);
+    setActiveDraft(renting || dirty ? s.id : null);
+  }, [renting, dirty, s.id]);
   useEffect(() => () => setActiveDraft(null), []);
 
   /** Oberflächenzustand eines Verleihs zurücksetzen (nicht Teil des Entwurfs) – dazu den des Layouts (onClearUi) */

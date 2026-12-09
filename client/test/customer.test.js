@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BAND_FIELDS, formFrom, baseFrom, changedFields, isNewOf, putBody, conflicts, conflictLine, afterSave, liveMerge, takeTheirs, createBody, dupQueries,
-  dupMatches, mergeIntoExisting, saveProblem, emailOdd
+  dupMatches, mergeIntoExisting, saveProblem, emailOdd, personPull, bandSnapshot
 } from '../src/desk/customer.js';
 import { nameKey, dirtyReasons, personFromRental, rowFlags, newPerson, personFromCustomer } from '../src/lib/rental/model.js';
 import { DATE_HINT } from '../src/lib/format.js';
@@ -155,4 +155,32 @@ test('rowFlags: getauscht über swapped_from, Schaden nur ohne Tausch, wieder au
   assert.deepEqual(rowFlags({ id: 4, damage_note: 'Kratzer' }, r).damage, true);
   assert.equal(rowFlags(dmg, r, new Set([3])).reissued, true);
   assert.equal(rowFlags(dmg, r, [3]).reissued, true);
+});
+
+test('personPull: Name und Jahrgang der Kundenperson ziehen mit, von Hand Geändertes bleibt', () => {
+  const prev = formFrom(kunde);
+  const p = personFromCustomer(kunde);
+  // Vorname geändert → Name der Kundenperson folgt
+  assert.deepEqual(personPull(prev, { ...prev, first_name: 'Maxi' }, p), { name: 'Maxi Müller' });
+  // nur Vorname als Name (gehört zum Kunden) → voller neuer Name
+  assert.deepEqual(personPull(prev, { ...prev, last_name: 'Meier' }, { ...p, name: 'Max' }), { name: 'Max Meier' });
+  // leer → neuer Name
+  assert.deepEqual(personPull(prev, { ...prev, last_name: 'Meier' }, { ...p, name: '' }), { name: 'Max Meier' });
+  // anderer Name (von Hand) bleibt
+  assert.equal(personPull(prev, { ...prev, last_name: 'Meier' }, { ...p, name: 'Lena' }), null);
+  // Geb.Dat.: Jahr 1980 → 1981, Jahrgang war 1980 → folgt
+  assert.deepEqual(personPull(prev, { ...prev, birth_date: '1981-03-01' }, p), { birth_year: 1981 });
+  // Jahrgang von Hand 1979 → bleibt
+  assert.equal(personPull(prev, { ...prev, birth_date: '1981-03-01' }, { ...p, birth_year: 1979 }), null);
+  // gleiches Jahr / Datum geleert → nichts
+  assert.equal(personPull(prev, { ...prev, birth_date: '1980-12-24' }, p), null);
+  assert.equal(personPull(prev, { ...prev, birth_date: '' }, p), null);
+  assert.equal(personPull(prev, { ...prev, hotel: 'X' }, p), null);
+  assert.equal(personPull(prev, { ...prev, first_name: 'X' }, null), null);
+});
+
+test('bandSnapshot: Form für s.cust', () => {
+  const snap = bandSnapshot({ form: { last_name: 'Neu' }, base: {}, isNew: true, loaded: null, changed: [] });
+  assert.deepEqual(snap, { form: { last_name: 'Neu' }, base: {}, isNew: true, loadedId: null, walkin: false, changed: [] });
+  assert.equal(bandSnapshot({ form: {}, base: {}, loaded: { id: 7 }, changed: ['hotel'] }).loadedId, 7);
 });

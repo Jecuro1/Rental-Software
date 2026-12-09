@@ -4,7 +4,9 @@
  * des Scanfelds in desk/scanRouter (rein). Aufbau von oben nach unten (DESIGN §1.1): Werkzeugleiste → Formularband +
  * Schnellknöpfe → Positionsraster (bzw. „Heute an der Theke“) → Unterleiste mit Scanfeld → Statuszeile.
  *
- * Stand Schritt 4: Kunde nur lesend, nur Entwurfszeilen (keine Altverträge), Kassieren nur für den neuen Verleih.
+ * Stand Schritt 5: Kunde direkt im Band bearbeiten/anlegen (desk/useDeskCustomer, SPEC §1.2/§1.3) – gespeichert wird nur
+ * explizit („Kunde speichern“/Strg+S, Schritt 2 von F9, Rückfrage beim Schließen). Nur Entwurfszeilen (keine Altverträge),
+ * Kassieren nur für den neuen Verleih.
  * Scanfeld: R1 Kunden-Code, R2 Vertragsnummer, R3 Reservierungsnummer, R4 Artikel (Fall f frei / g nicht verleihbar;
  * verliehene Artikel zeigen vorerst den Hinweis „Rückgabe öffnen“), R5 Textsuche (UniSearch, Liste über dem Feld).
  */
@@ -17,17 +19,20 @@ import { useApi } from '../lib/hooks.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, DATE_HINT } from '../lib/format.js';
 import { isoDay, toDate } from '../lib/when.js';
-import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle } from '../lib/rental/model.js';
+import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson } from '../lib/rental/model.js';
+import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
 import { beep, useToast, useConfirm, Popover } from '../components/ui.jsx';
 import { useUniSearch, newCustomerFrom, lookupBarcode, LIMITS_LOW } from '../components/UniSearch.jsx';
-import CustomerModal from '../components/CustomerModal.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
 import { DateTimeField } from '../components/ListKit.jsx';
 import { openPrint } from './RentalDetail.jsx';
 import { classify, exactCustomer, exactContract, exactReservation, decideArticle } from '../desk/scanRouter.js';
 import { useCheckout } from '../desk/useCheckout.js';
+import { useDeskCustomer } from '../desk/useDeskCustomer.js';
+import { personPull, bandSnapshot, FIELD_LABEL } from '../desk/customer.js';
+import DuplicateDialog from '../desk/components/DuplicateDialog.jsx';
 import { NOTHING } from '../desk/checkout.js';
 import DeskToolbar from '../desk/components/DeskToolbar.jsx';
 import FormBand from '../desk/components/FormBand.jsx';
@@ -71,7 +76,7 @@ export default function Desk() {
   const [sel, setSel] = useState(null); // gewählte Rasterzeile (key)
   const [priceEdit, setPriceEdit] = useState(null); // Artikel-ID mit offenem Preisfeld
   const [picker, setPicker] = useState(null); // Ohne Barcode: { idx, cat }
-  const [newCustomer, setNewCustomer] = useState(null);
+  const [dup, setDup] = useState(null); // Rückfrage „Kunde vielleicht schon vorhanden“: { hits, resolve }
   const [menu, setMenu] = useState(null); // 'period'
   const [lastSaved, setLastSaved] = useState(lastSavedRental);
 
@@ -96,12 +101,139 @@ export default function Desk() {
   dRef.current = d;
   const { s, totals, days, minDays, returnHour, categories } = d;
   const { customer, persons, active, start, end } = s;
-  const idle = !d.renting;
+
+  /* ---------------- Kunde im Band (SPEC §1.2) ---------------- */
+  // Kundenperson: ihre Maße gehören zum Kundenstamm; beim Neukunden der Platzhalter „Person 1“ (wird beim Anlegen zur Kundenperson)
+  const custPerson = persons.find((p) => p.is_customer) || (!customer && persons.length === 1 && isPlaceholder(persons[0]) ? persons[0] : null);
+  /** Fokus auf ein Bandfeld (fehlender Nachname, unlesbares Datum) */
+  const focusField = (k) =>
+    setTimeout(() => {
+      const el = document.querySelector(`.dk [aria-label="${FIELD_LABEL[k] || k}"]`);
+      el?.focus();
+      el?.select?.();
+    }, 0);
+  const cust = useDeskCustomer({
+    person: custPerson,
+    pickCustomer: (c, o) => dRef.current.pickCustomer(c, o),
+    setPersonPatch: (patch) => {
+      const D = dRef.current;
+      const i = D.sRef.current.persons.findIndex((p) => p.is_customer);
+      if (i >= 0) D.updatePerson(i, patch);
+    },
+    // gespeicherter Stand wird der Kunde des Entwurfs (sonst meldete der Live-Abgleich die eigene Änderung als fremde)
+    onSaved: (c) => dRef.current.set((x) => (x.customer?.id === c.id ? { customer: { ...x.customer, ...c } } : {})),
+    focusField,
+    askDuplicate: (hits) => new Promise((resolve) => setDup({ hits, resolve }))
+  });
+  const custRef = useRef(cust);
+  custRef.current = cust;
+  /** Band-Angaben für dirtyReasons (§1.2: Kunden-Änderungen, Neukunde mit Nachname) */
+  const custInfo = () => {
+    const C = custRef.current;
+    return { changed: C.changedOf(), isNew: C.isNew, form: C.sRef.current.form };
+  };
+  // Neukunde mit Nachname zählt wie ein Kunde (wird beim Kassieren angelegt, §6.3 Schritt 2)
+  const newOk = !customer && cust.isNew && String(cust.form.last_name || '').trim() !== '';
+  // Leerzustand (§7.1): kein Kunde, kein Neukunde, keine Positionen; die Heute-Liste steht, solange der Entwurf leer ist
+  const idle = !d.renting && !cust.isNew;
+  const showToday = !d.renting;
   const items = totals.items;
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
 
   const say = (tone, text) => setStatus({ tone, text, at: Date.now() });
+
+  // Kunde des Entwurfs → Band: neuer Kunde lädt das Band, Leeren/Parken leert es, Fortsetzen legt die geparkten Bandeingaben
+  // über den frischen Stand vom Server (§7.2, Konflikte nach der Live-Regel)
+  const custKey = `${s.id}|${customer?.id ?? ''}`;
+  const prevCustKey = useRef(null);
+  useEffect(() => {
+    const prev = prevCustKey.current;
+    prevCustKey.current = custKey;
+    if (prev === custKey) return;
+    const C = custRef.current;
+    const parked = dRef.current.sRef.current.cust;
+    const c = customer;
+    if (c) {
+      if (C.sRef.current.loaded?.id === c.id) return; // eben angelegt/übernommen
+      C.loadFrom(c);
+      if (parked?.loadedId === c.id) {
+        const sid = s.id;
+        freshCustomer(c.id).then(
+          (fresh) => dRef.current.sRef.current.id === sid && custRef.current.restore(parked, fresh),
+          () => custRef.current.restore(parked, c)
+        );
+      }
+      return;
+    }
+    const sameDraft = prev != null && prev.split('|')[0] === String(s.id);
+    if (!sameDraft && parked?.isNew) {
+      C.restore(parked, null);
+      return;
+    }
+    if (!sameDraft || C.sRef.current.loaded) C.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [custKey]);
+  // Band → Entwurf (s.cust): geparkte Vorgänge behalten Änderungen und Neukunde-Eingaben
+  const changedKey = cust.changed.join(',');
+  useEffect(() => {
+    const C = custRef.current;
+    const snap = bandSnapshot(C);
+    const cur = dRef.current.sRef.current.cust;
+    const empty = !snap.isNew && !snap.loadedId;
+    if (empty && !cur) return;
+    if (cur && JSON.stringify(cur) === JSON.stringify(snap)) return;
+    // Band und Entwurf müssen zum selben Kunden gehören (Übergang beim Wechseln: Band lädt gleich nach)
+    if (snap.loadedId && snap.loadedId !== dRef.current.sRef.current.customer?.id) return;
+    dRef.current.set({ cust: empty ? undefined : snap });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cust.form, cust.base, cust.isNew, cust.loaded, changedKey]);
+
+  /** Bandfeld ändern; Vor-/Nachname und Geb.Dat. ziehen Name bzw. Jahrgang der Kundenperson mit (§1.1/§2.3) */
+  const setBand = (k, v) => {
+    const C = custRef.current;
+    const prev = C.sRef.current.form;
+    C.setField(k, v);
+    if (!['first_name', 'last_name', 'birth_date'].includes(k)) return;
+    const D = dRef.current;
+    const i = D.sRef.current.persons.findIndex((p) => p.is_customer);
+    if (i < 0) return;
+    const patch = personPull(prev, { ...prev, [k]: v }, D.sRef.current.persons[i]);
+    if (patch) D.updatePerson(i, patch);
+  };
+  /** Neukunde-Modus aus einem Suchtext („Max Müller“ → Vor-/Nachname, Ziffern → Mobil), Fokus „Vorname“ */
+  const fillNew = (text) => {
+    const init = newCustomerFrom(text);
+    custRef.current.setForm({ first_name: init.first_name, last_name: init.last_name, phone: init.phone });
+    focusField(init.last_name ? 'first_name' : 'last_name');
+  };
+  /** „Kunde speichern“ / „Kunde anlegen“ / Strg+S */
+  const saveBand = async () => {
+    const C = custRef.current;
+    if (C.busy || C.walkin) return;
+    if (!C.loaded && !C.isNew) return;
+    if (C.loaded && !C.changedOf().length) return say('ok', 'Keine Änderungen');
+    const r = await C.save();
+    if (r?.created) say('ok', `Kunde ${r.customer.customer_no} angelegt`);
+    else if (r?.adopted) say('ok', `${customerName(r.customer)} übernommen – Angaben prüfen`);
+    else if (r) say('ok', 'Kundendaten gespeichert');
+    if (r) focusScan();
+  };
+  /** Rückfrage „Kundendaten geändert“ (§1.2 Punkt 3) – true = weiter (gespeichert oder verworfen) */
+  const askCustChanged = async () => {
+    const C = custRef.current;
+    const v = await confirm({
+      title: 'Kundendaten geändert',
+      message: `${C.changedText()} geändert. Speichern?`,
+      ok: 'Speichern',
+      alt: 'Verwerfen',
+      altDanger: true,
+      cancel: 'Zurück'
+    });
+    if (v === 'alt') return true;
+    if (v !== true) return false;
+    return !!(await custRef.current.saveCustomer());
+  };
 
   /* ---------------- Daten für Kacheln und Statuszeile ---------------- */
   const today = isoDay(new Date());
@@ -147,7 +279,7 @@ export default function Desk() {
     if (go.path) return nav(go.path);
     if (go.customer) return switchCustomer(go.customer);
     if (go.reservation) return takeOverReservation(go.reservation);
-    if (go.create != null) return setNewCustomer(newCustomerFrom(go.create));
+    if (go.create != null) return startNew(go.create);
     if (go.article) {
       try {
         const a = await lookupBarcode(go.article.barcode);
@@ -167,8 +299,12 @@ export default function Desk() {
   }, [uniTerm]);
 
   /* ---------------- Kunde wechseln / schließen (SPEC §1.2) ---------------- */
-  /** Kunde laden – ist ein anderer Vorgang offen, erst fragen (Parken und wechseln / Positionen mitnehmen / Zurück) */
-  const switchCustomer = async (c) => {
+  /**
+   * Kunde laden – ist ein anderer Vorgang offen, erst fragen (§4.4: Parken und wechseln / Positionen mitnehmen / Zurück;
+   * nur Kundendaten geändert: §1.2 „Kundendaten geändert“). fromBand: Treffer der Nachname-Suche – der getippte Name war die
+   * Suche, kein Neukunde.
+   */
+  const switchCustomer = async (c, { fromBand = false } = {}) => {
     const D = dRef.current;
     const cur = D.sRef.current;
     if (cur.customer?.id === c.id) {
@@ -176,12 +312,20 @@ export default function Desk() {
       focusScan();
       return true;
     }
-    if (cur.customer) {
-      const reasons = dirtyReasons(cur);
-      if (reasons.length) {
-        const take = cur.persons.some((p) => p.items.length) && !cur.reservation;
+    const info = custInfo();
+    if (cur.customer || (info.isNew && !fromBand)) {
+      const reasons = dirtyReasons(cur, info).filter((r) => !(fromBand && r.key === 'newCustomer'));
+      const who = customerName(cur.customer) || customerName(info.form) || 'neuen Kunden';
+      if (reasons.length && reasons.every((r) => r.key === 'customer')) {
+        if (!(await askCustChanged())) {
+          focusScan();
+          return false;
+        }
+        await D.reset(false);
+      } else if (reasons.length) {
+        const take = cur.persons.some((p) => p.items.length) && !cur.reservation && !info.changed.length && !info.isNew;
         const v = await confirm({
-          title: `Vorgang für ${customerName(cur.customer)} offen`,
+          title: `Vorgang für ${who} offen`,
           message: `${reasons.map((r) => r.text).join(' · ')}. Der Vorgang bleibt unter „In Arbeit“, wenn Sie parken.`,
           ok: 'Parken und wechseln',
           ...(take && { alt: 'Positionen mitnehmen' }),
@@ -200,6 +344,7 @@ export default function Desk() {
       } else {
         await D.reset(false);
       }
+      custRef.current.reset();
       await tick();
       await tick();
     }
@@ -210,11 +355,24 @@ export default function Desk() {
     return true;
   };
 
-  /** F12 / Esc im leeren Scanfeld / Kachel „Schließen“ / „Kunde schließen“ */
+  /**
+   * F12 / Esc im leeren Scanfeld / Kachel „Schließen“ / „Kunde schließen“ (§7.3): Vorgang mit anderen Gründen als
+   * Kundendaten → „Verleih verwerfen?“ (Parken / Verwerfen / Zurück); Kundendaten geändert → „Kundendaten geändert“
+   * (Speichern / Verwerfen / Zurück). Ergebnis: true = Schirm ist leer.
+   */
   const closeFlow = async () => {
     const D = dRef.current;
-    const reasons = dirtyReasons(D.sRef.current);
-    if (reasons.length) {
+    const info = custInfo();
+    const reasons = dirtyReasons(D.sRef.current, info);
+    const other = reasons.filter((r) => r.key !== 'customer');
+    const done = () => {
+      custRef.current.reset();
+      clearTerm();
+      setStatus(null);
+      focusScan();
+      return true;
+    };
+    if (other.length) {
       const v = await confirm({
         title: 'Verleih verwerfen?',
         message: `${reasons.map((r) => r.text).join(' · ')} – geht beim Verwerfen verloren. Parken legt den Vorgang unter „In Arbeit“.`,
@@ -223,15 +381,30 @@ export default function Desk() {
         cancel: 'Zurück',
         danger: true
       });
-      if (v === true) await D.reset(false);
-      else if (v === 'alt') D.park();
-      else return focusScan();
-    } else if (D.renting) {
-      await D.reset(false);
+      if (v === 'alt') {
+        D.park();
+        return done();
+      }
+      if (v !== true) {
+        focusScan();
+        return false;
+      }
     }
-    clearTerm();
-    setStatus(null);
-    focusScan();
+    if (info.changed.length && !(await askCustChanged())) {
+      focusScan();
+      return false;
+    }
+    if (D.renting || D.dirty) await D.reset(false);
+    return done();
+  };
+
+  /** Werkzeug „Neuer Kunde“ / Suchtreffer „als neuen Kunden erfassen“: erst schließen (§7.3), dann Neukunde-Modus */
+  const startNew = async (text = '') => {
+    if (dRef.current.sRef.current.customer || custRef.current.isNew) {
+      if (!(await closeFlow())) return;
+      await tick();
+    }
+    fillNew(text);
   };
 
   /** Reservierung übernehmen (R3, „Ausgeben“ in der Heute-Liste, Trefferliste) */
@@ -443,6 +616,7 @@ export default function Desk() {
   /* ---------------- Kassieren (nur neuer Verleih) ---------------- */
   const co = useCheckout({
     draft: d,
+    cust,
     focusScan,
     onDone: (r) => {
       lastSavedRental = { id: r.rentalId, no: r.contractNo };
@@ -451,21 +625,34 @@ export default function Desk() {
       focusScan();
     }
   });
-  const ctaReason = !items.length ? NOTHING : d.blockReason;
+  // Neukunde mit Nachname: Sperrgründe wie mit Kunde (angelegt wird beim Kassieren, §6.3 Schritt 2)
+  const reasonNow = newOk
+    ? blockReasonOf({ customer: true, itemCount: items.length, dateBad: d.dateBad, badPeriod: d.badPeriod, badDiscount: totals.badDiscount, depositNoType: totals.depositNoType, pricesLoading: d.pricesLoading })
+    : d.blockReason;
+  const ctaReason = !items.length ? NOTHING : reasonNow;
   const openCheckout = () => {
     if (!items.length) {
       toast.info(NOTHING);
       return focusScan();
     }
-    if (d.blockReason) {
-      toast.warn(d.blockReason);
+    if (reasonNow) {
+      toast.warn(reasonNow);
       return focusScan();
     }
     co.open();
   };
 
   /* ---------------- Personen, Tage, Rabatt ---------------- */
-  const addPerson = () => (customer ? d.addPerson() : toast.info('Zuerst einen Kunden laden'));
+  const addPerson = () => {
+    if (customer) return d.addPerson();
+    if (!newOk) return toast.info('Zuerst einen Kunden wählen');
+    // Neukunde: erste Person ist der Kunde selbst (Platzhalter, wird beim Anlegen zur Kundenperson), dazu die neue
+    d.set((x) => {
+      const ps = x.persons.length ? x.persons : [newPerson({ name: '' })];
+      return { persons: [...ps, newPerson({ name: '' })], active: ps.length };
+    });
+    setTimeout(() => document.querySelector('.dk [aria-label="Name der Person"]')?.focus(), 60);
+  };
   const openPicker = (cat = '', idx = tIdx) => setPicker({ idx, cat });
   const onDays = (n, typing) => {
     d.setDays(n);
@@ -489,9 +676,23 @@ export default function Desk() {
     return () => window.removeEventListener('keydown', h);
   }, []);
 
+  // Strg+S: Kunde speichern/anlegen – überall auf dem Schirm (Browser-„Speichern unter“ nie), nicht in Dialogen
+  const saveRef = useRef(saveBand);
+  saveRef.current = saveBand;
+  useEffect(() => {
+    const h = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== 's' && e.key !== 'S')) return;
+      e.preventDefault();
+      if (e.repeat || document.querySelector(OVERLAY)) return;
+      saveRef.current();
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, []);
+
   useFKeys({
     F9: { label: 'Kassieren', fn: openCheckout, go: true },
-    F10: { label: 'Person hinzufügen', fn: addPerson, disabled: !customer },
+    F10: { label: 'Person hinzufügen', fn: addPerson, disabled: !customer && !newOk },
     F11: { label: 'Ohne Barcode', fn: () => openPicker('') },
     F12: { label: 'Schließen', fn: closeFlow }
   });
@@ -505,6 +706,15 @@ export default function Desk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.key]);
 
+  /** Werkzeug „Verwerfen“: Rückfrage „Verleih verwerfen?“ (Verwerfen / Abbrechen), Kundendaten-Änderungen inklusive */
+  const discardFlow = async () => {
+    const ok = await confirm({ title: 'Verleih verwerfen?', message: `${dirtyReasons(dRef.current.sRef.current, custInfo()).map((r) => r.text).join(' · ') || 'Der Vorgang'} – geht beim Verwerfen verloren.`, ok: 'Verwerfen', danger: true });
+    if (!ok) return focusScan();
+    await dRef.current.reset(false);
+    custRef.current.reset();
+    focusScan();
+  };
+
   /* ---------------- Werkzeuge und Kacheln ---------------- */
   const selRow = sel && draftRows(persons).find((r) => r.key === sel);
   const poleCats = (categories || []).filter((c) => c.active !== 0 && /st(ö|oe|o)ck/i.test(c.name));
@@ -517,15 +727,28 @@ export default function Desk() {
     Rechnung: printLast('?doc=rechnung', 'Rechnung'),
     Zeitraum: periodTool,
     Rückgabezeit: { ...periodTool, title: 'Rückgabezeit – Zeitraum ändern' },
-    'Kunde suchen': { on: true, fn: () => { scanRef.current?.focus(); say('ok', 'Namen tippen oder Karte scannen'); } },
-    'Neuer Kunde': { on: true, fn: () => setNewCustomer(newCustomerFrom('')) },
-    'Kunde speichern': { on: false, reason: 'Keine Änderungen' },
+    'Kunde suchen': {
+      on: true,
+      fn: () => {
+        if (!customer && !cust.isNew) return focusField('last_name');
+        scanRef.current?.focus();
+        say('ok', 'Namen tippen oder Karte scannen');
+      }
+    },
+    'Neuer Kunde': { on: true, fn: () => startNew('') },
+    'Kunde speichern': cust.busy
+      ? { on: false, reason: 'Wird gespeichert …' }
+      : cust.loaded && cust.changed.length
+        ? { on: true, fn: saveBand, title: `${cust.changedText()} speichern (Strg+S)` }
+        : !cust.loaded && cust.isNew
+          ? { on: true, fn: saveBand, title: 'Neuen Kunden anlegen (Strg+S)' }
+          : { on: false, reason: 'Keine Änderungen' },
     'Kundenakte öffnen': customer ? { on: true, fn: () => nav(`/kunden/${customer.id}`) } : { on: false, reason: 'Zuerst einen Kunden laden' },
     'Ohne Barcode': { on: true, fn: () => openPicker('') },
     Tauschen: { on: false, reason: 'Keine offenen Geräte' },
     Schaden: { on: false, reason: 'Keine offenen Geräte' },
-    Parken: d.renting ? { on: true, fn: () => { d.park(); focusScan(); } } : { on: false, reason: 'Nichts zu parken' },
-    Verwerfen: d.dirty ? { on: true, fn: () => d.reset(true) } : { on: false, reason: 'Nichts zu verwerfen' },
+    Parken: d.renting || d.dirty ? { on: true, fn: () => { d.park(); custRef.current.reset(); focusScan(); } } : { on: false, reason: 'Nichts zu parken' },
+    Verwerfen: d.dirty || cust.isNew ? { on: true, fn: discardFlow } : { on: false, reason: 'Nichts zu verwerfen' },
     Hilfe: { on: true, fn: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true })) }
   };
   const tiles = {
@@ -546,14 +769,14 @@ export default function Desk() {
     'Alle zurück': { on: false, reason: 'Keine offenen Geräte' },
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
     Stöcke: poleCats.length ? { on: true, fn: () => openPicker(poleCats[0].id), sub: pole ? `Länge ≈ ${pole} cm` : undefined } : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Stammdaten › Kategorien)' },
-    'Person hinzufügen': customer ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
+    'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Tauschen: { on: false, reason: 'Keine offenen Geräte' },
     Verlängern: { on: false, reason: 'Keine offenen Geräte' },
     Schaden: { on: false, reason: 'Keine offenen Geräte' },
     Rabatt: d.renting ? { on: true, fn: () => { const el = document.querySelector('.dk [aria-label="Rabatt"]'); el?.focus(); el?.select?.(); } } : { on: false, reason: 'Zuerst einen Kunden laden' },
     'Manuelle Preisvergabe': selRow?.kind === 'neu' ? { on: true, fn: () => setPriceEdit(selRow.id) } : { on: false, reason: 'Zeile wählen' },
     Analyse: customer ? { on: true, fn: () => nav(`/kunden/${customer.id}`), title: '– Kundenverlauf in der Kundenakte' } : { on: false, reason: 'Zuerst einen Kunden laden' },
-    Schließen: d.renting ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' }
+    Schließen: !idle ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' }
   };
 
   /* ---------------- Zeitraum-Popover (wie bisher) ---------------- */
@@ -628,6 +851,16 @@ export default function Desk() {
         <div className="dk-card dk-formcard">
           <FormBand
             d={d}
+            cust={cust}
+            band={{
+              setField: setBand,
+              pick: async (c) => {
+                const full = await freshCustomer(c.id).catch(() => c);
+                await switchCustomer(full, { fromBand: true });
+              },
+              create: fillNew,
+              save: saveBand
+            }}
             idle={idle}
             priceList={priceList}
             settings={settings}
@@ -650,7 +883,7 @@ export default function Desk() {
         <QuickTiles tiles={tiles} />
       </div>
 
-      {idle ? (
+      {showToday ? (
         <TodayPanel
           onResume={(id) => d.resume(id)}
           onPickup={(id) => takeOverReservation(id)}
@@ -721,8 +954,14 @@ export default function Desk() {
           focusScan();
         }}
       />
-      <CustomerModal open={!!newCustomer} customer={newCustomer} onClose={() => { setNewCustomer(null); focusScan(); }} onSaved={(c) => switchCustomer(c)} />
-      <CheckoutPanel co={co} d={d} />
+      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} />
+      <DuplicateDialog
+        hits={dup?.hits}
+        onDone={(v) => {
+          dup?.resolve(v);
+          setDup(null);
+        }}
+      />
     </div>
   );
 }

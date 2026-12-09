@@ -3,8 +3,8 @@
  * Live-Abgleich, Neukunde, Dubletten). Kein React, kein DOM – prüfbar mit `node --test` (client/test/customer.test.js).
  * Benutzt von desk/useDeskCustomer.js.
  */
-import { numOrEmpty, DATE_HINT } from '../lib/format.js';
-import { nameKey } from '../lib/rental/model.js';
+import { numOrEmpty, customerName, DATE_HINT } from '../lib/format.js';
+import { nameKey, isSelfName } from '../lib/rental/model.js';
 
 /** Felder des Kundenstamms, die im Band stehen (Reihenfolge = Feldliste in Rückfragen) */
 export const BAND_FIELDS = ['last_name', 'first_name', 'street', 'zip', 'city', 'country', 'phone', 'email', 'hotel', 'notes', 'birth_date', 'id_document'];
@@ -209,3 +209,34 @@ export function saveProblem(form, { dateOk = true } = {}) {
 
 /** grobe E-Mail-Prüfung (nur gelbe Warnung, sperrt nicht) */
 export const emailOdd = (v) => norm(v) !== '' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(norm(v));
+
+/** Jahr eines ISO-Datums („1990-05-01“ → 1990), sonst '' */
+const yearOf = (iso) => (/^\d{4}-/.test(String(iso ?? '')) ? Number(String(iso).slice(0, 4)) : '');
+
+/**
+ * Bandänderung an Name bzw. Geb.Dat. auf die Kundenperson übertragen (§1.1/§2.3) – prev/next: Bandstand vor/nach der Eingabe,
+ * person: Kundenperson des Entwurfs. Name: wird mitgezogen, wenn er leer war oder zum alten Kundennamen gehörte (isSelfName);
+ * Jahrgang: wenn das Jahr des Geb.Dat. sich ändert und der Jahrgang leer war oder dem alten Jahr entsprach. Ergebnis: Patch
+ * für die Person oder null.
+ */
+export function personPull(prev, next, person) {
+  if (!person) return null;
+  const patch = {};
+  const oldName = norm(customerName(prev));
+  const newName = norm(customerName(next));
+  if (oldName !== newName && isSelfName(prev || {}, person.name)) patch.name = newName;
+  const oy = yearOf(prev?.birth_date);
+  const ny = yearOf(next?.birth_date);
+  if (ny && ny !== oy && (norm(person.birth_year) === '' || String(person.birth_year) === String(oy))) patch.birth_year = ny;
+  return Object.keys(patch).length ? patch : null;
+}
+
+/** Stand des Bands für den geparkten Entwurf (§1.2 s.cust) – gleiche Form wie useDeskCustomer.snapshot, dazu changed */
+export const bandSnapshot = ({ form, base, isNew, loaded, walkin, changed }) => ({
+  form,
+  base,
+  isNew: !!isNew,
+  loadedId: loaded?.id ?? null,
+  walkin: !!walkin,
+  changed: changed || []
+});

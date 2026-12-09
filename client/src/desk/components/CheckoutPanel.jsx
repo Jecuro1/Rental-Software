@@ -19,7 +19,8 @@ function quickGiven(bar) {
   return [...new Set([bar, up(10), up(50), up(100)])].filter((v, i) => i === 0 || v > bar).slice(0, 4);
 }
 
-export default function CheckoutPanel({ co, d }) {
+/** newCustomer: Bandstand eines Neukunden (wird beim Kassieren angelegt) – nur für die Kopfzeile */
+export default function CheckoutPanel({ co, d, newCustomer = null }) {
   const open = !!co.dialog;
   const runRef = useRef(co.run);
   runRef.current = co.run;
@@ -43,7 +44,7 @@ export default function CheckoutPanel({ co, d }) {
   const { plan, sel, cash } = co;
   const nr = plan.newRental;
   const { s, totals, days } = d;
-  const c = s.customer;
+  const c = s.customer || newCustomer;
   const later = sel.method === 'later';
   const quick = sel.method === 'bar' ? quickGiven(cash.bar) : [];
   const sums = s.persons.map((p, i) => [p.name || `Person ${i + 1}`, p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);

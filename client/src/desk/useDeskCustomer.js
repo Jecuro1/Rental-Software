@@ -13,7 +13,7 @@
  *   askDuplicate    (treffer[]) → Promise<{ pick: kunde } | 'new' | null> – eigene Auswahlliste der Oberfläche; ohne Angabe
  *                   eine einfache Rückfrage zum ersten Treffer
  */
-import { useRef, useState } from 'react';
+import { createElement, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useLive } from '../lib/live.jsx';
 import { customerName } from '../lib/format.js';
@@ -133,7 +133,7 @@ export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, o
       if (cf.length) {
         const v = await confirm({
           title: 'An anderem Platz geändert',
-          message: cf.map(conflictLine).join(' '),
+          message: createElement('div', null, ...cf.map((x, i) => createElement('p', { key: i }, conflictLine(x)))),
           ok: 'Meine übernehmen',
           alt: 'Andere behalten',
           cancel: 'Zurück',
