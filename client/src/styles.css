@@ -2360,6 +2360,9 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-result { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ok); font-weight: 500; }
 .dk-result[data-tone='bad'] { color: var(--warn); }
 .dk-result svg { flex: none; }
+.dk-result-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-result-act { flex: none; margin-left: 6px; padding: 0 8px; height: 20px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.dk-result-act:hover { background: var(--accent-wash, var(--accent-soft)); text-decoration: underline; }
 .dk-scanwrap { position: relative; }
 .dk-scan {
   display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 6px 0 12px; border-radius: 11px;
@@ -2485,6 +2488,28 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--text); cursor: pointer; }
 .dk-check input { width: 18px; height: 18px; accent-color: var(--accent-fill); }
 .dk-co-hint { flex: 1; }
+/* Altverträge, Guthaben, Kautionen im Kassieren (DESIGN §2.12) */
+.dk-co-line.dk-co-old, .dk-co-line.dk-co-dep { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
+.dk-co-line[data-tone='warn'] .dk-co-ico { background: var(--warn-soft); color: var(--warn); }
+.dk-co-line[data-tone='danger'] .dk-co-ico { background: var(--danger-soft); color: var(--danger); }
+.dk-co-line[data-tone='ok'] .dk-co-ico { background: var(--ok-soft); color: var(--ok); }
+.dk-co-line[data-off] .dk-co-tx, .dk-co-line[data-off] .dk-co-ico { opacity: 0.5; }
+.dk-co-line[data-chg] { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.dk-co-tx > .dk-co-parts { white-space: normal; font-variant-numeric: tabular-nums; }
+.dk-co-warn { color: var(--warn); font-weight: 550; }
+.dk-co-chg { margin-left: 8px; padding: 1px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 11.5px; font-weight: 650; vertical-align: 1px; }
+.dk-co-waive { margin-left: 6px; height: 20px; padding: 0 7px; font-size: 11.5px; vertical-align: 1px; }
+.dk-co-cb { width: 18px; height: 18px; accent-color: var(--accent-fill); cursor: pointer; }
+.dk-co-seg { padding: 3px; border-radius: 10px; }
+.dk-co-seg button { height: 28px; padding: 0 10px; font-size: 13px; }
+.dk-co-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pay-method:disabled { opacity: 0.45; cursor: not-allowed; }
+.dk-co-log { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
+.dk-co-log li { padding: 8px 12px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-weight: 550; }
+.dk-co-log li[data-ok] { background: var(--ok-soft); color: var(--ok); }
+.toast-line { display: inline-flex; align-items: center; gap: 12px; }
+.toast-act { pointer-events: auto; flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: rgb(255 255 255 / 16%); color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.toast-act:hover { background: rgb(255 255 255 / 26%); }
 .dk-sheet .dk-co-go { height: 52px; }
 
 /* ---------------- Dichte kompakt (S) ---------------- */

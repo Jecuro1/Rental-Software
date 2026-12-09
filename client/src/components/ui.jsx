@@ -713,13 +713,22 @@ export function Avatar({ name = '', color, size = 40 }) {
   );
 }
 
-/** Zahlart als ruhiger Segment-Umschalter (nur Text) */
-export function PayMethodPicker({ value, onChange, withLater }) {
+/** Zahlart als ruhiger Segment-Umschalter (nur Text); disabled: { [wert]: Grund } sperrt einzelne Zahlarten (Grund als title) */
+export function PayMethodPicker({ value, onChange, withLater, disabled }) {
   const opts = [['karte', 'Karte'], ['bar', 'Bar'], ['rechnung', 'Rechnung'], ...(withLater ? [['later', 'Später']] : [])];
   return (
     <div className="pay-methods" role="radiogroup" aria-label="Zahlart">
       {opts.map(([v, l]) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} className={`pay-method ${value === v ? 'active' : ''}`} onClick={() => onChange(v)}>
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          className={`pay-method ${value === v ? 'active' : ''}`}
+          disabled={!!disabled?.[v]}
+          title={disabled?.[v] || undefined}
+          onClick={() => onChange(v)}
+        >
           {l}
         </button>
       ))}

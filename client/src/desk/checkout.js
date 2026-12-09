@@ -456,3 +456,64 @@ export function stepBooked(step, before, after) {
   if (step.kind === 'deposit') return !before.deposit_returned && !!after.deposit_returned;
   return false;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------- */
+/* §7.5 Plan neu bauen, während der Dialog offen ist (Live-Änderung, „Erlassen“)                                    */
+/* ---------------------------------------------------------------------------------------------------------------- */
+
+/**
+ * Ids der Altvertrags- und Kautionszeilen, deren Betrag sich zwischen zwei Plänen geändert hat oder die neu dazukamen /
+ * wegfielen (Zeile „geändert – neu geladen“, Knopf kurz gesperrt). Neuer Verleih zählt als Id 'new'.
+ */
+export function changedRows(prev, next) {
+  const out = new Set();
+  const map = (p) => {
+    const m = new Map();
+    for (const o of p?.old || []) m.set(`o${o.id}`, `${o.balance}|${o.late}|${o.damage}`);
+    for (const d of p?.deposits || []) m.set(`d${d.id}`, `${d.amount}|${d.type}|${d.balance}`);
+    if (p?.newRental) m.set('new', `${p.newRental.toPay}|${p.newRental.total}|${p.newRental.count}`);
+    return m;
+  };
+  const a = map(prev);
+  const b = map(next);
+  for (const k of new Set([...a.keys(), ...b.keys()])) if (a.get(k) !== b.get(k)) out.add(k === 'new' ? 'new' : Number(k.slice(1)));
+  return out;
+}
+
+/**
+ * Auswahl auf einen neu gebauten Plan übertragen: Zahlart, Gegeben, Druck, eigene Kaution-Umschalter und abgewählte
+ * Altzeilen bleiben; neue Altzeilen sind dabei (Vorgabe), weggefallene verschwinden. „Jetzt bezahlt“ bleibt nur, solange
+ * der neue Verleih denselben Betrag hat. Laufkunde: Zahlart fällt auf Karte zurück, wenn sie nicht erlaubt ist.
+ */
+export function carrySelection(prevPlan, sel, plan) {
+  const old = Object.fromEntries(plan.old.map((o) => [o.id, sel.old?.[o.id] ?? true]));
+  const keepIds = new Set(plan.deposits.map((d) => d.id));
+  const deposits = Object.fromEntries(Object.entries(sel.deposits || {}).filter(([id]) => keepIds.has(Number(id))));
+  const depTouched = Object.fromEntries(Object.entries(sel.depTouched || {}).filter(([id]) => keepIds.has(Number(id))));
+  const sameNew = !!plan.newRental && !!prevPlan?.newRental && Math.abs(plan.newRental.toPay - prevPlan.newRental.toPay) <= EPS;
+  const allowed = plan.walkin ? WALKIN_METHODS : [...STORED_METHODS, LATER];
+  return resolveSelection(plan, {
+    ...sel,
+    method: allowed.includes(sel.method) ? sel.method : 'karte',
+    old,
+    deposits,
+    depTouched,
+    payNew: sameNew ? sel.payNew : null,
+    printContract: plan.newRental ? sel.printContract : false
+  });
+}
+
+/**
+ * Hinweis im Fuß des Kassieren-Panels (DESIGN §2.12): was gedruckt wird – „Druckt Verleihschein und 2 Zahlungsbelege“.
+ */
+export function printHint(plan, sel) {
+  const later = sel.method === LATER;
+  const paid = later ? 0 : plan.old.filter((o) => sel.old?.[o.id]).length;
+  const parts = [
+    plan.newRental && sel.printContract && 'Verleihschein',
+    sel.printInvoice && (plan.newRental || paid) && 'Rechnung',
+    paid && (paid === 1 ? '1 Zahlungsbeleg' : `${paid} Zahlungsbelege`)
+  ].filter(Boolean);
+  if (!parts.length) return later ? 'Nichts wird kassiert – Beträge bleiben am Vertrag offen' : 'Kein Druck';
+  return `Druckt ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts.at(-1)}` : parts[0]}`;
+}

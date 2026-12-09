@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import { useApi } from '../lib/hooks.js';
+import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, fmtPct, fmtDin, fmtDate, fmtDateTime, customerName, articleLabel, numText, round2, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { Barcode, Button, Spinner } from '../components/ui.jsx';
@@ -36,13 +37,13 @@ function DocHead({ s, title, r, note }) {
  * Bruchschutz, Verspätung, Schaden, Summe, darin enthaltene MwSt (settings.tax_rate), Zahlungen, Saldo.
  * Keine eigene Rechnungsnummer (Owner-Frage Q5) – Bezug ist die Vertragsnummer.
  */
-function Invoice({ r, s }) {
+function Invoice({ r, s, first }) {
   const c = r.customer;
   const tax = Number(s.tax_rate) || 0;
   const pays = (r.payments || []).filter((p) => p.ref_type === 'rental');
   const person = Object.fromEntries((r.persons || []).map((p) => [p.id, p.name]));
   return (
-    <div className="doc doc-next">
+    <div className={`doc${first ? '' : ' doc-next'}`}>
       <DocHead s={s} r={r} title={`Rechnung zu ${r.contract_no}`} note={`Datum ${fmtDate(new Date())}`} />
       <table>
         <tbody>
@@ -89,20 +90,82 @@ function Invoice({ r, s }) {
 }
 
 /**
+ * Zahlungsbeleg zu einem Vertrag (SPEC §6.4, ?belege=): Kunde, Positionen kurz, Verspätung, Schaden, Summe, enthaltene MwSt,
+ * ALLE Zahlungen dieses Vertrags mit Datum und Zahlart, Saldo. first: erste Seite des Druckfensters (kein Seitenumbruch davor).
+ */
+function Receipt({ r, s, first }) {
+  const c = r.customer || {};
+  const tax = Number(s.tax_rate) || 0;
+  const pays = (r.payments || []).filter((p) => p.ref_type === 'rental');
+  const its = shownItems(r);
+  return (
+    <div className={`doc${first ? '' : ' doc-next'}`}>
+      <DocHead s={s} r={r} title={`Zahlungsbeleg zu ${r.contract_no}`} note={`Datum ${fmtDateTime(new Date())}`} />
+      <table>
+        <tbody>
+          <tr>
+            <td style={{ width: '50%', verticalAlign: 'top' }}>
+              <b>Kunde</b><br />
+              {customerName(c)}{c.customer_no ? ` (${c.customer_no})` : ''}<br />
+              {[c.street, [c.zip, c.city].filter(Boolean).join(' '), c.country].filter(Boolean).join(', ')}
+            </td>
+            <td style={{ verticalAlign: 'top' }}>
+              <b>Vertrag {r.contract_no}</b><br />
+              {fmtDateTime(r.start_at)} – {fmtDateTime(r.end_at)} ({r.days} {r.days === 1 ? 'Tag' : 'Tage'})<br />
+              {its.length} {its.length === 1 ? 'Position' : 'Positionen'}: {its.map((i) => i.barcode).join(', ')}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <table style={{ width: 380, marginLeft: 'auto' }}>
+        <tbody>
+          <tr><td>Miete (inkl. Rabatt/Bruchschutz)</td><td style={right}>{fmtMoney(round2(r.total - (r.late_fee || 0) - (r.damage_fee || 0)))}</td></tr>
+          {r.late_fee > 0 && <tr><td>Verspätung</td><td style={right}>{fmtMoney(r.late_fee)}</td></tr>}
+          {r.damage_fee > 0 && <tr><td>Schäden</td><td style={right}>{fmtMoney(r.damage_fee)}</td></tr>}
+          <tr><td><b>Summe</b></td><td style={right}><b>{fmtMoney(r.total)}</b></td></tr>
+          <tr><td>darin enthalten {fmtPct(tax)} % MwSt.</td><td style={right}>{fmtMoney(round2(r.total - r.total / (1 + tax / 100)))}</td></tr>
+          {pays.map((p) => (
+            <tr key={p.id}><td>{p.amount < 0 ? 'Erstattet' : 'Bezahlt'} {fmtDateTime(p.created_at)} · {METHOD[p.method] || p.method}</td><td style={right}>{fmtMoney(-p.amount)}</td></tr>
+          ))}
+          <tr><td><b>{r.balance < -0.009 ? 'Guthaben' : 'Saldo offen'}</b></td><td style={right}><b>{fmtMoney(r.balance < -0.009 ? -r.balance : r.balance)}</b></td></tr>
+        </tbody>
+      </table>
+      {r.deposit > 0 && <p>Kaution ({r.deposit_type}) {fmtMoney(r.deposit)} {r.deposit_returned ? '– zurückgegeben' : '– hinterlegt'}</p>}
+    </div>
+  );
+}
+
+/**
  * Mietvertrag (A4) – inkl. Bindungseinstellungen je Person. Suchparameter (SPEC §6.4, ohne Parameter unverändert):
- *   ?copy=1        Titel „Mietvertrag – Duplikat“ + Vermerk „Duplikat, gedruckt <Datum Zeit>“
- *   ?doc=rechnung  nach dem Vertrag eine zweite Seite „Rechnung zu V-…“
+ *   ?copy=1          Titel „Mietvertrag – Duplikat“ + Vermerk „Duplikat, gedruckt <Datum Zeit>“
+ *   ?doc=rechnung    nach dem Vertrag eine zweite Seite „Rechnung zu V-…“
+ *   ?belege=<ids>    danach je Vertrag eine Seite „Zahlungsbeleg zu V-…“ (Kassieren an der Theke, §6.3 Schritt 8)
+ *   ?nurBelege=1     ohne Mietvertragsblatt: nur (Rechnung und) Zahlungsbelege, der Pfad-Vertrag zuerst
  */
 export default function ContractPrint() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const copy = params.get('copy') === '1';
   const invoice = params.get('doc') === 'rechnung';
+  const onlyReceipts = params.get('nurBelege') === '1';
+  // Beleg-Ids: Pfad-Vertrag zuerst (nurBelege), keine doppelten
+  const beleg = params.get('belege') || '';
+  const receiptIds = [...new Set(beleg.split(',').map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0))].sort((a, b) => (a === Number(id) ? -1 : b === Number(id) ? 1 : 0));
   const [printedAt] = useState(() => new Date());
   const { data: r } = useApi(`/rentals/${id}`);
   const { settings: s } = useAuth();
+  const [receipts, setReceipts] = useState(receiptIds.length ? null : []);
   useEffect(() => {
-    if (!(r && s.company_name)) return;
+    if (!beleg) return;
+    let live = true;
+    Promise.all(receiptIds.map((x) => (x === Number(id) && r ? Promise.resolve(r) : api.get(`/rentals/${x}`).catch(() => null)))).then((list) => live && setReceipts(list.filter(Boolean)));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beleg, id, !!r]);
+  useEffect(() => {
+    if (!(r && s.company_name && receipts)) return;
     // als Druckfenster der Theke geöffnet: nach dem Druck schließen – sonst behält dieses Fenster den Fokus und der nächste
     // Scan ginge hier verloren. Direkt aufgerufen (ohne opener) bleibt die Seite offen.
     const done = () => setTimeout(() => window.close(), 150);
@@ -112,8 +175,8 @@ export default function ContractPrint() {
       clearTimeout(t);
       window.removeEventListener('afterprint', done);
     };
-  }, [r, s.company_name]);
-  if (!r) return <Spinner />;
+  }, [r, s.company_name, receipts]);
+  if (!r || !receipts) return <Spinner />;
   const c = r.customer;
   const typeLabel = Object.fromEntries(SKIER_TYPES);
   // Fahrkönnen nicht erfragt, Z-Wert automatisch (Code vorhanden): gerechnet wurde mit Typ I – das muss auf dem Vertrag stehen,
@@ -125,7 +188,7 @@ export default function ContractPrint() {
       <div className="no-print row end mb" style={{ maxWidth: 820, margin: '0 auto 12px' }}>
         <Button variant="primary" icon={Printer} onClick={() => window.print()}>Drucken</Button>
       </div>
-      <div className="doc">
+      {!onlyReceipts && <div className="doc">
         <DocHead s={s} r={r} title={copy ? 'Mietvertrag – Duplikat' : 'Mietvertrag'} note={copy ? `Duplikat, gedruckt ${fmtDateTime(printedAt)}` : null} />
 
         <table>
@@ -202,8 +265,9 @@ export default function ContractPrint() {
             <div className="sig-line" style={{ marginTop: 40 }}>{s.company_name}</div>
           </div>
         </div>
-      </div>
-      {invoice && <Invoice r={r} s={s} />}
+      </div>}
+      {invoice && <Invoice r={r} s={s} first={onlyReceipts} />}
+      {receipts.map((x, i) => <Receipt key={x.id} r={x} s={s} first={onlyReceipts && !invoice && i === 0} />)}
     </div>
   );
 }

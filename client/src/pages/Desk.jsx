@@ -8,8 +8,10 @@
  * explizit („Kunde speichern“/Strg+S, Schritt 2 von F9, Rückfrage beim Schließen).
  * Stand Schritt 6: offene Geräte des Kunden (desk/useOpenDevices, §3/§5.1) im Raster, Rückgabe am Platz (Fälle a–h, §4.3),
  * Schaden-/Tauschmodus, Zeilen- und Kopfaktionen, Scans während Rückfragen (desk/useModalScanBuffer, §4.10),
- * Verlassen-Sperre bei offenem Geld aus Rückgaben, Live §7.5, Unterleiste §6.1. Kassieren nur für den neuen Verleih
- * (Altverträge kassiert Schritt 7).
+ * Verlassen-Sperre bei offenem Geld aus Rückgaben, Live §7.5, Unterleiste §6.1.
+ * Stand Schritt 7: Kassieren vollständig (§6.2–§6.4) – neuer Verleih, Altsalden, Guthaben, Kautionen in einem Panel,
+ * Teilfehler-Bericht „Kassieren unvollständig“, Druck mit Zahlungsbelegen, danach Leerzustand mit „Wieder öffnen“ (G9);
+ * Laufkunde (§1.7) über die Einstellung walkin_customer_no.
  * Scanfeld: R1 Kunden-Code, R2 Vertragsnummer (anheften), R3 Reservierungsnummer, R4 Artikel, R5 Textsuche (UniSearch).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,7 +29,7 @@ import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceho
 import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
-import { beep, useToast, useConfirm, Popover } from '../components/ui.jsx';
+import { beep, useToast, useConfirm, Popover, Modal } from '../components/ui.jsx';
 import { useUniSearch, newCustomerFrom, lookupBarcode, LIMITS_LOW } from '../components/UniSearch.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
 import { DateTimeField } from '../components/ListKit.jsx';
@@ -198,8 +200,9 @@ export default function Desk() {
     const parked = dRef.current.sRef.current.cust;
     const c = customer;
     if (c) {
-      if (C.sRef.current.loaded?.id === c.id) return; // eben angelegt/übernommen
-      C.loadFrom(c);
+      const walkin = !!dRef.current.sRef.current.walkin;
+      if (C.sRef.current.loaded?.id === c.id && C.sRef.current.walkin === walkin) return; // eben angelegt/übernommen
+      C.loadFrom(c, { walkin });
       if (parked?.loadedId === c.id) {
         const sid = s.id;
         freshCustomer(c.id).then(
@@ -258,7 +261,8 @@ export default function Desk() {
       restore.touched = [...new Set([...(restore.touched || []), ...cr.ids])];
       restore.pinned = [...new Set([...(restore.pinned || []), ...cr.ids])];
     }
-    V.load(c, { restore });
+    // Laufkunde (§1.7): Altverträge des Kontos werden nicht geladen, nur in diesem Vorgang berührte/angeheftete
+    V.load(c, { restore, walkin: !!dRef.current.sRef.current.walkin });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [devKey]);
   // Vorgang → Entwurf (s.desk): geparkte Vorgänge behalten berührte/erlassene/angeheftete Verträge (§7.2)
@@ -1106,18 +1110,111 @@ export default function Desk() {
     wasConn.current = connected;
   }, [connected]);
 
-  /* ---------------- Kassieren (nur neuer Verleih) ---------------- */
+  /* ---------------- Laufkunde (§1.7) ---------------- */
+  const walkinNo = String(settings?.walkin_customer_no || '').trim();
+  /**
+   * Laufkunde-Konto laden (Knopf „Laufkunde“, F9 ohne Kunde, „Wieder öffnen“): Kunde = Konto aus der Einstellung, Band
+   * schreibgeschützt, erste Person ist eine normale Person ohne Namen. pin: Verträge, die danach angezeigt werden sollen.
+   * Ergebnis true = geladen.
+   */
+  const startWalkin = async ({ pin = [] } = {}) => {
+    if (!walkinNo) {
+      toast.info('In den Einstellungen keinen Laufkunden festgelegt');
+      return false;
+    }
+    let c;
+    try {
+      const list = await api.get('/customers', { q: walkinNo, limit: 5 });
+      const hit = list.find((x) => String(x.customer_no || '').toUpperCase() === walkinNo.toUpperCase());
+      if (!hit) {
+        beep(220, 200);
+        toast.error(`Laufkunde ${walkinNo} nicht gefunden – Einstellungen prüfen`);
+        return false;
+      }
+      c = await freshCustomer(hit.id).catch(() => hit);
+    } catch (e) {
+      toast.error(e);
+      return false;
+    }
+    const D = dRef.current;
+    const cur = D.sRef.current;
+    if (cur.customer && !(cur.customer.id === c.id && cur.walkin)) {
+      if (!(await switchCustomer(c))) return false;
+      await tick();
+    }
+    if (custRef.current.isNew) custRef.current.reset();
+    if (!(dRef.current.sRef.current.customer?.id === c.id && dRef.current.sRef.current.walkin)) await dRef.current.pickCustomer(c, { walkin: true });
+    await waitDev(c.id);
+    for (const id of pin) await devRef.current.pin(id);
+    say('ok', 'Laufkunde – Name der Person eintragen, dann scannen');
+    return true;
+  };
+
+  /* ---------------- Kassieren (§6.2–§6.4) ---------------- */
+  const lateMap = useLateSoonMany(dev.contracts, new Date(), settings, dev.waived);
+  /** „Wieder öffnen“ nach dem Kassieren: Kunde neu laden, eben gespeicherte/kassierte Verträge anheften */
+  const reopen = async (r) => {
+    setStatus(null);
+    const pin = [r.rentalId, ...(r.paidIds || [])].filter(Boolean);
+    if (r.walkin) return startWalkin({ pin });
+    if (!r.customer) return;
+    try {
+      const c = await freshCustomer(r.customer.id);
+      if (!(await switchCustomer(c))) return;
+      for (const id of pin) await devRef.current.pin(id);
+    } catch (e) {
+      toast.error(e);
+    }
+  };
   const co = useCheckout({
     draft: d,
+    devices: dev,
     cust,
+    lateRest: lateMap,
+    walkin: !!s.walkin,
     focusScan,
+    onConflict: () => checkRef.current(),
     onDone: (r) => {
-      lastSavedRental = { id: r.rentalId, no: r.contractNo };
-      setLastSaved(lastSavedRental);
-      setStatus({ tone: 'ok', text: `${r.contractNo} gespeichert` });
+      if (r.rentalId) {
+        lastSavedRental = { id: r.rentalId, no: r.contractNo };
+        setLastSaved(lastSavedRental);
+      }
+      // G9: Schirm leer – ohne neuen Verleih steht der Entwurf noch (Kunde, ggf. Personen): offene Angaben parken, sonst leeren
+      const D = dRef.current;
+      if (D.sRef.current.customer || D.renting) {
+        if (dirtyReasons(D.sRef.current, {}).some((x) => x.key !== 'customer')) D.park();
+        else D.reset(false);
+      }
       devRef.current.clear();
+      leftAt.current = Date.now();
       setSel(null);
+      clearTerm();
+      const again = () => reopen(r);
+      setStatus({ tone: 'ok', text: r.text, action: ['Wieder öffnen', again] });
+      toast(
+        <span className="toast-line">
+          {r.text}
+          <button type="button" className="toast-act" onClick={again}>Wieder öffnen</button>
+        </span>,
+        8000
+      );
       focusScan();
+    },
+    // Teilfehler: Schirm bleibt beim Kunden – Kunde (falls der Entwurf schon gespeichert und geleert ist) und Verträge neu laden
+    onPartial: async (rep) => {
+      const c = rep.customer;
+      if (!c) return;
+      const D = dRef.current;
+      try {
+        if (D.sRef.current.customer?.id !== c.id) {
+          const fresh = await freshCustomer(c.id).catch(() => c);
+          await D.pickCustomer(fresh, rep.walkin ? { walkin: true } : undefined);
+          await waitDev(c.id);
+        } else await devRef.current.reloadAll();
+        for (const id of [rep.newId, ...rep.paidIds].filter(Boolean)) await devRef.current.pin(id);
+      } catch (e) {
+        toast.error(e);
+      }
     }
   });
   // Neukunde mit Nachname: Sperrgründe wie mit Kunde (angelegt wird beim Kassieren, §6.3 Schritt 2)
@@ -1127,17 +1224,54 @@ export default function Desk() {
     (newOk
       ? blockReasonOf({ customer: true, itemCount: items.length, dateBad: d.dateBad, badPeriod: d.badPeriod, badDiscount: totals.badDiscount, depositNoType: totals.depositNoType, pricesLoading: d.pricesLoading })
       : d.blockReason);
-  const ctaReason = !items.length ? NOTHING : reasonNow;
-  const openCheckout = () => {
-    if (!items.length) {
-      toast.info(NOTHING);
-      return focusScan();
+  // ohne Kunde und Nachname mit eingerichtetem Laufkunden fragt F9 „Als Laufkunde verbuchen?“ (§1.7) statt zu sperren
+  const walkinAsk = !!walkinNo && !customer && !newOk;
+  /**
+   * F9 / Knopf „Kassieren“: Laufkunde-Rückfrage, Name der Person beim Laufkunden, Sperrgrund des neuen Verleihs; den Rest
+   * (nichts zu kassieren, kommende Verspätung „Teilbetrag jetzt kassieren?“) prüft useCheckout beim Öffnen.
+   */
+  const openRef = useRef(null);
+  const openCheckout = async () => {
+    if (co.dialog || co.running.current) return;
+    const D = dRef.current;
+    const cur = D.sRef.current;
+    const its = cur.persons.flatMap((p) => p.items);
+    const C = custRef.current;
+    const newNow = !cur.customer && C.isNew && String(C.sRef.current.form.last_name || '').trim() !== '';
+    if (its.length && !cur.customer && !newNow && walkinNo) {
+      const ok = await confirm({
+        title: 'Als Laufkunde verbuchen?',
+        message: `Kein Kunde gewählt. ${its.length === 1 ? 'Die Position' : `Die ${its.length} Positionen`} auf den Laufkunden (${walkinNo}) buchen? Laufkunden zahlen sofort (Karte oder Bar).`,
+        ok: 'Laufkunde',
+        cancel: 'Zurück',
+        focusCancel: true
+      });
+      if (!ok) return focusScan();
+      if (!(await startWalkin())) return focusScan();
+      await tick();
+      await tick();
+      return openRef.current();
     }
-    if (reasonNow) {
+    if (cur.walkin && its.length) {
+      const i = cur.persons.findIndex((p) => p.items.length && /^(Person \d+)?$/.test(String(p.name || '').trim()));
+      if (i >= 0) {
+        toast.warn('Laufkunde: Name der Person fehlt');
+        D.set({ active: i });
+        setTimeout(() => document.querySelector('.dk [aria-label="Name der Person"]')?.focus(), 60);
+        return;
+      }
+    }
+    if (its.length && reasonNow) {
       toast.warn(reasonNow);
       return focusScan();
     }
     co.open();
+  };
+  openRef.current = openCheckout;
+  /** „Erlassen“ im Kassieren-Panel (§4.6): Verspätung auf 0, der Dialog baut den Plan danach selbst neu */
+  const waiveInPanel = async (id) => {
+    const r = devRef.current.sRef.current.contracts.get(id);
+    if (await devRef.current.waive(id)) say('ok', `Verspätung erlassen · ${r?.contract_no || ''}`);
   };
 
   /* ---------------- Personen, Tage, Rabatt ---------------- */
@@ -1339,7 +1473,6 @@ export default function Desk() {
   };
 
   /* ---------------- Unterleiste (§6.1) ---------------- */
-  const lateMap = useLateSoonMany(dev.contracts, new Date(), settings, dev.waived);
   const shownRentals = dev.shown.map((x) => x.rental);
   const alt = round2(shownRentals.filter((r) => r.status !== 'cancelled').reduce((t, r) => t + balanceOf(r), 0));
   const neuAmount = items.length ? totals.toPay : 0;
@@ -1354,6 +1487,9 @@ export default function Desk() {
   const depBack = depBackList.length
     ? `Kaution zurück: ${[depCash > 0 ? `${fmtMoney(depCash)}${depBackList.length === 1 && depBackList[0].deposit_type ? ` ${depositType(depBackList[0]).toLowerCase()}` : ''}` : null, depIds ? `${depIds} ${depIds === 1 ? 'Ausweis' : 'Ausweise'}` : null].filter(Boolean).join(' · ')}`
     : '';
+  // Kassieren-Knopf: gesperrt, wenn es nichts zu kassieren gibt (kein neuer Verleih, keine Salden, keine Kaution zurück)
+  const nothing = !items.length && !shownRentals.some((r) => r.status !== 'cancelled' && Math.abs(balanceOf(r)) > 0.009) && !depBackList.length;
+  const ctaReason = nothing ? NOTHING : items.length && !walkinAsk ? reasonNow : null;
   // Leisten über dem Raster: fremde Verträge (§3.1) und fehlende Live-Verbindung (§7.5)
   const foreign = [...dev.foreignTouched.values()];
   const strips = (
@@ -1427,6 +1563,7 @@ export default function Desk() {
             settings={settings}
             onScanCode={(code) => routeCode(code)}
             onCloseCustomer={closeFlow}
+            onWalkin={walkinNo ? () => startWalkin() : null}
             onTakeOver={(rid) => takeOverReservation(rid)}
             onResList={() => nav('/reservierungen')}
             onDays={onDays}
@@ -1501,7 +1638,7 @@ export default function Desk() {
         amount={amount}
         lateSoon={lateSoon}
         depBack={depBack}
-        cta={{ on: !ctaReason, reason: ctaReason, fn: openCheckout, label: 'Kassieren', amount: items.length ? fmtMoney(totals.toPay) : '' }}
+        cta={{ on: !ctaReason, reason: ctaReason, fn: openCheckout, label: 'Kassieren', amount: amount > 0.009 ? fmtMoney(amount) : amount < -0.009 ? `Guthaben ${fmtMoney(-amount)}` : '' }}
       >
         {mode?.kind === 'damage' && (
           <div className="dk-mode">
@@ -1545,7 +1682,25 @@ export default function Desk() {
           focusScan();
         }}
       />
-      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} />
+      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} walkin={!!s.walkin} onWaive={waiveInPanel} />
+      <Modal
+        open={!!co.report}
+        onClose={co.closeReport}
+        title="Kassieren unvollständig"
+        width={560}
+        footer={
+          <>
+            {co.report?.newId ? <button type="button" className="btn btn-soft" onClick={co.printContract}>Verleihschein drucken</button> : null}
+            {co.report?.paidIds?.length ? <button type="button" className="btn btn-soft" onClick={co.printReceipts}>Belege drucken</button> : null}
+            <button type="button" className="btn btn-primary" onClick={co.closeReport}>Schließen</button>
+          </>
+        }
+      >
+        <p>Ein Schritt ist fehlgeschlagen. Es wurde nichts automatisch wiederholt – bitte prüfen und den Rest erneut kassieren.</p>
+        <ul className="dk-co-log">
+          {(co.report?.lines || []).map((l) => <li key={l} data-ok={l.startsWith('✓') || undefined}>{l}</li>)}
+        </ul>
+      </Modal>
       <DamageDialog
         item={dmgFor?.it || null}
         busy={busy}

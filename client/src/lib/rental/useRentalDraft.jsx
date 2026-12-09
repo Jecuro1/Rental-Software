@@ -23,6 +23,8 @@ import {
 import { rentalTotals, blockReason as blockReasonOf, blockWarn as blockWarnOf } from './money.js';
 import { beep, useToast, useConfirm } from '../../components/ui.jsx';
 
+const AUTO_NAME = /^Person \d+$/;
+
 /** Kunde frisch aus dem Stamm – ohne Verlauf (Verträge, Reservierungen …), der gehört nicht in den Entwurf */
 export async function freshCustomer(id) {
   const c = await api.get(`/customers/${id}`);
@@ -112,7 +114,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
    * keepDiscount (Hauptbildschirm: Kunde aus dem Band angelegt/übernommen): ein selbst geänderter Rabatt (s.discountSet)
    * bleibt, sonst gilt wie immer der Stammrabatt des Kunden.
    */
-  const pickCustomer = async (c, { keepDiscount = false } = {}) => {
+  const pickCustomer = async (c, { keepDiscount = false, walkin = false } = {}) => {
     if (!c) return set({ customer: null });
     const cur = sRef.current;
     const res = cur.reservation;
@@ -131,6 +133,9 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     // nur trägt keine mehr is_customer (sonst landeten ihre Maße im Stamm des Zahlenden)
     const keepRes = !!res && resOwner !== c.id && !dropRes;
     const next = (x) => {
+      // Laufkunde (SPEC §1.7): das Konto ist nie eine Person – die erste Person bleibt eine normale (Name frei, Vorgabe leer)
+      // Laufkunde: Platzhalternamen („Person 1“ beim Scan ohne Kunde) gelten als leer – F9 verlangt den Namen (§1.7)
+      if (walkin) return { persons: x.persons.length ? x.persons.map((p) => ({ ...p, is_customer: false, name: AUTO_NAME.test(p.name || '') ? '' : p.name })) : [newPerson({ name: '' })], swapped: null };
       if (keepRes) return { persons: x.persons.map((p) => ({ ...p, is_customer: false })), swapped: null };
       const same = c.id === (x.customer?.id ?? x.prevCustomerId);
       // Reservierung lösen: ihre offenen Plätze fallen weg, ebenso Personen ohne Artikel (kamen mit der Reservierung)
@@ -144,7 +149,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       const k = x.persons[Math.min(x.active, x.persons.length - 1)]?.key;
       const a = ps.findIndex((p) => p.key === k);
       const discount = keepDiscount && x.discountSet ? x.discount : c.discount_percent || 0;
-      return { customer: c, prevCustomerId: null, discount, persons: ps, active: a >= 0 ? a : 0, ...(dropRes && { reservation: null }) };
+      return { customer: c, walkin: !!walkin, prevCustomerId: null, discount, persons: ps, active: a >= 0 ? a : 0, ...(dropRes && { reservation: null }) };
     });
     if (swapped) {
       setNote({
@@ -374,10 +379,12 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
   takeOverRef.current = takeOver;
   const custId = customer?.id;
   const resId = reservation?.id;
+  // Laufkunde (§1.7): keine Reservierungshinweise, keine Mitfahrer vom letzten Mal
+  const walkinOn = !!s.walkin;
   useEffect(() => {
     setResHint(null);
     setNote((n) => (n?.key === 'res' ? null : n));
-    if (!custId || resId) return;
+    if (!custId || resId || walkinOn) return;
     let live = true;
     checkReservation(customer).then((hit) => {
       if (!live || !hit) return;
@@ -394,7 +401,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     }, () => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [custId, resId]);
+  }, [custId, resId, walkinOn]);
 
   /* ---------- Kundenstamm geändert (Kundenakte, andere Kasse): Körperdaten in die Person des Kunden übernehmen ---------- */
   /**
@@ -454,7 +461,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
   /* ---------- Familie: Mitfahrer aus dem letzten Vertrag anbieten (ein Klick statt Name + Maße neu eintippen) ---------- */
   useEffect(() => {
     setLastVisit(null);
-    if (!custId || resId) return;
+    if (!custId || resId || walkinOn) return;
     let live = true;
     (async () => {
       const full = await api.get(`/customers/${custId}`);
@@ -469,7 +476,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       setLastVisit({ cid: custId, date: at, persons: others, old: Date.now() - at.getTime() > 30 * 86400000 });
     })().catch(() => {});
     return () => { live = false; };
-  }, [custId, resId]);
+  }, [custId, resId, walkinOn]);
   const takeLastVisit = () => {
     const lv = lastVisit;
     if (!lv) return;

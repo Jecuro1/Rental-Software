@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   deskMoney, depositSummary, buildCheckout, depositDefault, resolveSelection, defaultMethod, initialSelection, withMethod, withOld, withDeposit,
   cashMath, offsetText, needsPrint, stepsFor, staleChanged, staleIds, planMatches, printTarget, logLine, resultText, LATER, NOTHING,
-  openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked
+  openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, changedRows, carrySelection, printHint
 } from '../src/desk/checkout.js';
 import { rentalTotals } from '../src/lib/rental/money.js';
 import { newPerson } from '../src/lib/rental/model.js';
@@ -322,4 +322,38 @@ test('Netzfehler-Nachprüfung: verlorener Vertrag und gebuchte Zahlung/Kaution (
   assert.equal(stepBooked({ kind: 'pay', amount: 31 }, { paid: 10 }, { paid: 10 }), false);
   assert.equal(stepBooked({ kind: 'deposit' }, { deposit_returned: 0 }, { deposit_returned: 1 }), true);
   assert.equal(stepBooked({ kind: 'deposit' }, { deposit_returned: 1 }, { deposit_returned: 1 }), false);
+});
+
+test('§7.5 Plan neu bauen: geänderte Zeilen, Auswahl bleibt, neue Altzeile dabei', () => {
+  const plan = buildCheckout({ contracts, draft: draftOf([SS]) });
+  let sel = { ...withOld(plan, withMethod(plan, initialSelection(plan), 'bar'), 12, false), given: '50', printInvoice: true };
+  // B an anderer Kasse teilbezahlt (Saldo 31 → 21), dazu ein neuer Vertrag mit Saldo 5
+  const B2 = { ...B, paid: 20, balance: 21 };
+  const N = { ...B, id: 19, contract_no: 'V-2026-000019', end_at: '2026-12-12 17:00:00', total: 5, paid: 0, balance: 5 };
+  const next = buildCheckout({ contracts: [A, B2, N], draft: draftOf([SS]) });
+  assert.deepEqual([...changedRows(plan, next)].sort(), [12, 19]);
+  assert.equal(changedRows(plan, plan).size, 0);
+  const sel2 = carrySelection(plan, sel, next);
+  assert.equal(sel2.method, 'bar');
+  assert.equal(sel2.given, '50');
+  assert.equal(sel2.printInvoice, true);
+  assert.deepEqual(sel2.old, { 11: true, 12: false, 19: true }); // abgewählte bleibt ab, neue ist dabei
+  assert.equal(cashMath(next, sel2).zuZahlen, 84); // 61 + 18 + 5
+  // neuer Verleih fällt weg → Verleihschein aus; Laufkunde → Rechnung nicht erlaubt
+  const noNew = buildCheckout({ contracts, walkin: true });
+  const sel3 = carrySelection(plan, { ...sel, method: 'rechnung' }, noNew);
+  assert.equal(sel3.printContract, false);
+  assert.equal(sel3.method, 'karte');
+  assert.equal(changedRows(plan, noNew).has('new'), true);
+});
+
+test('Druckhinweis im Kassieren-Fuß', () => {
+  const plan = buildCheckout({ contracts, draft: draftOf([SS]) });
+  const sel = initialSelection(plan);
+  assert.equal(printHint(plan, sel), 'Druckt Verleihschein und 2 Zahlungsbelege');
+  assert.equal(printHint(plan, { ...sel, printInvoice: true }), 'Druckt Verleihschein, Rechnung und 2 Zahlungsbelege');
+  assert.equal(printHint(plan, withOld(plan, { ...sel, printContract: false }, 12, false)), 'Druckt 1 Zahlungsbeleg');
+  assert.equal(printHint(plan, { ...withMethod(plan, sel, LATER), printContract: false }), 'Nichts wird kassiert – Beträge bleiben am Vertrag offen');
+  const only = buildCheckout({ draft: draftOf([SS]) });
+  assert.equal(printHint(only, { ...initialSelection(only), printContract: false }), 'Kein Druck');
 });

@@ -13,11 +13,13 @@
  *   focusScan     Fokus zurück ins Scanfeld
  *   onDone        ({ customer, walkin, rentalId, contractNo, text }) nach vollem Erfolg – Schirm geht in den Leerzustand (G9),
  *                 die Oberfläche bietet „Wieder öffnen“ an
+ *   onPartial     (bericht) bei Teilfehler statt des eigenen Neuladens – die Oberfläche lädt Kunde + Verträge (Schirm bleibt beim
+ *                 Kunden, auch wenn der Entwurf schon gespeichert und geleert ist)
  *   onConflict    (fehler) bei 409 „bereits verliehen“ aus POST /rentals – betroffene Zeile markieren (§7.5)
  *   askOpenWanted (liste) → Promise<'keep'|'drop'|null> – eigene Rückfrage; ohne Angabe confirm mit drei Knöpfen
  *   askWalkin     () → Promise<bool> – „Als Laufkunde verbuchen?“ (§1.7), true = Laufkunde ist jetzt Kunde des Entwurfs
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { fmtMoney } from '../lib/format.js';
 import { rentalPayload } from '../lib/rental/money.js';
@@ -26,12 +28,14 @@ import { useToast, useConfirm } from '../components/ui.jsx';
 import {
   buildCheckout, initialSelection, resolveSelection, withMethod, withOld, withDeposit, cashMath, needsPrint, stepsFor, staleIds, planMatches,
   printTarget, logLine, resultText, openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, METHOD_KEY, STORED_METHODS,
-  NOTHING
+  NOTHING, changedRows, carrySelection
 } from './checkout.js';
 
 const EPS = 0.009;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const PRINT_WINDOW = 'alpinrent-print';
+/** so lange ist der Knopf nach einer Änderung im offenen Dialog gesperrt (§7.5: nicht auf altem Stand kassieren) */
+const LOCK_MS = 1000;
 const storedMethod = () => {
   try {
     return localStorage.getItem(METHOD_KEY);
@@ -46,7 +50,7 @@ export function draftForPlan(d) {
   return items.length ? { items, totals: d.totals, days: d.days, deposit: d.s.deposit, notes: d.s.notes } : null;
 }
 
-export function useCheckout({ draft, devices, cust, lateRest, walkin = false, focusScan, onDone, onConflict, askOpenWanted, askWalkin } = {}) {
+export function useCheckout({ draft, devices, cust, lateRest, walkin = false, focusScan, onDone, onPartial, onConflict, askOpenWanted, askWalkin } = {}) {
   const toast = useToast();
   const confirm = useConfirm();
   // neuester Stand für die Zeit nach einem await (Kunde angelegt → Entwurf hat neu gerechnet)
@@ -58,11 +62,58 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
   dialogRef.current = dialog;
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null); // Teilfehler: { lines, newId, paidIds, customer }
+  const [changed, setChanged] = useState(() => new Set()); // Zeilen „geändert – neu geladen“ (§7.5)
+  const [locked, setLocked] = useState(false);
+  const lockRef = useRef(0);
+  const lockTimer = useRef(null);
+  useEffect(() => () => clearTimeout(lockTimer.current), []);
 
+  // angezeigte Altverträge (§3.2) – fremde Verträge (foreignTouched) kommen nie in den Plan
+  const shownOf = (v) => (v?.shown ? v.shown.map((x) => x.rental) : v?.list || []);
   const planNow = () => {
     const l = live.current;
-    return buildCheckout({ contracts: l.devices?.list || [], draft: draftForPlan(l.draft), lateRest: l.lateRest, waived: l.devices?.waived, walkin: l.walkin });
+    return buildCheckout({ contracts: shownOf(l.devices), draft: draftForPlan(l.draft), lateRest: l.lateRest, waived: l.devices?.waived, walkin: l.walkin });
   };
+
+  /**
+   * Plan bei offenem Dialog neu bauen (§7.5 Live-Änderung an einem Vertrag, „Erlassen“, Verspätungsschätzung): Auswahl
+   * übertragen, geänderte Zeilen markieren und den Knopf kurz sperren. Ohne Änderung bleibt alles, wie es ist.
+   */
+  const refresh = () => {
+    const cur = dialogRef.current;
+    if (!cur || checkoutRef.current) return;
+    const plan = planNow();
+    const diff = changedRows(cur.plan, plan);
+    const sameWarn = plan.old.every((o) => cur.plan.old.find((x) => x.id === o.id)?.lateComing === o.lateComing);
+    if (!diff.size && sameWarn) return;
+    if (plan.empty) {
+      dialogRef.current = null;
+      setDialog(null);
+      toast.info(NOTHING);
+      focusScan?.();
+      return;
+    }
+    const next = { plan, sel: carrySelection(cur.plan, cur.sel, plan) };
+    dialogRef.current = next;
+    setDialog(next);
+    if (!diff.size) return;
+    setChanged(diff);
+    lockRef.current = Date.now() + LOCK_MS;
+    setLocked(true);
+    clearTimeout(lockTimer.current);
+    lockTimer.current = setTimeout(() => {
+      setLocked(false);
+      setChanged(new Set());
+    }, LOCK_MS + 20);
+  };
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  // Verträge des Vorgangs haben sich geändert (Live, eigene Aktion wie „Erlassen“) → Plan neu, solange der Dialog offen ist
+  const shownKey = devices?.shown || devices?.list;
+  const lateKey = lateRest;
+  useEffect(() => {
+    if (dialogRef.current) refreshRef.current();
+  }, [shownKey, lateKey]);
 
   /**
    * F9 / Knopf „Kassieren“: Plan bauen und Dialog öffnen. Nichts zu kassieren → Toast. Kommt für offene Altpositionen noch
@@ -94,6 +145,7 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
     }
     const next = { plan, sel: initialSelection(plan, storedMethod()) };
     dialogRef.current = next;
+    setChanged(new Set());
     setDialog(next);
     return next;
   };
@@ -156,6 +208,7 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
     if (checkoutRef.current) return null;
     const cur = dialogRef.current;
     if (!cur) return null;
+    if (Date.now() < lockRef.current) return null; // eben geändert – erst ansehen (§7.5)
     checkoutRef.current = true;
     setBusy(true);
     const { plan, sel } = cur;
@@ -171,6 +224,7 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
     };
     const cash = cashMath(plan, sel);
     const l0 = live.current;
+    let who = l0.draft.s.customer || l0.cust?.loaded || null;
     try {
       /* 1. Vorprüfungen ohne Buchung */
       let keepRest = false;
@@ -220,6 +274,8 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
         }
         await tick();
       }
+      // Kunde des Vorgangs (nach dem Anlegen): Entwurf und Kundenband werden beim Speichern geleert
+      who = live.current.draft.s.customer || live.current.cust?.loaded || who;
       if (plan.newRental) {
         const d = live.current.draft;
         const c = d.s.customer;
@@ -382,19 +438,20 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
       }
       dialogRef.current = null;
       setDialog(null);
-      const customer = devs()?.customer || live.current.cust?.loaded || null;
+      const customer = who || live.current.draft.s.customer || live.current.cust?.loaded || null;
 
       if (failed) {
         /* Teilfehler: stoppen, Kunde + Verträge neu laden, Protokoll zeigen */
         const lines = log.map(logLine);
-        const snap = devs()?.snapshot?.() || {};
-        if (customer) {
+        const rep = { lines, newId, paidIds, customer, walkin: l0.walkin };
+        if (onPartial) onPartial(rep);
+        else if (customer) {
+          const snap = devs()?.snapshot?.() || {};
           devs()?.load(customer, {
             walkin: l0.walkin,
             restore: { ...snap, touched: [...(snap.touched || []), ...paidIds, ...(newId ? [newId] : [])] }
           });
         }
-        const rep = { lines, newId, paidIds, customer };
         setReport(rep);
         return { partial: true, ...rep };
       }
@@ -411,10 +468,10 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
         }),
         ...extra
       ].join(' · ');
-      toast(text, 6000);
+      if (!onDone) toast(text, 6000); // sonst zeigt die Oberfläche den Text (mit „Wieder öffnen“)
       devs()?.clear();
       live.current.cust?.reset();
-      const result = { ok: true, customer, walkin: l0.walkin, rentalId: newId, contractNo, text };
+      const result = { ok: true, customer, walkin: l0.walkin, rentalId: newId, contractNo, paidIds, text };
       onDone?.(result);
       return result;
     } catch (e) {
@@ -444,6 +501,9 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
     busy,
     running: checkoutRef,
     report,
+    changed,
+    locked,
+    refresh,
     open,
     close,
     update,

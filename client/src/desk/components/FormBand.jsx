@@ -45,10 +45,10 @@ function Row({ label, htmlFor, children, wide, className = '' }) {
  *   create(text)    „„Eingabe“ als neuen Kunden erfassen“
  *   save()          „Kunde speichern“ / „Kunde anlegen“ (wie Strg+S)
  */
-export default function FormBand({ d, cust, band, idle, priceList, settings, onScanCode, onCloseCustomer, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
+export default function FormBand({ d, cust, band, idle, priceList, settings, onScanCode, onCloseCustomer, onWalkin, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
   return (
     <div className="dk-form">
-      <CustomerGroup d={d} cust={cust} band={band} idle={idle} settings={settings} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} focusScan={focusScan} />
+      <CustomerGroup d={d} cust={cust} band={band} idle={idle} settings={settings} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} onWalkin={onWalkin} focusScan={focusScan} />
       <ContactGroup d={d} cust={cust} band={band} onScanCode={onScanCode} backToScan={backToScan} focusScan={focusScan} />
       <GroupPanel d={d} cust={cust} idle={idle} onAddPerson={onAddPerson} backToScan={backToScan} focusScan={focusScan} scanForPerson={scanForPerson} />
       <RentalGroup d={d} idle={idle} priceList={priceList} settings={settings} onDays={onDays} onDiscount={onDiscount} onScanCode={onScanCode} onTakeOver={onTakeOver} onResList={onResList} backToScan={backToScan} />
@@ -68,7 +68,7 @@ const fieldOf = (cust, band, onScanCode, focusScan) => (k) => ({
   readOnly: cust.walkin || undefined
 });
 
-function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCustomer, focusScan }) {
+function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCustomer, onWalkin, focusScan }) {
   const c = cust.loaded;
   const f = cust.form;
   const fld = fieldOf(cust, band, onScanCode, focusScan);
@@ -88,6 +88,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
         <span className="dk-gh-t">Kunde</span>
         {blocked ? <span className="dk-tag danger" title="Kunde ist gesperrt – kein neuer Verleih">gesperrt</span> : null}
         {!c && cust.isNew ? <span className="dk-tag acc" title="Neuer Kunde – wird mit „Kunde anlegen“ (Strg+S) oder beim Kassieren angelegt">neu</span> : null}
+        {c && cust.walkin ? <span className="dk-tag acc" title="Laufkunde – Kundendaten werden nicht gespeichert, Zahlung sofort (Karte oder Bar)">Laufkunde</span> : null}
         {cust.dateBad ? <span className="dk-tag warn" title={DATE_HINT}>Datum prüfen</span> : null}
         {notes ? (
           <button type="button" className="dk-tag warn dk-tag-btn" title={notes} onClick={focusNote}>
@@ -95,12 +96,22 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
           </button>
         ) : null}
         <span className="dk-sp" />
-        {c || cust.isNew ? (
+        {(c && !cust.walkin) || cust.isNew ? (
           <button type="button" className="dk-mini" aria-disabled={!canSave || cust.busy || undefined} title={saveTitle} onClick={() => canSave && !cust.busy && band.save()}>
             {c ? 'Kunde speichern' : 'Kunde anlegen'}
           </button>
         ) : (
-          <button type="button" className="dk-mini" aria-disabled="true" title={walkinSet ? 'Laufkunde – folgt mit dem Kassieren für Laufkunden' : 'In den Einstellungen keinen Laufkunden festgelegt'}>Laufkunde</button>
+          !c && (
+            <button
+              type="button"
+              className="dk-mini"
+              aria-disabled={!walkinSet || !onWalkin || undefined}
+              title={walkinSet ? `Ohne Kundendaten verleihen – auf das Laufkunden-Konto ${settings.walkin_customer_no}` : 'In den Einstellungen keinen Laufkunden festgelegt'}
+              onClick={() => walkinSet && onWalkin?.()}
+            >
+              Laufkunde
+            </button>
+          )
         )}
       </header>
       <div className="dk-rows">

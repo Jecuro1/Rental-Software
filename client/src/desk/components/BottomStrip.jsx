@@ -83,7 +83,8 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         <div className="dk-bl">
           <span>Scan</span>
           <span className="dk-result" role="status" data-tone={status?.tone || undefined}>
-            {status ? <>{status.tone === 'bad' ? <CircleAlert size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} {status.text}</> : null}
+            {status ? <>{status.tone === 'bad' ? <CircleAlert size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} <span className="dk-result-t">{status.text}</span></> : null}
+            {status?.action ? <button type="button" className="dk-result-act" onClick={status.action[1]}>{status.action[0]}</button> : null}
           </span>
         </div>
         {scan}
