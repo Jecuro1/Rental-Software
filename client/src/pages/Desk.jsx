@@ -1,7 +1,7 @@
 /**
- * Hauptbildschirm „Theke“ im EasyRent-Aufbau (SPEC §13.2 Schritt 4) – vorerst unter der Testroute /theke-neu, nicht in der
- * Navigation. Nur Komposition: Entwurf und Abläufe liegen in useRentalDraft, Kassieren in desk/useCheckout, Entscheidungen
- * des Scanfelds in desk/scanRouter (rein). Aufbau von oben nach unten (DESIGN §1.1): Werkzeugleiste → Formularband +
+ * Hauptbildschirm „Theke“ im EasyRent-Aufbau – Route '/' (seit SPEC §13.2 Schritt 9; ersetzt die frühere Startseite
+ * CounterHome und die Verleih-Maske NewRental). Nur Komposition: Entwurf und Abläufe liegen in useRentalDraft, Kassieren
+ * in desk/useCheckout, Entscheidungen des Scanfelds in desk/scanRouter (rein). Aufbau von oben nach unten (DESIGN §1.1): Werkzeugleiste → Formularband +
  * Schnellknöpfe → Positionsraster (bzw. „Heute an der Theke“) → Unterleiste mit Scanfeld → Statuszeile.
  *
  * Stand Schritt 5: Kunde direkt im Band bearbeiten/anlegen (desk/useDeskCustomer, SPEC §1.2/§1.3) – gespeichert wird nur
@@ -404,6 +404,19 @@ export default function Desk() {
     if (!go) return;
     if (go.expand) return uni.expand(go.expand);
     clearTerm();
+    // offener Verleih aus der Trefferliste: direkt anspringen (wie /?vertrag=), ohne Navigation
+    if (go.contract) {
+      return enqueueJob(async () => {
+        try {
+          const r = await api.get(`/rentals/${go.contract}`);
+          const same = await openContract(r);
+          if (same != null) say('ok', same ? `${r.contract_no} · Kunde ist schon geladen` : `${r.contract_no} · ${customerName(r.customer || r)} geladen`);
+        } catch (e) {
+          toast.error(e);
+        }
+        focusScan();
+      });
+    }
     if (go.path) return nav(go.path);
     if (go.customer) return switchCustomer(go.customer);
     if (go.reservation) return takeOverReservation(go.reservation);
@@ -1337,13 +1350,19 @@ export default function Desk() {
     const st = loc.state;
     if (st?.resume && st.resume !== s.id) d.resume(st.resume);
     else if (st?.resume || !st) focusScan();
-    else if (st?.home && (d.renting || devRef.current.sRef.current.foreignTouched.size)) {
-      // F2/„Theke“ (§7.3): erst offenes Geld aus Rückgaben, dann parken ohne Rückfrage
-      askPending().then((ok) => {
+    else if (st?.home && (d.renting || custRef.current.isNew || devRef.current.sRef.current.foreignTouched.size)) {
+      // F2/„Theke“ (§7.3): erst offenes Geld aus Rückgaben, dann nur parken, wenn es etwas zu bewahren gibt (dirty, §1.2) –
+      // ein nur geladener Kunde (auch mit Rückgaben) wird ohne „In Arbeit“-Eintrag geschlossen
+      askPending().then(async (ok) => {
         if (!ok) return;
-        if (dRef.current.renting) dRef.current.park();
+        const D = dRef.current;
+        if (dirtyReasons(D.sRef.current, custInfo()).length) D.park();
+        else if (D.renting || D.dirty) await D.reset(false);
         devRef.current.clear();
         custRef.current.reset();
+        setSel(null);
+        clearTerm();
+        focusScan();
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

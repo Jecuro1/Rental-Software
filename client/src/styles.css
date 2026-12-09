@@ -1805,7 +1805,7 @@ p.set-note { margin-top: 16px; }
 
 /* =====================================================================
    Theke (EasyRent-Aufbau) – .dk
-   Hauptbildschirm (vorerst /theke-neu): Werkzeugleiste → Formularband + Schnellknöpfe → Positionsraster → Unterleiste →
+   Hauptbildschirm (Route /): Werkzeugleiste → Formularband + Schnellknöpfe → Positionsraster → Unterleiste →
    Statuszeile. Maße und Farben nach DESIGN.md (er/), alle Klassen mit Präfix .dk-, Zustände über Attribute
    (aria-disabled, aria-pressed, aria-selected, data-*). Dichte L (1920×1080) / kompakt S (1366×768) live per Query.
    ===================================================================== */

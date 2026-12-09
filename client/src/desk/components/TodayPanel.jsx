@@ -1,7 +1,7 @@
 /**
  * Leerzustand „Heute an der Theke“ (SPEC §9, DESIGN §2.16): statt des Rasters eine ruhige Liste role=list „Heute“ –
  * In Arbeit (geparkte Entwürfe, „Fortsetzen“) → Abholungen („Ausgeben“) → Rückgaben (Überfällige zuerst, „Rücknahme“).
- * Kopfleiste mit Filter und „Jetzt frei“ (Availability – aus CounterHome hierher ausgelagert, DESIGN K12).
+ * Kopfleiste mit Filter und „Jetzt frei“ (Availability – aus der früheren Startseite CounterHome übernommen, DESIGN K12).
  * ↓ aus dem leeren Scanfeld springt auf die Knöpfe dieser Liste (intoRows/rowKeys aus TodayRow – Klasse td-act).
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -123,7 +123,7 @@ function TodayItem({ r, now, onResume, onPickup, onReturn }) {
 
 /* =====================================================================
    „Jetzt frei“: genau eine Zeile, so viele Kategorien wie passen, der Rest unter „+n weitere“
-   (unverändert aus CounterHome übernommen – CounterHome importiert sie von hier)
+   (unverändert aus der früheren Startseite CounterHome übernommen)
    ===================================================================== */
 
 /** Kategorien aus dem Kurzinhalt einer Reservierung („Ski Standard ×1, Skischuhe ×2“) */

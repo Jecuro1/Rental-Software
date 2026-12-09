@@ -61,7 +61,7 @@ export default function Rentals() {
   }, [rows, sel]);
 
   const open = (r) => r && nav(`/vertraege/${r.id}`);
-  const giveBack = (r) => r && nav(`/rueckgabe?vertrag=${r.id}`);
+  const giveBack = (r) => r && nav(`/?vertrag=${r.id}`);
   const print = (r) => r && openPrint(`/print/contract/${r.id}`);
   const curOpen = cur && OPEN.includes(cur.status);
   useRowNav(rows, sel, setSel, open);

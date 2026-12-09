@@ -12,7 +12,6 @@ import { Spinner, Kbd, Popover, BrandMark } from './components/ui.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import HelpDialog from './components/HelpDialog.jsx';
 import Login from './pages/Login.jsx';
-import NewRental from './pages/NewRental.jsx';
 import Desk from './pages/Desk.jsx';
 import Returns from './pages/Returns.jsx';
 import Rentals from './pages/Rentals.jsx';
@@ -75,7 +74,8 @@ function Shell() {
   }, [theme]);
   useHotkey('ctrl+k', () => setPalette(true));
 
-  // „Theke“ (Reiter, F2, Marke) führt immer zum Startzustand – ein offener Verleih wird dabei zur Seite gelegt
+  // „Theke“ (Reiter, F2, Marke) führt immer zum leeren Schirm – ein angefangener Verleih wird dabei geparkt („In Arbeit“),
+  // offenes Geld aus Rückgaben fragt die Theke selbst nach
   const HOME = { home: true };
   // Maskenwechsel über Menüzeile, F2–F8, Logo und Chip: hat die offene Maske eine Verlassen-Sperre (Rückgabe mit offenem
   // Geld oder offener Kaution), erst deren Rückfrage – auf derselben Maske (z. B. F3 in der Rückgabe) wird nicht gefragt
@@ -96,8 +96,8 @@ function Shell() {
   const k = dash?.kpi || {};
   // F1-Hilfe: Abschnitt der aktuellen Maske markieren (Theke/Rückgabe haben einen eigenen, Listen den gemeinsamen)
   const path = loc.pathname;
-  // /theke-neu (Hauptbildschirm im EasyRent-Aufbau, Testroute bis Schritt 9): eigener Abschnitt „Theke“
-  const helpHere = path === '/' ? 'verleih' : path === '/theke-neu' ? 'theke' : path.startsWith('/rueckgabe') ? 'rueckgabe'
+  // '/' = Hauptbildschirm im EasyRent-Aufbau (pages/Desk.jsx): Abschnitt „Theke“ der Hilfe
+  const helpHere = path === '/' ? 'verleih' : path.startsWith('/rueckgabe') ? 'rueckgabe'
     : ['/vertraege', '/kunden', '/reservierungen', '/inventar'].includes(path) || path.startsWith('/kunden/') ? 'listen' : null;
   const isActive = (to) => (to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(to));
   const extra = [...(can('manager') ? [['/auswertungen', 'Statistik']] : []), ['/einstellungen', 'Stammdaten']];
@@ -176,9 +176,8 @@ function Shell() {
 
         <main className="workspace">
           <Routes>
-            <Route path="/" element={<NewRental />} />
-            {/* Testroute für den neuen Hauptbildschirm (EasyRent-Aufbau, Schritt 4) – nicht in der Navigation */}
-            <Route path="/theke-neu" element={<Desk />} />
+            {/* Hauptbildschirm „Theke“: Verleih, Rückgabe und Kassieren auf einem Schirm (EasyRent-Aufbau) */}
+            <Route path="/" element={<Desk />} />
             <Route path="/verleih/neu" element={<Navigate to="/" />} />
             <Route path="/rueckgabe" element={<Returns />} />
             <Route path="/vertraege" element={<Rentals />} />

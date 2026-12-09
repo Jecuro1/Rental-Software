@@ -7,9 +7,10 @@ import { Avatar, Badge, Kbd, beep, useToast } from './ui.jsx';
 import CatIcon from './CatIcon.jsx';
 
 /*
- * Universelle Suche – gemeinsam für das große Feld der Theke (CounterHome) und die Suche Strg+K (CommandPalette):
+ * Universelle Suche – gemeinsam für das Scanfeld der Theke (pages/Desk.jsx, Textsuche R5) und die Suche Strg+K (CommandPalette):
  * gleiche Treffer, gleiche Reihenfolge, gleiche Aktion je Zeile. Was eine Aktion konkret auslöst, entscheidet
- * die jeweilige Maske über exec(go) mit go = { customer } | { reservation } | { article } | { path } | { create } | { expand }.
+ * die jeweilige Maske über exec(go) mit go = { customer } | { reservation } | { article } | { contract, path } | { path } | { create } | { expand }.
+ * Offener Verleih: { contract: id, path: '/?vertrag=<id>' } – die Theke springt ihn direkt an, Strg+K navigiert über den Deep-Link.
  * Zustände (tag = [Text, Farbe, Punkt?]) wie in den Listen: Badge mit Punkt und den Bezeichnungen aus STATUS
  * („Überfällig“, „Teilrückgabe“, „Verfügbar“ …); nur Zähler („2 offen“) und „gesperrt“ ohne Punkt wie in der Kundenakte.
  */
@@ -117,7 +118,7 @@ function rentalRow(r, q, now) {
     tag: over ? ['Überfällig', 'red'] : r.status === 'active' ? null : STATUS[r.status] || [r.status, 'gray'],
     quiet: !open,
     action: open ? 'Rücknehmen' : 'Öffnen', // Verb wie in der Heute-Liste der Theke
-    go: { path: open ? `/rueckgabe?vertrag=${r.id}` : `/vertraege/${r.id}` },
+    go: open ? { contract: r.id, path: `/?vertrag=${r.id}` } : { path: `/vertraege/${r.id}` },
     alt: open ? { label: 'Verleih', icon: FileText, go: { path: `/vertraege/${r.id}` } } : null
   };
 }

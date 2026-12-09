@@ -5,7 +5,7 @@ import { customerName } from './format.js';
  * Angefangene, nicht abgeschlossene Verleihe („In Arbeit“).
  * Nur im Speicher dieses Arbeitsplatzes: bleibt beim Maskenwechsel erhalten, nicht beim Neuladen.
  * Je Benutzer getrennt: nach dem Abmelden sieht der nächste Benutzer die Entwürfe nicht.
- * Die Theke (pages/NewRental.jsx) schreibt hierher; Startseite und Menüzeile lesen nur die Kurzfassung.
+ * Die Theke (pages/Desk.jsx über useRentalDraft) schreibt hierher; Heute-Liste der Theke und Menüzeile lesen nur die Kurzfassung.
  */
 let entries = []; // [{ id, uid, s, prices, at }]
 let active = null; // id des Verleihs, der gerade auf der Theke offen ist

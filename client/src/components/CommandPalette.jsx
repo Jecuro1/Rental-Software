@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Search, ScanLine, Undo2, Users, CalendarDays, CalendarPlus, FileText, Package, Wallet, BarChart3, Settings, UserPlus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { canLeave } from '../lib/leaveGuard.js';
@@ -26,6 +26,7 @@ const FUNCS = [
 /** Suche Strg+K: dieselben Treffer und Aktionen wie das große Feld der Theke, dazu die Funktionen */
 export default function CommandPalette({ onClose }) {
   const nav = useNavigate();
+  const loc = useLocation();
   const toast = useToast();
   const { can } = useAuth();
   const [q, setQ] = useState('');
@@ -59,16 +60,22 @@ export default function CommandPalette({ onClose }) {
   }, [term, can]);
   const s = useUniSearch(term, LIMITS_LOW, funcs);
 
-  // Wechsel in eine andere Maske: eine Verlassen-Sperre (Rückgabe mit offenem Geld/Kaution) fragt erst nach.
-  // Ziele in der Rückgabe selbst fragt die Rückgabe beim Öffnen des anderen Vertrags (gleiche Rückfrage, nur einmal).
+  // Wechsel in eine andere Maske: eine Verlassen-Sperre (Rückgabe bzw. Theke mit offenem Geld/Kaution) fragt erst nach.
+  // Ziele auf derselben Maske fragt die Maske selbst: die Rückgabe beim Öffnen des anderen Vertrags, die Theke ('/')
+  // beim Kundenwechsel über den Deep-Link (SPEC §4.4) – sonst käme dieselbe Rückfrage zweimal.
   const go = async (path, state) => {
     onClose();
-    if (!path.startsWith('/rueckgabe') && !(await canLeave())) return;
+    const here = (path.startsWith('/rueckgabe') && loc.pathname === '/rueckgabe') || (/^\/(\?|$)/.test(path) && loc.pathname === '/');
+    if (!here && !path.startsWith('/rueckgabe') && !(await canLeave())) return;
     nav(path, state ? { state } : undefined);
   };
-  /** gescannt: verliehen → Rückgabe (gleich zurückgebucht), frei → in den Verleih, sonst Artikel öffnen */
+  /**
+   * Artikel (SPEC §11): gescannt (Enter auf einen Code) → wie ein Scan auf der Theke (/?scan=); aus der Liste gewählt:
+   * verliehen → Verleih auf der Theke anspringen (nichts buchen), frei → neue Position, sonst Artikel öffnen
+   */
   const toArticle = (a, scanned) => {
-    if (a.current?.rental_id) return go(`/rueckgabe?vertrag=${a.current.rental_id}${scanned ? `&scan=${encodeURIComponent(a.barcode)}` : ''}`);
+    if (scanned) return go(`/?scan=${encodeURIComponent(a.barcode)}`);
+    if (a.current?.rental_id) return go(`/?vertrag=${a.current.rental_id}`);
     if (a.status === 'available') return go(`/?artikel=${encodeURIComponent(a.barcode)}`);
     go(`/inventar?id=${a.id}`);
   };

@@ -71,7 +71,7 @@ export default function RentalDetail() {
   useFKeys(r ? {
     F9: { label: 'Drucken', fn: print },
     F10: { label: 'Verlängern', fn: extend, disabled: !isOpen },
-    F11: { label: 'Rücknehmen', fn: () => nav(`/rueckgabe?vertrag=${r.id}`), disabled: !isOpen },
+    F11: { label: 'Rücknehmen', fn: () => nav(`/?vertrag=${r.id}`), disabled: !isOpen },
     F12: { label: 'Artikel hinzufügen', fn: openAdd, disabled: !isOpen },
   } : {});
 
@@ -262,7 +262,7 @@ export default function RentalDetail() {
           </div>
           {isOpen && (
             <div className="co-foot">
-              <button type="button" className="btn-cta" onClick={() => nav(`/rueckgabe?vertrag=${r.id}`)}><Undo2 size={20} /><span>Rücknehmen</span><kbd>F11</kbd></button>
+              <button type="button" className="btn-cta" onClick={() => nav(`/?vertrag=${r.id}`)}><Undo2 size={20} /><span>Rücknehmen</span><kbd>F11</kbd></button>
             </div>
           )}
         </aside>
