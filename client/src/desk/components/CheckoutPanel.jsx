@@ -143,7 +143,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
             <div key={`d${x.id}`} className="dk-co-line dk-co-dep" data-tone="ok" data-chg={co.changed?.has(x.id) || undefined}>
               <span className="dk-co-ico" aria-hidden="true">{x.cash ? <Undo2 size={15} /> : <ShieldCheck size={15} />}</span>
               <span className="dk-co-tx">
-                <b>Kaution zurück · {x.contract_no}{mark(x.id)}</b>
+                <b>Kaution zurück · <span className="nowrap">{x.contract_no}</span>{mark(x.id)}</b>
                 <span>{v === 'back' ? x.text : 'bleibt beim Kunden offen'}</span>
                 {def.backBlocked && def.reason ? <span className="dk-co-warn">{def.reason}</span> : null}
               </span>

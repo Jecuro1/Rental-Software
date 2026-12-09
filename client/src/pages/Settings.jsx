@@ -189,7 +189,7 @@ function Company({ onDirty }) {
         <Field label="Rückgabe bis"><span className="unit-in"><Input {...f('return_hour', 'number')} /><i>Uhr</i></span></Field>
         <Field label="Kulanzzeit Rückgabe"><span className="unit-in"><Input {...f('grace_minutes', 'number')} /><i>Min.</i></span></Field>
         <Field label="Bruchschutz vom Mietpreis"><PercentInput {...pct('insurance_percent')} /></Field>
-        <Field label="Laufkunde (Kundennummer)" hint="Kunde für Verleih ohne Kundendaten an der Theke (Knopf „Laufkunde“) – leer = aus">
+        <Field label="Laufkunde (Kundennummer)" span={2} hint="Knopf „Laufkunde“ an der Theke: Verleih ohne Kundendaten auf dieses Konto – leer = aus">
           <Input {...f('walkin_customer_no')} placeholder="K-…" aria-label="Laufkunde (Kundennummer)" />
         </Field>
       </div>
