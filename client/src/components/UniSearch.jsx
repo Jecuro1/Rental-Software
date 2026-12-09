@@ -292,7 +292,9 @@ export function useUniSearch(term, limits, extra = NONE) {
    * Nur Ziffern ohne passenden Barcode (fremdes Etikett, Tippfehler): nie von selbst ausführen – sonst öffnete z. B. „1234“
    * den Verleih der Kundin mit „…1234567“ im Telefon. Stattdessen Meldung + Liste; erst ein weiteres Enter (oder ↓/Enter) wählt.
    */
-  const submit = async ({ exec, onCode, alt = false }) => {
+  /* codeChecked: der Barcode wurde schon nachgeschlagen (Scanfeld des Hauptbildschirms, Regel R4 → 404) – nicht noch
+     einmal abfragen, aber wie einen Fehlgriff behandeln (reine Ziffern nie automatisch ausführen) */
+  const submit = async ({ exec, onCode, alt = false, codeChecked = false }) => {
     if (busy) return;
     const pick = (it) => exec(alt && it.alt ? it.alt.go : it.go);
     if (items[sel] && (moved || term.length < 2)) return pick(items[sel]);
@@ -301,7 +303,7 @@ export function useUniSearch(term, limits, extra = NONE) {
     try {
       let codeMiss = false;
       if (looksLikeCode(term)) {
-        const a = await lookupBarcode(term);
+        const a = codeChecked ? null : await lookupBarcode(term);
         if (a) return onCode(a);
         codeMiss = /^\d+$/.test(term); // Vertrags-/Kunden-/Reservierungsnummern (V-…, K-…, R-…) und „+43 …“ nicht
       }

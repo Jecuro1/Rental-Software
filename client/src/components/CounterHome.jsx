@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, UserPlus, CalendarPlus, PackageSearch, Check, PackageCheck, ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -6,9 +6,11 @@ import { useApi } from '../lib/hooks.js';
 import { useDrafts } from '../lib/drafts.js';
 import { fmtTime, customerName } from '../lib/format.js';
 import { toDate, isoDay, dayWord, since, until, useNow } from '../lib/when.js';
-import { Kbd, Segmented, Popover, useToast } from './ui.jsx';
+import { Kbd, Segmented, useToast } from './ui.jsx';
 import { useUniSearch, UniResults, useTall, LIMITS_TALL, LIMITS_LOW } from './UniSearch.jsx';
 import TodayRow, { intoRows, rowKeys, openRow } from './TodayRow.jsx';
+// „Jetzt frei“ liegt beim Hauptbildschirm (desk/components/TodayPanel.jsx) – hier nur mitbenutzt
+import { Availability } from '../desk/components/TodayPanel.jsx';
 
 const OPEN_RES = ['open', 'confirmed'];
 
@@ -242,123 +244,5 @@ function TodayList({ now, dash, onReservation, onResume, onWithoutBarcode, backT
         )}
       </div>
     </section>
-  );
-}
-
-/* =====================================================================
-   „Jetzt frei“: eigene schmale Zeile unter dem Kopf – genau eine Zeile, so viele Kategorien wie passen, der Rest unter „+n weitere“
-   ===================================================================== */
-
-/** Kategorien aus dem Kurzinhalt einer Reservierung („Ski Standard ×1, Skischuhe ×2“) */
-const summaryCats = (summary) => String(summary || '').split(', ').map((x) => x.replace(/ ×\d+$/, '').trim()).filter(Boolean);
-
-/** knapp: höchstens 2 frei oder höchstens ein Viertel; ausgebucht: nichts frei */
-const tone = (c) => (!c.available ? 'none' : c.available <= 2 || c.available / c.total <= 0.25 ? 'low' : '');
-
-function AvChip({ c, onPick, as }) {
-  const t = tone(c);
-  const inner = (
-    <>
-      <span className="av-n">{c.name}</span>
-      <span className="av-v"><b>{c.available}</b>/{c.total}</span>
-    </>
-  );
-  if (as === 'span') return <span className={`av-chip ${t}`}>{inner}</span>;
-  return (
-    <button
-      type="button"
-      className={`av-chip ${t} ${c.need ? 'need' : ''}`}
-      disabled={!c.available}
-      onClick={() => onPick?.(c.id)}
-      title={`${c.name}: ${c.available} von ${c.total} frei${c.need ? ' · für Abholungen heute/morgen gebraucht' : ''}${c.available ? ' – Klick: Artikel ohne Barcode wählen' : ' – ausgebucht'}`}
-    >
-      {inner}
-    </button>
-  );
-}
-
-function Availability({ cats, resv, tomorrow, onPick }) {
-  // Reihenfolge: erst was die offenen Abholungen (bis morgen) brauchen, dann das Knappste, dann wie in den Stammdaten
-  const list = useMemo(() => {
-    const need = new Set();
-    for (const r of resv || []) {
-      if (r.start_at.slice(0, 10) > tomorrow || !OPEN_RES.includes(r.status)) continue;
-      for (const n of summaryCats(r.summary)) need.add(n);
-    }
-    return (cats || [])
-      .map((c, i) => ({ ...c, i, need: need.has(c.name) }))
-      .filter((c) => c.total > 0)
-      .sort((a, b) => b.need - a.need || a.available / a.total - b.available / b.total || a.i - b.i);
-  }, [cats, resv, tomorrow]);
-
-  const rowRef = useRef(null);
-  const measRef = useRef(null);
-  const [fit, setFit] = useState(Infinity);
-  const [more, setMore] = useState(false);
-
-  // so viele Chips zeigen, wie in die Zeile passen (gemessen an einer unsichtbaren Kopie); der Rest kommt unter „+n weitere“
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    const meas = measRef.current;
-    if (!row || !meas) return;
-    const calc = () => {
-      const kids = [...meas.children];
-      if (kids.length < 3) return;
-      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-      const cs = getComputedStyle(row);
-      const width = row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const label = kids[0].offsetWidth + gap;
-      const chips = kids.slice(1, -1).map((k) => k.offsetWidth);
-      const moreW = kids.at(-1).offsetWidth + gap;
-      const all = chips.reduce((t, w) => t + w + gap, 0) - gap;
-      let n = chips.length;
-      if (label + all > width) {
-        let used = label + moreW;
-        n = 0;
-        for (const w of chips) {
-          if (used + w > width) break;
-          used += w + gap;
-          n++;
-        }
-      }
-      setFit(n);
-    };
-    calc();
-    const ro = new ResizeObserver(calc);
-    ro.observe(row);
-    return () => ro.disconnect();
-  }, [list]);
-
-  if (!list.length) return null;
-  const shown = list.slice(0, fit);
-  const rest = list.length - shown.length;
-  const anyNeed = list.some((c) => c.need);
-  const order = `Frei / gesamt je Kategorie${anyNeed ? ' · umrandet = für Abholungen heute/morgen gebraucht (stehen vorne)' : ''}, dann das Knappste zuerst · Klick: Artikel ohne Barcode wählen`;
-  return (
-    <div className="td-avail" ref={rowRef}>
-      <span className="td-avail-l" title={order}>Jetzt frei</span>
-      {shown.map((c) => <AvChip key={c.id} c={c} onPick={onPick} />)}
-      {rest > 0 && (
-        <div className="pop-anchor">
-          <button type="button" className="av-chip av-more" aria-expanded={more} onClick={() => setMore(!more)} title="Alle Kategorien – frei / gesamt">
-            +{rest} weitere
-          </button>
-          <Popover open={more} onClose={() => setMore(false)} align="right" className="av-pop" width={520}>
-            <div className="pop-sub">Jetzt frei · alle Kategorien{anyNeed && <> · <i className="av-key" />für Abholungen heute/morgen</>}</div>
-            <div className="av-grid">
-              {list.map((c) => <AvChip key={c.id} c={c} onPick={(id) => { setMore(false); onPick?.(id); }} />)}
-            </div>
-          </Popover>
-        </div>
-      )}
-      {/* unsichtbare Kopie zum Messen: Beschriftung, alle Chips, „+n weitere“ */}
-      <div className="td-avail-meas" aria-hidden="true">
-        <div ref={measRef}>
-          <span className="td-avail-l">Jetzt frei</span>
-          {list.map((c) => <AvChip key={c.id} c={c} as="span" />)}
-          <span className="av-chip av-more">+{list.length} weitere</span>
-        </div>
-      </div>
-    </div>
   );
 }

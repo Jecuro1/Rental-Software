@@ -13,6 +13,7 @@ import CommandPalette from './components/CommandPalette.jsx';
 import HelpDialog from './components/HelpDialog.jsx';
 import Login from './pages/Login.jsx';
 import NewRental from './pages/NewRental.jsx';
+import Desk from './pages/Desk.jsx';
 import Returns from './pages/Returns.jsx';
 import Rentals from './pages/Rentals.jsx';
 import RentalDetail from './pages/RentalDetail.jsx';
@@ -175,6 +176,8 @@ function Shell() {
         <main className="workspace">
           <Routes>
             <Route path="/" element={<NewRental />} />
+            {/* Testroute für den neuen Hauptbildschirm (EasyRent-Aufbau, Schritt 4) – nicht in der Navigation */}
+            <Route path="/theke-neu" element={<Desk />} />
             <Route path="/verleih/neu" element={<Navigate to="/" />} />
             <Route path="/rueckgabe" element={<Returns />} />
             <Route path="/vertraege" element={<Rentals />} />

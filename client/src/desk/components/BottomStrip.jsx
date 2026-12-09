@@ -1,0 +1,146 @@
+/**
+ * Unterleiste (DESIGN §1.8, SPEC §4.1/§6.1): Scan · Z-Wert/Sohle/Stock · Geräte offen · Neu · Betrag offen · Kassieren –
+ * und darunter die Statuszeile (Verbunden · Firma · Filiale · Arbeitsplatz · Benutzer · Preisliste + Tastenhinweise).
+ * Alle Kennzahlen sind <output aria-label> (Markup-Vertrag §14.1); bei 0 zeigt „Geräte offen“/„Neu“ einen Strich (data-zero),
+ * der Textinhalt bleibt „0“ (Tests lesen den Wert).
+ */
+import { forwardRef, useState } from 'react';
+import { ScanBarcode, ChevronDown, Check, CircleAlert } from 'lucide-react';
+import { fmtNum, fmtMoney } from '../../lib/format.js';
+import { Popover } from '../../components/ui.jsx';
+import { UniResults } from '../../components/UniSearch.jsx';
+import { useMedia } from '../../lib/hooks.js';
+
+export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Vertrag scannen – oder Namen tippen';
+/** kurze Fassung für schmale Bildschirme (S), damit der Text nicht abgeschnitten wird */
+const SCAN_PLACEHOLDER_S = 'Scannen oder Namen tippen';
+
+/** Scanfeld: das einzige role=search der Seite; Trefferliste (UniSearch) öffnet ÜBER dem Feld */
+export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, onKeyDown, busy, persons, active, onPickPerson, uni, exec, term }, ref) {
+  const [menu, setMenu] = useState(false);
+  const narrow = useMedia('(max-width: 1600px)');
+  const p = persons[Math.min(active, Math.max(0, persons.length - 1))];
+  const forName = p ? p.name || `Person ${Math.min(active, persons.length - 1) + 1}` : '';
+  return (
+    <div className="dk-scanwrap">
+      {uni?.showing && (
+        <div className="dk-dd results" role="listbox" aria-label="Treffer">
+          <UniResults items={uni.items} sel={uni.sel} setSel={uni.setSel} exec={exec} follow={uni.moved} term={term} />
+        </div>
+      )}
+      <form className="dk-scan" role="search" aria-label="Scannen oder suchen" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+        <ScanBarcode size={22} className="dk-scan-ico" aria-hidden="true" />
+        <input
+          ref={ref}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          aria-label="Scan"
+          placeholder={narrow ? SCAN_PLACEHOLDER_S : SCAN_PLACEHOLDER}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        {busy ? <span className="dk-busy" aria-hidden="true">…</span> : null}
+        {forName ? (
+          <span className="pop-anchor">
+            <button type="button" className="dk-for" aria-haspopup="menu" aria-expanded={menu} title="Gescannte Artikel gehen an diese Person – Klick: Person wählen" onClick={() => setMenu(!menu)}>
+              für <b>{forName}</b> <ChevronDown size={13} aria-hidden="true" />
+            </button>
+            <Popover open={menu} onClose={() => setMenu(false)} align="right" width={240} className="dk-menu dk-menu-up">
+              <div className="pop-sub">Scan-Ziel</div>
+              {persons.map((x, k) => (
+                <button key={x.key} type="button" className="menu-row" aria-current={k === active || undefined} onClick={() => { setMenu(false); onPickPerson(k); }}>
+                  {x.name || `Person ${k + 1}`}{k === active ? <Check size={14} className="dk-ml" aria-hidden="true" /> : null}
+                </button>
+              ))}
+            </Popover>
+          </span>
+        ) : null}
+        <kbd className="dk-enter" aria-hidden="true">Enter</kbd>
+      </form>
+    </div>
+  );
+});
+
+/** Kennzahl mit Strich bei 0 (Textinhalt bleibt „0“) */
+function Big({ label, value, tone }) {
+  return (
+    <output className="dk-big" data-tone={tone} data-zero={Number(value) ? undefined : '1'} aria-label={label}>{value}</output>
+  );
+}
+
+export default function BottomStrip({ scan, status, z, devices, newCount, newAmount, amount, cta, children }) {
+  return (
+    <div className="dk-bar dk-card">
+      <div className="dk-bx dk-bx-scan">
+        <div className="dk-bl">
+          <span>Scan</span>
+          <span className="dk-result" role="status" data-tone={status?.tone || undefined}>
+            {status ? <>{status.tone === 'bad' ? <CircleAlert size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} {status.text}</> : null}
+          </span>
+        </div>
+        {scan}
+      </div>
+      <div className="dk-bx dk-bx-z">
+        <div className="dk-bl"><span>Z-Wert · Sohle · Stock</span>{z.name ? <b className="dk-bl-who">{z.name}</b> : null}</div>
+        <output className="dk-z" aria-label="Z-Wert / Sohle / Stock">
+          {z.none ? (
+            <span className="dk-znote">kein Z-Wert nötig{z.cat ? <> · {z.cat}</> : null}</span>
+          ) : (
+            <>
+              <span className="dk-zc"><b data-warn={z.dinWarn || undefined}>{z.din}</b><small>Z-Wert</small></span>
+              <span className="dk-zc"><b>{z.sole}</b><small>Sohle{z.sole !== '–' ? ' mm' : ''}</small></span>
+              <span className="dk-zc"><b>{z.pole}</b><small>Stock{z.pole !== '–' ? ' cm' : ''}</small></span>
+            </>
+          )}
+        </output>
+      </div>
+      <div className="dk-bx dk-bx-n">
+        <div className="dk-bl"><span>Geräte offen</span></div>
+        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub">keine Altverträge</span></div>
+      </div>
+      <div className="dk-bx dk-bx-n">
+        <div className="dk-bl"><span>Neu</span></div>
+        <div className="dk-bv"><Big label="Neu" value={newCount} tone="acc" /><span className="dk-bsub">{newCount ? `${fmtMoney(newAmount)} neu` : ''}</span></div>
+      </div>
+      <div className="dk-bx dk-bx-sum">
+        <div className="dk-bl"><span>Betrag offen (EUR)</span></div>
+        <div className="dk-bv dk-sum">
+          <span className="dk-sum-side">
+            {newCount ? <span>davon neu {fmtMoney(newAmount)}</span> : null}
+            <span>davon offen {fmtMoney(0)}</span>
+          </span>
+          <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'}>
+            <span className="dk-cur" aria-hidden="true">€</span>
+            <output aria-label="Betrag offen">{fmtNum(amount)}</output>
+          </span>
+        </div>
+      </div>
+      <div className="dk-bx dk-bx-cta">
+        <button type="button" className="dk-cta" aria-disabled={!cta.on || undefined} title={cta.on ? `${cta.label} (F9)` : cta.reason} onClick={cta.fn}>
+          <span className="dk-cta-l">Kassieren</span>
+          {cta.amount ? <span className="dk-cta-a">{cta.amount}</span> : null}
+          <kbd aria-hidden="true">F9</kbd>
+        </button>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function StatusLine({ connected, items, keys }) {
+  return (
+    <div className="dk-statusline">
+      <span className="dk-sl-l">
+        <span className="dk-conn" data-on={connected ? '1' : undefined}><i aria-hidden="true" />{connected ? 'Verbunden' : 'Getrennt – verbinde …'}</span>
+        {items.filter(([, v]) => v).map(([k, v]) => (
+          <span key={k} className="dk-sl-i"><i className="dk-sl-dot" aria-hidden="true">·</i>{k ? <span className="dk-sl-k">{k}</span> : null}<b>{v}</b></span>
+        ))}
+      </span>
+      <span className="dk-sp" />
+      <span className="dk-sl-keys">
+        {keys.map(([k, t, wide]) => <span key={k} className={wide ? 'wide' : ''}><kbd>{k}</kbd> {t}</span>)}
+      </span>
+    </div>
+  );
+}

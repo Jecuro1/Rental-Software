@@ -1,0 +1,322 @@
+/**
+ * Positionsraster (DESIGN §1.7/§2.6–2.8, SPEC §3): Div-Grid role=grid „Positionen“ mit klebendem Kopf, je Vertrag eine
+ * rowgroup mit Abschnittszeile, darunter die Geisterzeile (aria-hidden, kein role=row).
+ * Schritt 4: nur der Block „Neuer Verleih“ (Entwurfszeilen „neu“ und reservierte Plätze „reserviert“); Altverträge folgen.
+ * Tastatur (§3.4): ↑/↓, Bild↑/↓ (10 Zeilen), Pos1/Ende, Esc bzw. ↑ in der ersten Zeile → Scanfeld, Enter → Zeilenmenü
+ * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile).
+ */
+import { useEffect, useRef, useState } from 'react';
+import { MoreHorizontal, ScanBarcode, X, TriangleAlert, Info, ChevronRight } from 'lucide-react';
+import { fmtMoney, fmtTime, fmtDin, fmtPct, customerName } from '../../lib/format.js';
+import { shortDay, toDate } from '../../lib/when.js';
+import { dinOf, oddOf, readPrice, moveItem } from '../../lib/rental/model.js';
+import { Popover, useToast } from '../../components/ui.jsx';
+import CatIcon from '../../components/CatIcon.jsx';
+import { firstName } from './FormBand.jsx';
+
+const when = (v) => (v ? `${shortDay(toDate(v))} ${fmtTime(v)}` : '–');
+const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+const pName = (p, i) => p.name || `Person ${i + 1}`;
+
+/** Zeilen des Entwurfs in Anzeige-Reihenfolge (je Person: Artikel, dann reservierte Plätze) */
+export function draftRows(persons) {
+  const rows = [];
+  persons.forEach((p, pi) => {
+    for (const it of p.items) rows.push({ kind: 'neu', key: `n${it.id}`, id: it.id, pi, p, it });
+    p.wanted.forEach((w, wi) => rows.push({ kind: 'res', key: `w${p.key}-${wi}`, pi, wi, p, w }));
+  });
+  return rows;
+}
+
+export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit, focusScan, onPickWanted, onWithoutBarcode, note, onNoteClose }) {
+  const { s, totals, days } = d;
+  const { persons, active, start, end, reservation, discount, catDiscount } = s;
+  const rows = draftRows(persons);
+  const wrapRef = useRef(null);
+  const [menu, setMenu] = useState(null); // key der Zeile mit offenem Menü
+  const tIdx = Math.min(active, Math.max(0, persons.length - 1));
+  const target = persons[tIdx];
+  const count = { neu: rows.filter((r) => r.kind === 'neu').length, res: rows.filter((r) => r.kind === 'res').length };
+  const sums = persons.map((p, i) => [pName(p, i), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
+
+  // gescannte/getroffene Zeile in Sicht rollen (rein optisch)
+  const flash = d.flash;
+  useEffect(() => {
+    if (flash) wrapRef.current?.querySelector(`[data-row="n${flash.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [flash]);
+
+  const rowEls = () => [...(wrapRef.current?.querySelectorAll('.dk-row') || [])];
+  const focusRow = (el) => {
+    if (!el) return;
+    setSel(el.dataset.row);
+    el.focus();
+  };
+  const remove = (r) => {
+    if (r.kind === 'neu') d.removeItem(r.pi, r.id);
+    else d.updatePerson(r.pi, { wanted: r.p.wanted.filter((_, j) => j !== r.wi) });
+  };
+  const onKey = (r) => (e) => {
+    if (e.target !== e.currentTarget) return;
+    const els = rowEls();
+    const i = els.indexOf(e.currentTarget);
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[e.key];
+    if (step) {
+      e.preventDefault();
+      if (e.key === 'ArrowUp' && i === 0) return focusScan();
+      focusRow(els[Math.max(0, Math.min(els.length - 1, i + step))]);
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      focusRow(e.key === 'Home' ? els[0] : els.at(-1));
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      focusScan();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (r.kind === 'res') onPickWanted(r.pi, r.w.category_id);
+      else setMenu(r.key);
+    } else if (e.key === 'Delete') {
+      e.preventDefault();
+      const n = els[i + 1] || els[i - 1];
+      remove(r);
+      setTimeout(() => (n?.isConnected ? focusRow(n) : focusScan()), 0);
+    }
+  };
+
+  return (
+    <div className="dk-gridcard dk-card">
+      <div className="dk-gbar">
+        <span className="dk-gbar-t">Positionen</span>
+        {s.customer && <span className="dk-gbar-m">{customerName(s.customer)}{persons.length > 1 ? ` · ${persons.length} Personen` : ''}</span>}
+        <span className="dk-sp" />
+        <span className="dk-legend" aria-label="Legende">
+          <span className="dk-lg" data-st="neu" data-zero={count.neu ? undefined : '1'}>neu {count.neu}</span>
+          <span className="dk-lg" data-st="out" data-zero="1">verliehen 0</span>
+          <span className="dk-lg" data-st="back" data-zero="1">zurück 0</span>
+          <span className="dk-lg" data-st="res" data-zero={count.res ? undefined : '1'}>reserviert {count.res}</span>
+        </span>
+      </div>
+      <div className="dk-gwrap scroll-fade fade-b" ref={wrapRef}>
+        <div className="dk-grid" role="grid" aria-label="Positionen" aria-rowcount={rows.length + 1}>
+          <div className="dk-ghead" role="row">
+            <span className="dk-th" role="columnheader">C</span>
+            <span className="dk-th" role="columnheader">Person</span>
+            <span className="dk-th" role="columnheader">Art.-Nr.</span>
+            <span className="dk-th" role="columnheader">Bezeichnung</span>
+            <span className="dk-th" role="columnheader">Größe</span>
+            <span className="dk-th r" role="columnheader">Z-Wert</span>
+            <span className="dk-th dk-c-kat" role="columnheader">Kategorie</span>
+            <span className="dk-th dk-c-beg" role="columnheader">Beginn</span>
+            <span className="dk-th" role="columnheader">Ende</span>
+            <span className="dk-th r" role="columnheader">Tage</span>
+            <span className="dk-th r" role="columnheader">R %</span>
+            <span className="dk-th r" role="columnheader">Betrag</span>
+            <span className="dk-th dk-c-anm" role="columnheader">Anmerkung</span>
+            <span className="dk-th dk-c-vtr" role="columnheader">Vertrag</span>
+            <span className="dk-th" role="columnheader"><span className="sr-only">Aktionen</span></span>
+          </div>
+          {rows.length > 0 && (
+            <div className="dk-rg" role="rowgroup" aria-label="Neuer Verleih">
+              <div className="dk-sec dk-sec-new" role="row">
+                <div className="dk-sec-in" role="gridcell">
+                  <b>Neuer Verleih</b>
+                  <i className="dk-dot" />
+                  <span>{when(start)} → {when(end)}</span>
+                  <i className="dk-dot" />
+                  <span>{tage(days)}</span>
+                  {reservation && <><i className="dk-dot" /><span>aus Reservierung {reservation.reservation_no}{count.res ? ` (${count.res} ${count.res === 1 ? 'Platz' : 'Plätze'} offen)` : ''}</span></>}
+                  <span className="dk-sp" />
+                  {sums.length > 1 && sums.map(([n, v]) => <span key={n} className="dk-amt"><span className="dk-amt-n">{n}</span> {fmtMoney(v)}</span>)}
+                  <span className="dk-amt sum">Summe {fmtMoney(totals.subtotal)}</span>
+                </div>
+              </div>
+              {rows.map((r) => (
+                <Row
+                  key={r.key}
+                  r={r}
+                  d={d}
+                  sel={sel === r.key}
+                  target={r.pi === tIdx}
+                  start={start}
+                  end={end}
+                  days={days}
+                  pct={catDiscount?.[r.it?.category_id] || discount}
+                  flash={flash?.id === r.id ? flash.n : null}
+                  editing={priceEdit === r.id}
+                  setEditing={(v) => setPriceEdit(v ? r.id : null)}
+                  menuOpen={menu === r.key}
+                  setMenu={(v) => setMenu(v ? r.key : null)}
+                  onSelect={() => setSel(r.key)}
+                  onKey={onKey(r)}
+                  remove={() => remove(r)}
+                  onPickWanted={onPickWanted}
+                  focusScan={focusScan}
+                />
+              ))}
+            </div>
+          )}
+          <div className="dk-ghost" aria-hidden="true">
+            <ScanBarcode size={16} className="dk-ghost-ico" />
+            <span className="dk-ghost-t">
+              {target ? <>Nächsten Artikel scannen – wird <b>{pName(target, tIdx)}</b> zugeordnet.</> : s.customer ? <>Nächsten Artikel scannen – wird <b>{customerName(s.customer)}</b> zugeordnet.</> : 'Artikel scannen – ohne Kunde entsteht „Person 1“.'}
+            </span>
+            <span className="dk-sp" />
+            <button type="button" tabIndex={-1} className="dk-ghost-btn" onClick={onWithoutBarcode}>Ohne Barcode <kbd>F11</kbd></button>
+          </div>
+        </div>
+      </div>
+      {note && (
+        <div className="dk-alerts">
+          <div className="dk-alert" data-tone={note.tone || 'info'} role="alert">
+            {note.tone === 'info' ? <Info size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
+            <span className="dk-alert-t">{note.text}</span>
+            {note.action && <button type="button" className="dk-alert-act" onClick={note.action[1]}>{note.action[0]}</button>}
+            <button type="button" className="dk-ib sm" title="Hinweis schließen" aria-label="Hinweis schließen" onClick={onNoteClose}><X size={15} /></button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan }) {
+  const { p, pi } = r;
+  const persons = d.s.persons;
+  const name = pName(p, pi);
+  const short = firstName(name);
+  const ini = name.trim().charAt(0).toUpperCase();
+  if (r.kind === 'res') {
+    const w = r.w;
+    return (
+      <div className="dk-row" data-st="res" data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1} onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey}
+        title="Reserviert – passenden Artikel scannen oder „Wählen“ · Entf streicht den Platz">
+        <span className="dk-td" role="gridcell"><span className="dk-st" data-st="res">reserviert</span></span>
+        <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini">{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
+        <span className="dk-td dk-mut" role="gridcell">–</span>
+        <span className="dk-td dk-bez res" role="gridcell"><CatIcon name={w.category_name} size={16} /><span className="dk-ell">{w.category_name} – reservierter Platz</span></span>
+        <span className="dk-td" role="gridcell" />
+        <span className="dk-td r" role="gridcell" />
+        <span className="dk-td dk-c-kat dk-mut" role="gridcell">{w.category_name}</span>
+        <span className="dk-td dk-c-beg dk-mut" role="gridcell">{when(start)}</span>
+        <span className="dk-td dk-mut" role="gridcell">{when(end)}</span>
+        <span className="dk-td r dk-mut" role="gridcell">{days}</span>
+        <span className="dk-td r" role="gridcell" />
+        <span className="dk-td r" role="gridcell" />
+        <span className="dk-td dk-c-anm" role="gridcell" />
+        <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
+        <span className="dk-td dk-act" role="gridcell">
+          <button type="button" tabIndex={-1} className="dk-pick" onClick={(e) => { e.stopPropagation(); onPickWanted(pi, w.category_id); }}>Wählen</button>
+        </span>
+      </div>
+    );
+  }
+  const it = r.it;
+  const pd = dinOf(p);
+  const odd = oddOf(p).length && !p.din_manual;
+  const z = !it.needs_din ? '–' : pd.din == null ? 'fehlt' : odd ? 'prüfen' : fmtDin(pd.din);
+  const size = [it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ');
+  const model = [it.brand, it.model].filter(Boolean).join(' ');
+  const overridden = it.price_override != null && it.price_override !== '';
+  const price = d.totals.priceOf(it);
+  const setPrice = (v) => d.updatePerson(pi, { items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) });
+  return (
+    <div className="dk-row" data-st="neu" data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
+      onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={`${it.barcode} · ${model || it.category_name} · neu`}>
+      <span className="dk-td" role="gridcell"><span className="dk-st" data-st="neu">neu</span></span>
+      <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini">{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
+      <span className="dk-td dk-code" role="gridcell">{it.barcode}</span>
+      <span className="dk-td dk-bez" role="gridcell">
+        <CatIcon name={it.category_name} size={16} />
+        <span className="dk-ell"><b>{model || it.category_name}</b><span className="dk-bez-suffix"> · {it.category_name}</span></span>
+      </span>
+      <span className="dk-td dk-ell" role="gridcell">{size || '–'}</span>
+      <span className={`dk-td r ${z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : ''}`} role="gridcell" title={it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig'}>{z}</span>
+      <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
+      <span className="dk-td dk-c-beg" role="gridcell">{when(start)}</span>
+      <span className="dk-td" role="gridcell">{when(end)}</span>
+      <span className="dk-td r" role="gridcell">{days}</span>
+      <span className="dk-td r dk-mut" role="gridcell">{Number(pct) ? fmtPct(pct) : '–'}</span>
+      <span className="dk-td r" role="gridcell">
+        <PriceEdit value={price} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />
+      </span>
+      <span className="dk-td dk-c-anm dk-mut dk-ell" role="gridcell">{overridden ? 'Preis von Hand' : ''}</span>
+      <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
+      <span className="dk-td dk-act" role="gridcell">
+        <span className="pop-anchor">
+          <button type="button" tabIndex={-1} className="dk-rowact" aria-label="Aktionen" aria-haspopup="menu" aria-expanded={menuOpen} onClick={(e) => { e.stopPropagation(); onSelect(); setMenu(!menuOpen); }}><MoreHorizontal size={16} /></button>
+          <Popover open={menuOpen} onClose={() => setMenu(false)} align="right" width={260} className="dk-menu">
+            <button type="button" className="menu-row" onClick={() => { setMenu(false); setEditing(true); }}>Preis ändern <kbd>Enter</kbd></button>
+            {persons.length > 1 && (
+              <>
+                <div className="pop-sub">Person ändern <ChevronRight size={13} aria-hidden="true" /></div>
+                {persons.map((x, k) => (
+                  <button key={x.key} type="button" className="menu-row" disabled={k === pi} onClick={() => { setMenu(false); d.set((st) => moveItem(st, it.id, k)); focusScan(); }}>
+                    {pName(x, k)}{k === pi ? ' (jetzt)' : ''}
+                  </button>
+                ))}
+              </>
+            )}
+            <button type="button" className="menu-row danger" onClick={() => { setMenu(false); remove(); focusScan(); }}>Entfernen <kbd>Entf</kbd></button>
+          </Popover>
+        </span>
+      </span>
+      {flash != null && <i className="dk-flash" key={flash} aria-hidden="true" />}
+    </div>
+  );
+}
+
+/** Preis der Zeile – Klick bzw. Menü „Preis ändern“ öffnet das Feld (Label „Preis“, streng gelesen mit readPrice) */
+function PriceEdit({ value, overridden, editing, setEditing, onChange }) {
+  const toast = useToast();
+  const [v, setV] = useState('');
+  const [bad, setBad] = useState(false);
+  const ref = useRef(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    if (editing) {
+      closed.current = false;
+      setBad(false);
+      setV(overridden ? String(value).replace('.', ',') : '');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+  const finish = (apply, back) => {
+    if (closed.current) return;
+    const empty = v.trim() === '';
+    const n = apply && !empty ? readPrice(v) : null;
+    if (apply && !empty && n === undefined && back) {
+      setBad(true);
+      return;
+    }
+    closed.current = true;
+    const row = ref.current?.closest('.dk-row');
+    if (apply && n !== undefined) onChange(empty ? null : String(n));
+    else if (apply) toast.warn(`Preis nicht geändert – „${v.trim()}“ ist kein Betrag`);
+    setEditing(false);
+    if (back) setTimeout(() => row?.focus(), 0);
+  };
+  if (editing) {
+    return (
+      <form ref={ref} className="dk-price-f" onSubmit={(e) => { e.preventDefault(); finish(true, true); }} onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          className={`dk-in dk-price-in ${bad ? 'is-warn' : ''}`}
+          inputMode="decimal"
+          aria-label="Preis"
+          value={v}
+          placeholder={String(value).replace('.', ',')}
+          onChange={(e) => { setV(e.target.value); setBad(false); }}
+          onBlur={() => finish(true, false)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true); } }}
+          aria-invalid={bad || undefined}
+          title={bad ? 'Betrag nicht lesbar – z. B. 25 oder 25,50 (Esc: Preis bleibt)' : 'Neuer Preis – leer = Listenpreis'}
+        />
+      </form>
+    );
+  }
+  return (
+    <button type="button" tabIndex={-1} className="dk-price" data-manual={overridden || undefined} title={overridden ? 'Preis von Hand geändert – klicken zum Ändern' : 'Preis ändern'} onClick={(e) => { e.stopPropagation(); setEditing(true); }}>
+      {overridden && <span className="dk-tag">manuell</span>}
+      {fmtMoney(value)}
+    </button>
+  );
+}

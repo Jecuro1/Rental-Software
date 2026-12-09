@@ -1,0 +1,408 @@
+/**
+ * Formularband des Hauptbildschirms (DESIGN §1.4, SPEC §1/§2): vier Gruppen nebeneinander, je ein Kopf und fünf Zeilen.
+ *   G1 „Kunde“            Code, Name, Adresse, PLZ/Ort/Staat, Mobil/Geb.Dat.  – Schritt 4: nur lesend (Bearbeiten folgt, §1.2)
+ *   G2 „Kontakt & Kaution“ E-Mail, Hotel, Kaution (Entwurf), Ausweis, Hinweis
+ *   G3 Gruppe              Person n von m, Chips, Felder der aktiven Person (Entwurf)
+ *   G4 „Verleih“           Dauer, Schnellwahl, Preisliste, Bruchschutz/Rabatt, Reservierung (Entwurf)
+ * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen.
+ */
+import { ChevronLeft, ChevronRight, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator } from 'lucide-react';
+import { fmtMoney, fmtDate, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
+import { dinOf, oddOf, ageOf, poleLength, dayLabel } from '../../lib/rental/model.js';
+import { MoneyInput, PercentInput, useScanGuard } from '../../components/ui.jsx';
+import { COUNTRIES } from '../../components/CustomerModal.jsx';
+import { fmtTime } from '../../lib/format.js';
+
+/** Fahrkönnen: Wert, Kurzform, volle Bezeichnung (leer = Typ I angenommen) */
+export const SKILLS = [['', '–', 'nicht erfragt – Typ I angenommen'], ['-1', 'I-', 'Typ I- (sehr vorsichtig)'], ['1', 'I', 'Typ I (vorsichtig)'], ['2', 'II', 'Typ II (durchschnittlich)'], ['3', 'III', 'Typ III (sportlich)']];
+/** Schnellwahl der Dauer (J14) */
+const QUICK_DAYS = [1, 3, 6, 7];
+const RO_TITLE = 'Nur Anzeige – Kundendaten ändern in der Kundenakte';
+const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+/** Vorname für Chips und Raster („Max Müller“ → „Max“; „Person 2“ bleibt) */
+export const firstName = (n) => {
+  const t = String(n || '').trim();
+  return /^Person \d+$/.test(t) ? t : t.split(/\s+/)[0];
+};
+
+/** Zeile mit Beschriftung links (DESIGN §2.2) */
+function Row({ label, htmlFor, children, wide, className = '' }) {
+  return (
+    <div className={`dk-r ${wide ? 'wide' : ''} ${className}`}>
+      {label != null && (htmlFor ? <label className="dk-lab" htmlFor={htmlFor}>{label}</label> : <span className="dk-lab">{label}</span>)}
+      <div className="dk-fx">{children}</div>
+    </div>
+  );
+}
+
+/** schreibgeschütztes Kundenfeld (Schritt 4): sieht aus wie ein Feld, langer Wert endet mit „…“ und steht ganz im title */
+function RoField({ id, label, value, className = '', placeholder }) {
+  const v = value ?? '';
+  return <input id={id} className={`dk-in ${className}`} aria-label={label} value={v} placeholder={placeholder} readOnly title={v ? `${v} · ${RO_TITLE}` : RO_TITLE} />;
+}
+
+export default function FormBand({ d, idle, priceList, settings, onScanCode, onCloseCustomer, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
+  return (
+    <div className="dk-form">
+      <CustomerGroup d={d} idle={idle} settings={settings} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} />
+      <ContactGroup d={d} backToScan={backToScan} focusScan={focusScan} />
+      <GroupPanel d={d} idle={idle} onAddPerson={onAddPerson} backToScan={backToScan} focusScan={focusScan} scanForPerson={scanForPerson} />
+      <RentalGroup d={d} idle={idle} priceList={priceList} settings={settings} onDays={onDays} onDiscount={onDiscount} onScanCode={onScanCode} onTakeOver={onTakeOver} onResList={onResList} backToScan={backToScan} />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- G1 Kunde */
+function CustomerGroup({ d, idle, settings, onScanCode, onCloseCustomer }) {
+  const c = d.s.customer;
+  const walkinSet = !!String(settings?.walkin_customer_no || '').trim();
+  const country = c?.country || '';
+  const known = COUNTRIES.some(([k]) => k === country);
+  const focusNote = () => document.getElementById('dk-notes')?.focus();
+  return (
+    <section className="dk-grp" aria-label="Kunde">
+      <header className="dk-gh">
+        <span className="dk-gh-t">Kunde</span>
+        {c?.blocked ? <span className="dk-tag danger" title="Kunde ist gesperrt – kein neuer Verleih">gesperrt</span> : null}
+        {c?.notes ? (
+          <button type="button" className="dk-tag warn dk-tag-btn" title={c.notes} onClick={focusNote}>
+            <TriangleAlert size={12} aria-hidden="true" /> Hinweis
+          </button>
+        ) : null}
+        <span className="dk-sp" />
+        {idle || !c ? (
+          <button type="button" className="dk-mini" aria-disabled="true" title={walkinSet ? 'Laufkunde – folgt mit dem Kassieren für Laufkunden' : 'In den Einstellungen keinen Laufkunden festgelegt'}>Laufkunde</button>
+        ) : (
+          <button type="button" className="dk-mini" aria-disabled="true" title="Keine Änderungen">Kunde speichern</button>
+        )}
+      </header>
+      <div className="dk-rows">
+        <Row label="Code" htmlFor="dk-code">
+          {c ? (
+            <>
+              <span className="dk-ro-wrap">
+                <input id="dk-code" className="dk-in ro" aria-label="Kunden-Code" value={c.customer_no || ''} readOnly title={c.customer_no} />
+                <Lock size={12} className="dk-lock" aria-hidden="true" />
+              </span>
+              <button type="button" className="dk-ib" aria-label="Kunde schließen" title="Kunde schließen (F12)" onClick={onCloseCustomer}><X size={15} /></button>
+            </>
+          ) : (
+            <input
+              id="dk-code"
+              className="dk-in"
+              aria-label="Kunden-Code"
+              placeholder="K-…"
+              autoComplete="off"
+              spellCheck={false}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                const v = e.currentTarget.value.trim();
+                e.currentTarget.value = '';
+                if (v) onScanCode(v);
+              }}
+              title="Kundennummer eingeben oder Karte scannen – Enter lädt den Kunden"
+            />
+          )}
+        </Row>
+        <Row label="Name" htmlFor="dk-last">
+          <RoField id="dk-last" label="Nachname" value={c?.last_name} className="grow" placeholder={idle ? 'per Scanfeld' : ''} />
+          <RoField label="Vorname" value={c?.first_name} className="grow" />
+        </Row>
+        <Row label="Adresse" htmlFor="dk-street">
+          <RoField id="dk-street" label="Adresse" value={c?.street} className="grow" />
+        </Row>
+        <Row label="PLZ / Ort" htmlFor="dk-zip">
+          <RoField id="dk-zip" label="PLZ" value={c?.zip} className="w-zip" />
+          <RoField label="Ort" value={c?.city} className="grow" />
+          <select className="dk-in w-cc" aria-label="Staat" value={country} disabled title={`${COUNTRIES.find(([k]) => k === country)?.[1] || country || 'Staat'} · ${RO_TITLE}`}>
+            <option value="">–</option>
+            {COUNTRIES.map(([k, l]) => <option key={k} value={k} title={l}>{k}</option>)}
+            {!known && country ? <option value={country}>{country}</option> : null}
+          </select>
+        </Row>
+        <Row label="Mobil" htmlFor="dk-phone">
+          <RoField id="dk-phone" label="Mobil" value={c?.phone} className="grow" />
+          <span className="dk-u lab dk-geb">Geb.</span>
+          <RoField label="Geb.Dat." value={c?.birth_date ? fmtDate(c.birth_date) : ''} className="w-date dk-geb" />
+        </Row>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- G2 Kontakt & Kaution */
+function ContactGroup({ d, backToScan, focusScan }) {
+  const c = d.s.customer;
+  const { deposit } = d.s;
+  const { depositSuggestion, depositNoType } = d.totals;
+  const sugg = !deposit.amount && depositSuggestion > 0;
+  const idOdd = deposit.type === 'ausweis' && c && !String(c.id_document || '').trim();
+  const notes = c?.notes || '';
+  return (
+    <section className="dk-grp" aria-label="Kontakt und Kaution">
+      <header className="dk-gh">
+        <span className="dk-gh-t">Kontakt & Kaution</span>
+        <span className="dk-sp" />
+        {sugg && (
+          <button type="button" className="dk-mini" onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }} title="Summe der Kautionen der gewählten Kategorien – Art „Bar“ wird vorbelegt">
+            Vorschlag {fmtMoney(depositSuggestion)}
+          </button>
+        )}
+      </header>
+      <div className="dk-rows">
+        <Row label="E-Mail" htmlFor="dk-email"><RoField id="dk-email" label="E-Mail" value={c?.email} className="grow" /></Row>
+        <Row label="Hotel" htmlFor="dk-hotel"><RoField id="dk-hotel" label="Hotel" value={c?.hotel} className="grow" /></Row>
+        <Row label="Kaution" htmlFor="dk-dep-type">
+          <select
+            id="dk-dep-type"
+            className={`dk-in w-dep ${deposit.type ? '' : 'is-empty'} ${depositNoType ? 'is-warn' : ''}`}
+            aria-label="Kaution Art"
+            value={deposit.type}
+            title={depositNoType ? 'Kaution: Art wählen' : 'Art der Kaution'}
+            onChange={(e) => { d.set((x) => ({ deposit: { amount: x.deposit.amount, type: e.target.value, auto: false } })); backToScan(); }}
+          >
+            <option value="">wählen</option>
+            {DEPOSIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <MoneyInput value={deposit.amount} placeholder="Betrag" ariaLabel="Kaution Betrag" className="dk-money grow" onChange={d.setDepositAmount} onScan={(code) => { d.onScan(code); focusScan(); }}
+            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
+        </Row>
+        <Row label="Ausweis" htmlFor="dk-idno">
+          <RoField id="dk-idno" label="Ausweis-Nr." value={c?.id_document} className={`grow ${idOdd ? 'is-warn' : ''}`} placeholder={idOdd ? 'Ausweis-Nr. fehlt' : ''} />
+        </Row>
+        <Row label="Hinweis" htmlFor="dk-notes" className="tall">
+          <textarea id="dk-notes" className="dk-in dk-note grow" aria-label="Hinweis" value={notes} readOnly rows={2} data-filled={notes ? '1' : undefined} title={notes ? `${notes} · ${RO_TITLE}` : RO_TITLE} />
+        </Row>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- G3 Gruppe */
+function GroupPanel({ d, idle, onAddPerson, backToScan, focusScan, scanForPerson }) {
+  const { persons, active, customer } = d.s;
+  const n = persons.length;
+  const i = Math.min(active, Math.max(0, n - 1));
+  const p = persons[i];
+  const guard = useScanGuard();
+  const canAdd = !!customer;
+  const go = (k) => {
+    d.set({ active: k });
+    backToScan();
+  };
+  const upd = (patch) => d.updatePerson(i, patch);
+  const age = p ? ageOf(p.birth_year) : null;
+  const assumed = p && !['-1', '1', '2', '3'].includes(String(p.skier_type ?? ''));
+  const meta = !p ? '' : age != null ? `${age} J.` : assumed && (p.height_cm || p.weight_kg) ? 'Typ I?' : '';
+  const din = p ? dinOf(p) : { din: null };
+  const odd = p ? oddOf(p) : [];
+  const needs = !!p?.items.some((x) => x.needs_din);
+  const pole = p ? poleLength(p.height_cm) : null;
+  const badOf = Object.fromEntries(odd.map((o) => [o.field, o.text]));
+  /** Feld der aktiven Person: Scanner-Eingabe → Feld behält seinen Wert, Artikel geht an diese Person; Enter → Scanfeld */
+  const fieldKey = (k) => (e) => {
+    const hit = guard(e);
+    if (hit) {
+      e.preventDefault();
+      upd({ [k]: hit.before });
+      scanForPerson(hit.code, i);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      focusScan();
+    }
+  };
+  /** Name: Scanner (schnelle Folge) oder Ziffernfolge ≥ 4 am Ende → Artikel an diese Person (NR onNameKey) */
+  const nameKey = (e) => {
+    const raw = guard(e);
+    // nur ein Code mit Ziffer gilt als Scan – ein schnell getippter Name („Lena“ + Enter) bleibt der Name
+    const hit = raw && /\d/.test(raw.code) ? raw : null;
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const m = hit ? null : String(e.currentTarget.value).match(/^(.*?)\s*(\d{4,})$/);
+    if (hit || m) {
+      upd({ name: (hit ? hit.before : m[1]).trim() });
+      scanForPerson(hit ? hit.code : m[2], i);
+      return;
+    }
+    focusScan();
+  };
+  const num = (k, label, unit, opts = {}) => (
+    <span className="dk-unit" data-u={unit}>
+      <input
+        className={`dk-in w-num ${badOf[k] ? 'is-warn' : ''}`}
+        aria-label={label}
+        inputMode={opts.dec ? 'decimal' : 'numeric'}
+        autoComplete="off"
+        disabled={!p}
+        value={p ? (opts.dec ? numText(p[k] ?? '') : p[k] ?? '') : ''}
+        onChange={(e) => upd({ [k]: e.target.value })}
+        onKeyDown={fieldKey(k)}
+        title={badOf[k] ? `${badOf[k]} – ungewöhnlich, bitte prüfen` : label}
+      />
+      <i className="dk-u" aria-hidden="true">{unit}</i>
+    </span>
+  );
+  const zTitle = !p ? '' : p.din_manual ? 'Z-Wert selbst eingegeben – Klick: automatisch rechnen' : din.din == null ? (needs ? 'Für den Z-Wert Gewicht und Sohlenlänge eingeben' : 'kein Z-Wert nötig') : odd.length ? `Maße prüfen: ${odd.map((o) => o.text).join(', ')}` : `nach ISO 11088 berechnet${din.code ? ` · Code ${din.code}` : ''} – Klick: selbst eingeben`;
+  const zState = !p ? 'none' : p.din_manual ? 'hand' : din.din == null ? (needs ? 'missing' : 'none') : odd.length ? 'check' : 'calc';
+
+  return (
+    <section className="dk-grp dk-group" role="group" aria-label="Gruppe">
+      <header className="dk-gh">
+        <span className="dk-gh-t">{n ? `Person ${i + 1} von ${n}` : 'Person'}</span>
+        {meta && <span className="dk-gh-meta" title={age != null ? `Alter aus Jahrgang ${p.birth_year}` : 'Fahrkönnen nicht erfragt – Typ I angenommen'}>{meta}</span>}
+      </header>
+      <div className="dk-rows">
+        <div className="dk-r span">
+          <div className="dk-chips">
+            <button type="button" className="dk-ib sm" aria-label="Vorherige Person" title={i > 0 ? 'Vorherige Person (Strg+↑)' : 'Erste Person'} aria-disabled={i <= 0 || undefined} onClick={() => i > 0 && go(i - 1)}><ChevronLeft size={15} /></button>
+            <div className="dk-chiprow">
+              {n ? persons.map((x, k) => (
+                <button key={x.key} type="button" className="dk-chip" aria-pressed={k === i} onClick={() => go(k)} title={`${x.name || `Person ${k + 1}`}${x.birth_year ? ` · Jg. ${x.birth_year}` : ''} · ${x.items.length} neue Positionen`}>
+                  <span className="dk-ini" aria-hidden="true">{(x.name || `P${k + 1}`).trim().charAt(0).toUpperCase()}</span>
+                  <span className="dk-chip-n">{firstName(x.name) || `Person ${k + 1}`}</span>
+                  {x.items.length ? <span className="dk-chip-c" aria-hidden="true">{x.items.length}</span> : null}
+                </button>
+              )) : <span className="dk-chip-none">keine Person</span>}
+            </div>
+            <button type="button" className="dk-ib sm" aria-label="Nächste Person" title={i < n - 1 ? 'Nächste Person (Strg+↓)' : 'Letzte Person'} aria-disabled={i >= n - 1 || undefined} onClick={() => i < n - 1 && go(i + 1)}><ChevronRight size={15} /></button>
+            <button type="button" className="dk-chip-add" aria-label="Person hinzufügen" title={canAdd ? 'Person hinzufügen (F10)' : 'Zuerst einen Kunden laden'} aria-disabled={!canAdd || undefined} onClick={onAddPerson}><Plus size={15} /></button>
+          </div>
+        </div>
+        <Row label="Person" htmlFor="dk-pname">
+          <input id="dk-pname" className="dk-in grow" aria-label="Name der Person" autoComplete="off" disabled={!p} placeholder={p ? `Person ${i + 1}` : ''} value={p?.name || ''} onChange={(e) => upd({ name: e.target.value })} onKeyDown={nameKey} />
+          <span className="dk-u lab dk-jg">Jg.</span>
+          <input placeholder={p ? 'Jg.' : ''} className={`dk-in w-year ${badOf.birth_year ? 'is-warn' : ''}`} aria-label="Jahrgang" inputMode="numeric" autoComplete="off" disabled={!p} value={p?.birth_year ?? ''} onChange={(e) => upd({ birth_year: e.target.value })} onKeyDown={fieldKey('birth_year')} title={badOf.birth_year || 'Jahrgang'} />
+          <button
+            type="button"
+            className="dk-ib"
+            aria-label="Person entfernen"
+            aria-disabled={!p || p.is_customer || n <= 1 || undefined}
+            title={!p ? 'Keine Person' : n <= 1 ? 'Nur eine Person – nicht entfernbar' : p.is_customer ? 'Die Person des Kunden bleibt' : 'Person entfernen'}
+            onClick={() => p && !p.is_customer && n > 1 && d.removePerson(i)}
+          >
+            <Trash2 size={15} />
+          </button>
+        </Row>
+        <Row label="Größe">
+          {num('height_cm', 'Größe (cm)', 'cm')}
+          <span className="dk-u lab">Gew.</span>
+          {num('weight_kg', 'Gewicht (kg)', 'kg', { dec: true })}
+        </Row>
+        <Row label="Schuh">
+          {num('shoe_size', 'Schuh (EU)', 'EU', { dec: true })}
+          <span className="dk-u lab">Sohle</span>
+          {num('sole_length_mm', 'Sohle (mm)', 'mm')}
+        </Row>
+        <Row label="Können" htmlFor="dk-skill">
+          <select id="dk-skill" className="dk-in w-skill" aria-label="Können" title={SKILLS.find(([v]) => v === String(p?.skier_type ?? ''))?.[2] || 'Können'} disabled={!p} value={p ? String(p.skier_type ?? '') : ''} onChange={(e) => { upd({ skier_type: e.target.value }); backToScan(); }}>
+            {SKILLS.map(([v, l, t]) => <option key={v} value={v} title={t}>{l}</option>)}
+          </select>
+          <span className="dk-u lab">Z</span>
+          {p?.din_manual ? (
+            <span className="dk-zv-hand">
+              <input className="dk-in w-din" aria-label="Z-Wert von Hand" inputMode="decimal" autoComplete="off" value={numText(p.din ?? '')} onChange={(e) => upd({ din: e.target.value })} onKeyDown={fieldKey('din')} />
+              <button type="button" className="dk-ib sm" aria-label="Z-Wert automatisch rechnen" title="Z-Wert wieder nach ISO 11088 aus den Maßen rechnen" onClick={() => upd({ din_manual: false })}><Calculator size={14} /></button>
+            </span>
+          ) : (
+            <button type="button" className="dk-zv" data-z={zState} disabled={!p} title={zTitle} aria-label={`Z-Wert ${zState === 'calc' ? fmtDin(din.din) : zState === 'check' ? 'prüfen' : zState === 'missing' ? 'fehlt' : 'keiner'} – selbst eingeben`} onClick={() => upd({ din_manual: true, din: din.din })}>
+              {zState === 'calc' ? <><Check size={13} aria-hidden="true" /> {fmtDin(din.din)}</> : zState === 'check' ? 'prüfen' : zState === 'missing' ? 'fehlt' : '–'}
+              <PenLine size={12} className="dk-zv-pen" aria-hidden="true" />
+            </button>
+          )}
+          <span className="dk-pole" title="Richtwert Alpin-Stocklänge (Größe × 0,68)">Stock {pole ? `≈ ${pole}` : '–'}</span>
+        </Row>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- G4 Verleih */
+function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanCode, onTakeOver, onResList, backToScan }) {
+  const { days, minDays, s, totals, resHint } = d;
+  const { insurance, discount, reservation, end } = s;
+  const pct = settings?.insurance_percent;
+  const res = reservation;
+  return (
+    <section className="dk-grp" aria-label="Verleih">
+      <header className="dk-gh">
+        <span className="dk-gh-t">Verleih</span>
+        <span className="dk-gh-meta" title="Rückgabe">bis {dayLabel(end)} {fmtTime(end)}</span>
+      </header>
+      <div className="dk-rows">
+        <Row label="Dauer" htmlFor="dk-days">
+          <span className="dk-stepper">
+            <button type="button" className="dk-ib" aria-label="Einen Tag weniger" aria-disabled={days <= minDays || undefined} title={days <= minDays ? 'Kürzer geht nicht' : 'Einen Tag weniger'} onClick={() => days > minDays && onDays(days - 1)}><Minus size={15} /></button>
+            <input id="dk-days" className="dk-in w-days" aria-label="Dauer" inputMode="numeric" autoComplete="off" value={days}
+              onChange={(e) => { const v = parseInt(e.target.value, 10); if (v > 0 && v < 100) onDays(v, true); }}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())}
+              onFocus={(e) => e.target.select()} />
+            <button type="button" className="dk-ib" aria-label="Einen Tag mehr" title="Einen Tag mehr" onClick={() => onDays(days + 1)}><Plus size={15} /></button>
+            <span className="dk-days-t">{tage(days)}</span>
+          </span>
+        </Row>
+        <Row label="Schnell">
+          <span className="dk-quick">
+            {QUICK_DAYS.map((k) => (
+              <button key={k} type="button" className="dk-qd" aria-label={`Dauer ${tage(k)}`} aria-pressed={days === k} aria-disabled={k < minDays || undefined} title={k < minDays ? 'Rückgabe frühestens am Folgetag' : `Dauer ${tage(k)}`} onClick={() => k >= minDays && onDays(k)}>{k}</button>
+            ))}
+          </span>
+        </Row>
+        <Row label="Preisliste">
+          <output className="dk-in ro grow dk-out" aria-label="Preisliste" title={priceList ? `${priceList} – wird nach Datum gewählt` : 'Wird nach Datum gewählt'}>
+            <span className="dk-ell">{priceList || '–'}</span>
+            <Lock size={12} className="dk-lock" aria-hidden="true" />
+          </output>
+        </Row>
+        <Row label="Schutz">
+          <label className="dk-switch" title={`Bruchschutz ${fmtPct(pct)} %`}>
+            <span className="switch"><input type="checkbox" aria-label="Bruchschutz" checked={!!insurance} onChange={(e) => { d.set({ insurance: e.target.checked }); backToScan(); }} /><i /></span>
+            <span className="dk-u">{fmtPct(pct)} %</span>
+            <span className="dk-ins-amt">{insurance ? fmtMoney(totals.insuranceFee) : ''}</span>
+          </label>
+          <span className="dk-sp" />
+          <span className="dk-u lab dk-rabatt-l">Rabatt</span>
+          <PercentInput value={discount} className={`dk-pct ${totals.badDiscount ? 'is-warn' : ''}`} aria-label="Rabatt" title={totals.badDiscount ? 'Rabatt nur 0–100 %' : 'Rabatt in Prozent'}
+            onChange={onDiscount} onScan={(code) => d.scanFromField(code)}
+            onBlur={() => String(discount).trim() === '' && d.set({ discount: 0 })}
+            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())} />
+        </Row>
+        <Row label="Reserv." htmlFor="dk-res">
+          {res ? (
+            <>
+              <span className="dk-ro-wrap grow">
+                <input id="dk-res" className="dk-in ro" aria-label="Reservierung" value={res.reservation_no || ''} readOnly title={`${res.reservation_no} übernommen`} />
+                <Lock size={12} className="dk-lock" aria-hidden="true" />
+              </span>
+              <button type="button" className="dk-mini" onClick={() => { d.dropReservation(); backToScan(); }} title="Reservierung vom Verleih lösen – offene Plätze fallen weg">Reservierung lösen</button>
+            </>
+          ) : (
+            <>
+              <input
+                id="dk-res"
+                className="dk-in grow"
+                aria-label="Reservierung"
+                placeholder={resHint ? resHint.r.reservation_no : 'R-…'}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={false}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  const v = e.currentTarget.value.trim();
+                  e.currentTarget.value = '';
+                  if (v) onScanCode(v);
+                }}
+                title="Reservierungsnummer eingeben – Enter übernimmt"
+              />
+              <button type="button" className="dk-ib" aria-label="Reservierung übernehmen" aria-disabled={!resHint || undefined} title={resHint ? `${resHint.r.reservation_no} übernehmen` : idle ? 'Zuerst einen Kunden laden' : 'Keine offene Reservierung dieses Kunden'} onClick={() => resHint && onTakeOver(resHint.r.id)}><Undo2 size={15} /></button>
+              <button type="button" className="dk-ib dk-res-list" aria-label="Reservierungsliste" title="Reservierungen öffnen" onClick={onResList}><List size={15} /></button>
+            </>
+          )}
+        </Row>
+      </div>
+    </section>
+  );
+}

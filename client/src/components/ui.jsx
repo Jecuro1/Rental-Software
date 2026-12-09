@@ -211,7 +211,11 @@ const focusables = (root) =>
  * Barcode). Tab bleibt im Dialog, die Seite dahinter ist gesperrt; beim Schließen geht der Fokus an den Auslöser zurück,
  * falls er sonst ins Leere fiele (gezielte Fokussierungen der Masken, z. B. ins Scanfeld, gehen vor).
  */
-export function Modal({ open, onClose, title, children, footer, width = 560 }) {
+/**
+ * className / backClassName: Zusatzklassen für Dialog und Hintergrund (z. B. Kassieren als rechtes Seitenpanel
+ * .dk-sheet / .dk-sheet-back) – Verhalten (Fokus, Esc, Tab-Schleife, inert) bleibt gleich.
+ */
+export function Modal({ open, onClose, title, children, footer, width = 560, className = '', backClassName = '' }) {
   const close = useRef(onClose);
   close.current = onClose;
   const backRef = useRef(null);
@@ -291,8 +295,8 @@ export function Modal({ open, onClose, title, children, footer, width = 560 }) {
   if (!open) return null;
   // direkt in <body>: Scrollbereiche mit Fade (Maske) würden den Dialog sonst mit abschneiden
   return createPortal(
-    <div ref={backRef} className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 450 && onClose?.()}>
-      <div ref={boxRef} className="modal" style={{ maxWidth: width }} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1}>
+    <div ref={backRef} className={`modal-backdrop ${backClassName}`} onMouseDown={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 450 && onClose?.()}>
+      <div ref={boxRef} className={`modal ${className}`} style={{ maxWidth: width }} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1}>
         <header className="modal-head">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Schließen">
