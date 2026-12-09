@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, X, Check } from 'lucide-react';
-import { addDays, toDateInput } from '../lib/format.js';
+import { addDays, toDateInput, DATE_HINT } from '../lib/format.js';
 import { toDate, shortDay } from '../lib/when.js';
 import { Avatar, Popover, Button } from './ui.jsx';
 
@@ -35,8 +35,8 @@ export function parseDe(text, now = new Date()) {
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
 
-/** einheitlicher Hinweis bei unlesbarem oder unmöglichem Datum (z. B. 31.02.) */
-export const DATE_HINT = 'Datum prüfen (TT.MM.JJJJ)';
+// einheitlicher Hinweis bei unlesbarem Datum – steht in lib/format.js (auch für die reinen Verleih-Module), hier weitergereicht
+export { DATE_HINT };
 
 /**
  * Datumsfeld TT.MM.JJJJ statt nativem Kalenderfeld (zeigt je nach Browser „mm/dd/yyyy“).
