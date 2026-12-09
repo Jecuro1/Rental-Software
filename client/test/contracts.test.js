@@ -105,6 +105,24 @@ test('Wiederverbindung: nur false → true lädt neu (nicht das erste Verbinden)
   assert.equal(reconnected(true, false), false);
 });
 
+test('H46 Live-Wiederverbindung: Übergang connected false→true ruft reloadAll genau einmal (Effekt-Ablauf wie useOpenDevices)', () => {
+  // bildet den Effekt nach: läuft nur bei geändertem `connected`, merkt sich den Vorwert in einem Ref
+  const run = (seq) => {
+    let was; let last; let calls = 0;
+    for (const connected of seq) {
+      if (connected === last) continue;
+      last = connected;
+      if (reconnected(was, connected)) calls++;
+      was = connected;
+    }
+    return calls;
+  };
+  assert.equal(run([true]), 0, 'erstes Verbinden lädt nicht neu');
+  assert.equal(run([false, true]), 1, 'Start ohne Verbindung, dann verbunden → genau einmal');
+  assert.equal(run([true, false, false, true, true, true]), 1, 'Abbruch und Wiederverbindung → genau einmal, auch bei wiederholten Meldungen');
+  assert.equal(run([true, false, true, false, true]), 2, 'zwei Abbrüche → zweimal');
+});
+
 test('Texte: Ergebniszeile, Rennen, Fall d, fremde Verträge eines Kunden', async () => {
   const { returnLine, mismatchText, foreignReturnText, foreignOf, itemLabel } = await import('../src/desk/contracts.js');
   const r = { id: 3, contract_no: 'V-2026-000003', customer_id: 9, customer: { first_name: 'Max', last_name: 'Müller' }, status: 'partial', balance: 18, deposit: 0, items: [it(1, { returned_at: 'x' }), it(2)] };

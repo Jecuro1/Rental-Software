@@ -115,9 +115,9 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         <div className="dk-bl"><span>{credit ? 'Guthaben (EUR)' : 'Betrag offen (EUR)'}</span></div>
         <div className="dk-bv dk-sum">
           <span className="dk-sum-side">
-            {newCount ? <span>davon neu {fmtMoney(newAmount)}</span> : null}
-            <span>davon offen {fmtMoney(alt)}</span>
-            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)} Verspätung<span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
+            {newCount ? <span><span className="dk-s-hide">davon </span>neu {fmtMoney(newAmount)}</span> : null}
+            <span><span className="dk-s-hide">davon </span>offen {fmtMoney(alt)}</span>
+            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)}<span className="dk-s-hide"> Verspätung</span><span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
             {depBack ? <span className="dk-sum-dep">{depBack}</span> : null}
           </span>
           <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'} data-credit={credit || undefined}>

@@ -1898,7 +1898,8 @@ p.set-note { margin-top: 16px; }
 /* ---------------- 2 Formularband + Schnellknöpfe ---------------- */
 .dk-band { display: grid; grid-template-columns: minmax(0, 1fr) var(--dk-tiles-w); gap: var(--dk-gap); min-width: 0; }
 .dk-formcard { display: flex; min-width: 0; }
-.dk-form { flex: 1; min-width: 0; display: grid; grid-template-columns: 1.2fr 0.95fr 1fr 1.05fr; padding: 12px 0 14px; }
+.dk-form { flex: 1; min-width: 0; display: grid; grid-template-columns: 1.23fr 0.95fr 1fr 1.02fr; padding: 12px 0 14px; }
+.dk-grp:nth-child(1) { --dk-lab: 58px; } /* Kunde: Platz für die volle Mobilnummer neben „Geb.“ */
 .dk-grp { min-width: 0; padding: 0 var(--dk-pad); }
 .dk-grp + .dk-grp { border-left: 1px solid var(--line); }
 .dk-gh { display: flex; align-items: center; gap: 8px; height: 22px; margin-bottom: 8px; min-width: 0; white-space: nowrap; }
@@ -1961,7 +1962,7 @@ output.dk-in .dk-lock { position: static; margin-left: auto; flex: none; }
 .dk-out .dk-ell { color: var(--text-2); font-weight: 550; }
 .dk-in.w-zip { flex: 0 0 64px; width: 64px; font-variant-numeric: tabular-nums; }
 .dk-in.w-cc { flex: 0 0 58px; width: 58px; }
-.dk-in.w-date { flex: 0 0 106px; width: 106px; font-variant-numeric: tabular-nums; }
+.dk-in.w-date { flex: 0 0 104px; width: 104px; font-variant-numeric: tabular-nums; }
 .dk-in.w-dep { flex: 0 0 104px; width: 104px; }
 .dk-in.w-num { width: 100%; text-align: right; padding-right: 9px; font-variant-numeric: tabular-nums; }
 .dk-in.w-year { flex: 0 0 64px; width: 64px; font-variant-numeric: tabular-nums; text-align: right; }
@@ -2302,6 +2303,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 [data-theme='dark'] .dk-mode .dmg-bar { background: color-mix(in srgb, var(--surface) 78%, #f3b955); }
 .dk-sum-late { color: var(--danger); }
 .dk-l-long { display: none; }
+.dk-s-only { display: none; }
 .dk-sum-v[data-credit] output, .dk-sum-v[data-credit] .dk-cur { color: var(--ok); }
 /* Rückfragen/Dialoge des Schirms */
 .dk-held { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
@@ -2549,8 +2551,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-chip { padding: 0 7px 0 4px; gap: 5px; }
   .dk-chip .dk-ini { width: 18px; height: 18px; font-size: 10px; }
   /* Einheiten als Suffix im Feld */
-  .dk-unit > .dk-u { position: absolute; right: 7px; pointer-events: none; font-size: 11px; }
-  .dk-unit > .dk-in.w-num { padding-right: 26px; }
+  .dk-unit > .dk-u { position: absolute; right: 5px; pointer-events: none; font-size: 10.5px; }
+  .dk-unit > .dk-in.w-num { padding-left: 5px; padding-right: 21px; }
   .dk-pole { display: none; }
   .dk-tile { gap: 7px; padding: 0 6px 0 7px; }
   .dk-tile-ico { width: 20px; height: 20px; border-radius: 6px; }
@@ -2575,8 +2577,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-zc small { font-size: 11px; }
   .dk-big { font-size: 28px; }
   .dk-bx-n .dk-bsub { display: none; }
-  .dk-sum-side { min-width: 0; overflow: hidden; }
-  .dk-sum-side > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .dk-sum-side { min-width: 0; }
   .dk-sum-v output { font-size: 30px; }
   .dk-cur { font-size: 18px; }
   .dk-cta { height: 46px; padding: 0 12px 0 16px; gap: 10px; font-size: 15px; }
@@ -2601,7 +2602,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 /* Breite: Band-Spalten, Kachelbreite, Werkzeug-Kürzel */
 @media (max-width: 1600px) {
   .dk { --dk-tiles-w: 394px; }
-  .dk-form { grid-template-columns: 1.2fr 0.9fr 1fr 1.05fr; }
+  .dk-form { grid-template-columns: 1.15fr 1fr 1.05fr 1fr; }
   .dk-grp:nth-child(1) { --dk-lab: 56px; }
   .dk-grp:nth-child(2) { --dk-lab: 50px; }
   .dk-grp:nth-child(3) { --dk-lab: 46px; }
@@ -2615,8 +2616,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-geb { display: none; }
   /* Reservierungsliste gibt es bei S nur über die Kachel „Reservierungen“ – die Nummer bleibt ungekürzt */
   .dk-res-list { display: none; }
-  .dk-in.w-cc { flex-basis: 40px; width: 40px; }
-  .dk-in.w-dep { flex-basis: 56px; width: 56px; }
+  .dk-in.w-cc { flex-basis: 48px; width: 48px; }
+  .dk-in.w-dep { flex-basis: 74px; width: 74px; padding-left: 6px; }
+  /* Auswahlfelder: schmaler Pfeil, damit „AT“, „Ausweis“ und Stufen ungekürzt bleiben */
+  select.dk-in { padding-right: 17px; background-position: right 5px center; }
+  select.dk-in.is-changed { background-position: 0 0, right 5px center; }
   .dk-tool .lbl-l { display: none; }
   .dk-tool .lbl-s { display: inline; }
   .dk-tool.ico-s { width: var(--dk-btn); padding: 0; justify-content: center; }
@@ -2626,6 +2630,16 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-tool[aria-label='Ohne Barcode'].ico-s kbd, .dk-tool[aria-label='Hilfe'].ico-s kbd { display: inline-flex; }
   .dk-gbar-m:not(.dk-today .dk-gbar-m) { display: none; }
   .dk-rabatt-l, .dk-ins-amt { display: none; }
+  /* Unterleiste: „davon“ und „Verspätung“ entfallen, die Beträge bleiben ungekürzt (Volltext im title) */
+  .dk-s-hide { display: none; }
+  .dk-s-only { display: inline; }
+  /* Reservierung: die Nummer braucht die ganze Zeile – die Beschriftung bleibt nur für Screenreader, der Knopf heißt kurz „Lösen“ */
+  .dk-r.dk-r-res { grid-template-columns: minmax(0, 1fr); }
+  .dk-r-res > .dk-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dk-r-res .dk-mini { width: var(--dk-fh); padding: 0; justify-content: center; }
+  .dk-ro-wrap > .dk-in { padding-right: 22px; }
+  .dk-lock { right: 7px; }
+  .dk-in.w-year { padding: 0 5px; }
   .dk-days-t { margin-left: 2px; }
 }
 @media (hover: none) { .dk-rowact { color: var(--muted); } }

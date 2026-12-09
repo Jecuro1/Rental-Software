@@ -7,7 +7,7 @@
  *   G4 „Verleih“           Dauer, Schnellwahl, Preisliste, Bruchschutz/Rabatt, Reservierung (Entwurf)
  * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen.
  */
-import { ChevronLeft, ChevronRight, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink } from 'lucide-react';
 import { fmtMoney, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
 import { dinOf, oddOf, ageOf, poleLength, dayLabel } from '../../lib/rental/model.js';
 import { MoneyInput, PercentInput, useScanGuard } from '../../components/ui.jsx';
@@ -248,7 +248,7 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
             <option value="">wählen</option>
             {DEPOSIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <MoneyInput value={deposit.amount} placeholder="Betrag" ariaLabel="Kaution Betrag" className="dk-money grow" onChange={d.setDepositAmount} onScan={(code) => { d.onScan(code); focusScan(); }}
+          <MoneyInput value={deposit.amount} placeholder="0,00" ariaLabel="Kaution Betrag" className="dk-money grow" onChange={d.setDepositAmount} onScan={(code) => { d.onScan(code); focusScan(); }}
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
         </Row>
         <Row label="Ausweis" htmlFor="dk-idno">
@@ -454,14 +454,14 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
             onBlur={() => String(discount).trim() === '' && d.set({ discount: 0 })}
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())} />
         </Row>
-        <Row label="Reserv." htmlFor="dk-res">
+        <Row label="Reserv." htmlFor="dk-res" className="dk-r-res">
           {res ? (
             <>
               <span className="dk-ro-wrap grow">
                 <input id="dk-res" className="dk-in ro" aria-label="Reservierung" value={res.reservation_no || ''} readOnly title={`${res.reservation_no} übernommen`} />
                 <Lock size={12} className="dk-lock" aria-hidden="true" />
               </span>
-              <button type="button" className="dk-mini" onClick={() => { d.dropReservation(); backToScan(); }} title="Reservierung vom Verleih lösen – offene Plätze fallen weg">Reservierung lösen</button>
+              <button type="button" className="dk-mini" onClick={() => { d.dropReservation(); backToScan(); }} aria-label="Reservierung lösen" title="Reservierung vom Verleih lösen – offene Plätze fallen weg"><span className="dk-s-hide">Lösen</span><span className="dk-s-only"><Unlink size={14} aria-hidden="true" /></span></button>
             </>
           ) : (
             <>
