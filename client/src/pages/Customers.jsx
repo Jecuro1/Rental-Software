@@ -282,7 +282,7 @@ export default function Customers() {
                     <td className="cl-flex">
                       <Who name={customerName(c)} sub={[c.blocked && 'gesperrt', c.phone, c.hotel || c.city].filter(Boolean).join(' · ')} />
                     </td>
-                    <td className="num">{c.open_rentals > 0 ? <span title={c.open_rentals === 1 ? '1 offener Vertrag' : `${c.open_rentals} offene Verträge`}><Badge color="blue">{c.open_rentals}</Badge></span> : ''}</td>
+                    <td className="num">{c.open_rentals > 0 ? <span title={c.open_rentals === 1 ? '1 offener Verleih' : `${c.open_rentals} offene Verleihe`}><Badge color="blue">{c.open_rentals}</Badge></span> : ''}</td>
                   </tr>
                 ))}
                 {!rows.length && (
@@ -316,7 +316,7 @@ export default function Customers() {
                   {running > 0 && !isNew && (() => {
                     // überfällig rot wie überall sonst; bei Reitern führt der Chip zum Verlauf
                     const [color, text] = overdue > 0 ? ['red', `${overdue} überfällig`] : ['blue', `${running} offen`];
-                    const title = `${running === 1 ? '1 offener Vertrag' : `${running} offene Verträge`}${overdue > 0 ? `, davon ${overdue} überfällig` : ''}`;
+                    const title = `${running === 1 ? '1 offener Verleih' : `${running} offene Verleihe`}${overdue > 0 ? `, davon ${overdue} überfällig` : ''}`;
                     return wide ? <span title={title}><Badge color={color} dot={overdue > 0}>{text}</Badge></span> : (
                       <button type="button" className={`badge badge-${color} cc-chip-btn`} title={`${title} – Verlauf zeigen`} onClick={() => setTab('hist')}>
                         {overdue > 0 && <i className="dot" />}{text}

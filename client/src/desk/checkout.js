@@ -363,7 +363,7 @@ export function logLine(e) {
   const mark = e.ok ? '✓' : '✗';
   const what =
     e.kind === 'rental'
-      ? `${e.contract_no || 'Neuer Vertrag'} neu angelegt`
+      ? `${e.contract_no || 'Neuer Verleih'} neu angelegt`
       : e.kind === 'pay'
         ? `${e.contract_no} ${fmtMoney(Math.abs(e.amount))}${e.ok ? (e.amount < 0 ? ' erstattet' : ' kassiert') : ''}`
         : e.kind === 'deposit'
@@ -514,6 +514,6 @@ export function printHint(plan, sel) {
     sel.printInvoice && (plan.newRental || paid) && 'Rechnung',
     paid && (paid === 1 ? '1 Zahlungsbeleg' : `${paid} Zahlungsbelege`)
   ].filter(Boolean);
-  if (!parts.length) return later ? 'Nichts wird kassiert – Beträge bleiben am Vertrag offen' : 'Kein Druck';
+  if (!parts.length) return later ? 'Nichts wird kassiert – Beträge bleiben am Verleih offen' : 'Kein Druck';
   return `Druckt ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts.at(-1)}` : parts[0]}`;
 }

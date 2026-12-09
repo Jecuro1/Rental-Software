@@ -331,13 +331,13 @@ function ArticleModal({ value, cats, onClose }) {
       {tab === 'history' && (
         <div className="art-tab-scroll scroll-fade">
           <table className="table t2">
-            <thead><tr><th>Vertrag</th><th>Zeitraum</th><th>Bemerkung</th><th className="num">Preis</th></tr></thead>
+            <thead><tr><th>Verleih</th><th>Zeitraum</th><th>Bemerkung</th><th className="num">Preis</th></tr></thead>
             <tbody>
               {(a.history || []).map((h) => {
                 // überfällig wie in Verträgen und Vertrag-Detail: rot „überfällig seit …“ statt grau „Rückgabe …“
                 const late = !h.returned_at && !!h.end_at && toDate(h.end_at) < now;
                 return (
-                  <tr key={h.id} className="clickable" title="Vertrag öffnen" onClick={() => { onClose(); nav(`/vertraege/${h.rental_id}`); }}>
+                  <tr key={h.id} className="clickable" title="Verleih öffnen" onClick={() => { onClose(); nav(`/vertraege/${h.rental_id}`); }}>
                     <td>
                       <b className="c2-main">{customerName(h)}</b>
                       <span className="c2-sub">{h.contract_no}</span>

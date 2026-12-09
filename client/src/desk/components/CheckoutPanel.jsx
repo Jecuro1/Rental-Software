@@ -202,7 +202,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
         {cash.payout > 0.009 && <div className="dk-co-change" data-tone="warn"><span>Auszahlen</span><b>{fmtMoney(cash.payout)}</b></div>}
         {offset && <p className="dk-co-offset">{offset}</p>}
         {!later && cash.over > 0.009 && <p className="dk-co-offset warn">{fmtMoney(cash.over)} mehr als zu zahlen – Kassieren fragt nach (Guthaben)</p>}
-        {!later && nr && cash.payNewEditable && sel.payNew != null && parseNum(sel.payNew) < nr.toPay - 0.009 ? <p className="dk-co-offset">Offen am Vertrag: {fmtMoney(nr.toPay - parseNum(sel.payNew))}</p> : null}
+        {!later && nr && cash.payNewEditable && sel.payNew != null && parseNum(sel.payNew) < nr.toPay - 0.009 ? <p className="dk-co-offset">Offen am Verleih: {fmtMoney(nr.toPay - parseNum(sel.payNew))}</p> : null}
       </div>
 
       <div className="dk-co-sec">

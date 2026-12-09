@@ -47,7 +47,7 @@ const MODULES = [
   ['F3', '/rueckgabe', 'Rückgabe'],
   ['F4', '/kunden', 'Kunden'],
   ['F5', '/reservierungen', 'Reservierungen'],
-  ['F6', '/vertraege', 'Verträge'],
+  ['F6', '/vertraege', 'Verleihe'],
   ['F7', '/inventar', 'Artikel'],
   ['F8', '/kasse', 'Kasse']
 ];
@@ -145,7 +145,7 @@ function Shell() {
                 {one && <span className="tb-draft-n">{one.items}</span>}
               </button>
             )}
-            <button className="tb-search" onClick={() => setPalette(true)} title="Kunde, Vertrag oder Barcode suchen (Strg + K)">
+            <button className="tb-search" onClick={() => setPalette(true)} title="Kunde, Verleih oder Barcode suchen (Strg + K)">
               <Search size={16} strokeWidth={2} /> <span>Suchen</span> <Kbd>Strg K</Kbd>
             </button>
             {/* Verbindung: im Normalfall nur ein ruhiger Punkt, getrennt deutlich mit Text */}

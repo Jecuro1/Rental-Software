@@ -82,7 +82,7 @@ export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarc
         <Availability cats={dash?.utilization} resv={resv} tomorrow={tomorrow} onPick={onWithoutBarcode} />
       </div>
       <div className="dk-gwrap scroll-fade fade-b">
-        <p className="dk-today-lead"><ScanBarcode size={16} aria-hidden="true" /> Kundenkarte, Artikel oder Vertrag scannen – oder Nachnamen tippen</p>
+        <p className="dk-today-lead"><ScanBarcode size={16} aria-hidden="true" /> Kundenkarte, Artikel oder Verleih scannen – oder Nachnamen tippen</p>
         <div className="dk-today-list" role="list" aria-label="Heute" onKeyDown={(e) => rowKeys(e, backTo)}>
           {shown.map((r) => <TodayItem key={r.key} r={r} now={now} onResume={onResume} onPickup={onPickup} onReturn={onReturn} />)}
           {loaded && !shown.length && (

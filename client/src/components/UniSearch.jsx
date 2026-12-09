@@ -118,7 +118,7 @@ function rentalRow(r, q, now) {
     quiet: !open,
     action: open ? 'Rücknehmen' : 'Öffnen', // Verb wie in der Heute-Liste der Theke
     go: { path: open ? `/rueckgabe?vertrag=${r.id}` : `/vertraege/${r.id}` },
-    alt: open ? { label: 'Vertrag', icon: FileText, go: { path: `/vertraege/${r.id}` } } : null
+    alt: open ? { label: 'Verleih', icon: FileText, go: { path: `/vertraege/${r.id}` } } : null
   };
 }
 
@@ -159,7 +159,7 @@ function articleRow(a, q) {
 
 const GROUPS = [
   ['customer', 'customers', 'Kunden', ['weiterer Kunde', 'weitere Kunden'], customerRow],
-  ['rental', 'rentals', 'Verträge', ['weiterer Vertrag', 'weitere Verträge'], rentalRow],
+  ['rental', 'rentals', 'Verleihe', ['weiterer Verleih', 'weitere Verleihe'], rentalRow],
   ['reservation', 'reservations', 'Reservierungen', ['weitere Reservierung', 'weitere Reservierungen'], reservationRow],
   ['article', 'articles', 'Artikel', ['weiterer Artikel', 'weitere Artikel'], articleRow]
 ];
@@ -399,7 +399,7 @@ export function UniResults({ items, sel, setSel, exec, follow, term, done = true
         {done && term.length >= 2 && !items.some(isHit) && (
           <div className="sr-none">
             <b>Keine Treffer für „{term}“</b>
-            <span>{ni >= 0 ? 'Name, Telefon, Vertrags- oder Reservierungsnummer – oder unten als neuen Kunden anlegen.' : 'Barcode prüfen oder anders suchen.'}</span>
+            <span>{ni >= 0 ? 'Name, Telefon, Verleih- oder Reservierungsnummer – oder unten als neuen Kunden anlegen.' : 'Barcode prüfen oder anders suchen.'}</span>
           </div>
         )}
       </div>

@@ -14,7 +14,7 @@ const FUNCS = [
   ['Rückgabe', '/rueckgabe', 'F3', Undo2, 'rücknahme zurück'],
   ['Kunden', '/kunden', 'F4', Users, 'kundenakte'],
   ['Reservierungen', '/reservierungen', 'F5', CalendarDays, 'abholung'],
-  ['Verträge', '/vertraege', 'F6', FileText, 'verleihe'],
+  ['Verleihe', '/vertraege', 'F6', FileText, 'verleihe'],
   ['Artikel', '/inventar', 'F7', Package, 'inventar lager'],
   ['Kasse', '/kasse', 'F8', Wallet, 'zahlung tagesabschluss'],
   ['Statistik', '/auswertungen', null, BarChart3, 'auswertung umsatz', 'manager'],
@@ -119,7 +119,7 @@ export default function CommandPalette({ onClose }) {
             onKeyDown={onKey}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Kunde, Vertrag, Reservierung, Barcode oder Funktion …"
+            placeholder="Kunde, Verleih, Reservierung, Barcode oder Funktion …"
             aria-label="Suchen"
           />
         </div>

@@ -101,7 +101,7 @@ export default function CounterHome({ onCustomer, onReservation, onArticle, onNe
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            placeholder="Scannen oder suchen – Kunde, Artikel, Vertrag, Reservierung"
+            placeholder="Scannen oder suchen – Kunde, Artikel, Verleih, Reservierung"
             aria-label="Scannen oder suchen"
           />
           {q ? <button type="button" className="uni-clear" onClick={clear} title="Leeren (Esc)">Leeren</button> : <Kbd>Enter</Kbd>}
@@ -208,9 +208,9 @@ function TodayList({ now, dash, onReservation, onResume, onWithoutBarcode, backT
             ['late', 'Überfällig', counts.late, 'red']
           ]} />
         )}
-        <span className="td-date" title={kpi ? `${dateLine} · ${kpi.items_out} Artikel unterwegs · ${kpi.open_rentals} offene Verträge` : dateLine}>
+        <span className="td-date" title={kpi ? `${dateLine} · ${kpi.items_out} Artikel unterwegs · ${kpi.open_rentals} offene Verleihe` : dateLine}>
           <b>{dateLine}</b>
-          {kpi ? <> · {kpi.items_out} Artikel unterwegs · {kpi.open_rentals} offene Verträge</> : null}
+          {kpi ? <> · {kpi.items_out} Artikel unterwegs · {kpi.open_rentals} offene Verleihe</> : null}
         </span>
       </header>
       <Availability cats={dash?.utilization} resv={resv} tomorrow={tomorrow} onPick={onWithoutBarcode} />

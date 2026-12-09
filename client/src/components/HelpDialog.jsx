@@ -46,11 +46,11 @@ export default function HelpDialog({ open, onClose, modules, here = null }) {
               {modules.map(([fk, , label]) => <span key={fk}><Kbd>{fk}</Kbd> {label}</span>)}
             </div>
             <p className="hk-note">Theke (F2) führt immer zum Start – ein offener Verleih bleibt „In Arbeit“.</p>
-            <K keys={['Strg', 'K']}>Suche: Kunde, Vertrag, Barcode oder Funktion</K>
+            <K keys={['Strg', 'K']}>Suche: Kunde, Verleih, Barcode oder Funktion</K>
             <K keys={['Esc']}>Dialog, Menü oder Suche schließen</K>
           </section>
 
-          <Sec title="Listen" sub="Verträge · Kunden · Reservierungen · Artikel" on={here === 'listen'}>
+          <Sec title="Listen" sub="Verleihe · Kunden · Reservierungen · Artikel" on={here === 'listen'}>
             <K keys={['↑', '/', '↓']}>Zeile wählen, auch aus dem Suchfeld</K>
             <K keys={['Bild ↑', '/', 'Bild ↓']}>15 Zeilen weiter</K>
             <K keys={['Enter']}>Gewählte Zeile öffnen</K>

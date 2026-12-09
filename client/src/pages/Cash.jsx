@@ -138,7 +138,7 @@ export default function Cash() {
                       <td className={`num nowrap strong ${p.amount < 0 ? 'neg' : ''}`}>{fmtMoney(p.amount)}</td>
                       {hasLinks && (
                         <td className="ra-col no-print">
-                          {link ? <button type="button" className="btn btn-sm ra" title="Vertrag öffnen (Enter)" onClick={(e) => { e.stopPropagation(); nav(link); }}>Vertrag <ChevronRight size={15} /></button> : null}
+                          {link ? <button type="button" className="btn btn-sm ra" title="Verleih öffnen (Enter)" onClick={(e) => { e.stopPropagation(); nav(link); }}>Verleih <ChevronRight size={15} /></button> : null}
                         </td>
                       )}
                     </tr>
@@ -157,7 +157,7 @@ export default function Cash() {
                   <tr>
                     <td colSpan={4}>
                       <span className="c2-main">Summe · {plural(rows.length, 'Buchung', 'Buchungen')}</span>
-                      <span className="c2-sub lst-keys no-print">↑ ↓ wählen · Enter öffnet den Vertrag · F9 druckt den Abschluss</span>
+                      <span className="c2-sub lst-keys no-print">↑ ↓ wählen · Enter öffnet den Verleih · F9 druckt den Abschluss</span>
                     </td>
                     <td className="num nowrap">{fmtMoney(sum)}</td>
                     {hasLinks && <td className="no-print" />}

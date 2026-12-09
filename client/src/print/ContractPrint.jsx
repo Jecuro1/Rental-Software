@@ -56,7 +56,7 @@ function Invoice({ r, s, first }) {
             <td style={{ verticalAlign: 'top' }}>
               <b>Leistungszeitraum</b><br />
               {fmtDateTime(r.start_at)} – {fmtDateTime(r.end_at)} ({r.days} {r.days === 1 ? 'Tag' : 'Tage'})<br />
-              Vertrag {r.contract_no}
+              Verleih-Nr. {r.contract_no}
             </td>
           </tr>
         </tbody>
@@ -110,7 +110,7 @@ function Receipt({ r, s, first }) {
               {[c.street, [c.zip, c.city].filter(Boolean).join(' '), c.country].filter(Boolean).join(', ')}
             </td>
             <td style={{ verticalAlign: 'top' }}>
-              <b>Vertrag {r.contract_no}</b><br />
+              <b>Verleih-Nr. {r.contract_no}</b><br />
               {fmtDateTime(r.start_at)} – {fmtDateTime(r.end_at)} ({r.days} {r.days === 1 ? 'Tag' : 'Tage'})<br />
               {its.length} {its.length === 1 ? 'Position' : 'Positionen'}: {its.map((i) => i.barcode).join(', ')}
             </td>
@@ -189,7 +189,7 @@ export default function ContractPrint() {
         <Button variant="primary" icon={Printer} onClick={() => window.print()}>Drucken</Button>
       </div>
       {!onlyReceipts && <div className="doc">
-        <DocHead s={s} r={r} title={copy ? 'Mietvertrag – Duplikat' : 'Mietvertrag'} note={copy ? `Duplikat, gedruckt ${fmtDateTime(printedAt)}` : null} />
+        <DocHead s={s} r={r} title={copy ? 'Verleihschein – Duplikat' : 'Verleihschein'} note={copy ? `Duplikat, gedruckt ${fmtDateTime(printedAt)}` : null} />
 
         <table>
           <tbody>

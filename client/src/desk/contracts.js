@@ -116,7 +116,7 @@ export const pendingLine = (r) => `${r.contract_no} (${ownerName(r)}): ${leavePa
  * einzeln (der Aufrufer setzt sie bei mehreren Verträgen als Liste), message: alles als ein Text.
  */
 export const pendingConfirm = (list) => ({
-  title: list.length === 1 ? 'Vertrag noch nicht erledigt' : 'Verträge noch nicht erledigt',
+  title: list.length === 1 ? 'Verleih noch nicht erledigt' : 'Verleihe noch nicht erledigt',
   lines: list.map(pendingLine),
   message: `${list.map(pendingLine).join(' · ')} – trotzdem weiter?`,
   ok: 'Trotzdem weiter',
@@ -125,7 +125,7 @@ export const pendingConfirm = (list) => ({
 });
 
 /** Warnhinweis nach „Trotzdem weiter“ (je Vertrag ein Toast) */
-export const leftBehindText = (r) => `${r.contract_no} (${ownerName(r)}): ${leaveParts(r).join(' · ')} – unter Verträge › Unbezahlt`;
+export const leftBehindText = (r) => `${r.contract_no} (${ownerName(r)}): ${leaveParts(r).join(' · ')} – unter Verleihe › Unbezahlt`;
 
 /** Kaution kurz: „Kaution € 100,00 bar“ / „Ausweis hinterlegt“ */
 export const depositShort = (r) =>
@@ -162,7 +162,7 @@ export const returnLine = (it, r, late) =>
 
 /** Warnung, wenn der Server einen anderen Vertrag zurückgebucht hat als erwartet (Rennen, §4.5) */
 export const mismatchText = (barcode, r, expectedNo) =>
-  `ACHTUNG: ${barcode} wurde bei ${r.contract_no} (${ownerName(r)}) zurückgebucht, nicht bei ${expectedNo || 'dem erwarteten Vertrag'} – bitte prüfen`;
+  `ACHTUNG: ${barcode} wurde bei ${r.contract_no} (${ownerName(r)}) zurückgebucht, nicht bei ${expectedNo || 'dem erwarteten Verleih'} – bitte prüfen`;
 
 /** Hinweis nach Fall d (§4.3): „1001 gehörte zu Max Müller (V-…) – zurückgebucht. Dort offen: …“ */
 export function foreignReturnText(barcode, r) {

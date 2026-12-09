@@ -15,13 +15,13 @@ export default function HistoryList({ rows, now, onOpen }) {
             const isOpen = h.kind === 'rental' ? ['active', 'partial'].includes(h.status) : ['open', 'confirmed'].includes(h.status);
             const over = h.kind === 'rental' && isOpen && toDate(h.end) < now;
             return (
-              <tr key={h.key} className={`clickable ${over ? 'is-over' : ''} ${isOpen ? '' : 'row-muted'}`} onClick={() => onOpen(h)} title={h.kind === 'rental' ? 'Vertrag öffnen' : 'Reservierung öffnen'}>
+              <tr key={h.key} className={`clickable ${over ? 'is-over' : ''} ${isOpen ? '' : 'row-muted'}`} onClick={() => onOpen(h)} title={h.kind === 'rental' ? 'Verleih öffnen' : 'Reservierung öffnen'}>
                 <td className="cl-flex">
                   <div className="who">
                     <span className="hist-ico">{h.kind === 'rental' ? <FileText size={16} /> : <CalendarDays size={16} />}</span>
                     <div className="who-t">
                       <b className="c2-main mono">{h.no}</b>
-                      <span className="c2-sub">{h.kind === 'rental' ? 'Vertrag' : 'Reservierung'} · {span(h)}{h.items ? ` · ${h.items} Artikel` : ''}</span>
+                      <span className="c2-sub">{h.kind === 'rental' ? 'Verleih' : 'Reservierung'} · {span(h)}{h.items ? ` · ${h.items} Artikel` : ''}</span>
                     </div>
                   </div>
                 </td>
@@ -33,7 +33,7 @@ export default function HistoryList({ rows, now, onOpen }) {
               </tr>
             );
           })}
-          {!rows.length && <tr className="empty-row"><td colSpan={3}><EmptyState icon={FileText} title="Noch keine Verträge oder Reservierungen" /></td></tr>}
+          {!rows.length && <tr className="empty-row"><td colSpan={3}><EmptyState icon={FileText} title="Noch keine Verleihe oder Reservierungen" /></td></tr>}
         </tbody>
       </table>
     </div>

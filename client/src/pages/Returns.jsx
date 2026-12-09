@@ -152,7 +152,7 @@ export default function Returns() {
   /** nach „Trotzdem weiter“: kurz sagen, was offen bleibt und wo der Vertrag steht (in der Rückgabe steht er nicht mehr) */
   const leftBehind = () => {
     const left = leftOpen(rental);
-    if (left.length) toast.warn(`${rental.contract_no}: ${left.join(', ')} – ${due > 0.009 ? 'unter Verträge › Unbezahlt' : 'unter Verträge'}`);
+    if (left.length) toast.warn(`${rental.contract_no}: ${left.join(', ')} – ${due > 0.009 ? 'unter Verleihe › Unbezahlt' : 'unter Verleihe'}`);
   };
   /** Nächster Kunde (F12, Esc, X, Knopf) – bei offenem Geld oder offener Kaution erst nachfragen */
   const leave = async () => {
@@ -249,7 +249,7 @@ export default function Returns() {
         if (rental) reset();
         setFilter('all');
         setQ(code);
-        toast(`${list.length} Verträge gefunden – bitte unten wählen`);
+        toast(`${list.length} Verleihe gefunden – bitte unten wählen`);
       } else toast.error(`Nichts gefunden für „${code}“`);
     } catch (e) {
       toast.error(e);
@@ -323,7 +323,7 @@ export default function Returns() {
       if (rental) {
         const it = open.find((i) => i.barcode === code);
         if (!it) {
-          toast.error(items.some((i) => i.barcode === code) ? `${code} ist schon zurück – nichts zu tauschen` : `${code} gehört nicht zu diesem Vertrag`);
+          toast.error(items.some((i) => i.barcode === code) ? `${code} ist schon zurück – nichts zu tauschen` : `${code} gehört nicht zu diesem Verleih`);
           return refocus();
         }
         setSwap({ item: it });
@@ -502,9 +502,9 @@ export default function Returns() {
                 autoFocus
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : swap ? 'Artikel scannen, der getauscht wird …' : 'Artikel scannen – oder Vertrag, Name, Telefon'}
-                title={swap ? 'Der Artikel wird nicht zurückgebucht – danach den neuen Artikel scannen' : 'Ein gescannter Artikel wird sofort zurückgebucht, der Vertrag öffnet sich'}
-                aria-label="Artikel scannen oder Vertrag suchen"
+                placeholder={damage.on ? 'Artikel MIT SCHADEN scannen …' : swap ? 'Artikel scannen, der getauscht wird …' : 'Artikel scannen – oder Verleih, Name, Telefon'}
+                title={swap ? 'Der Artikel wird nicht zurückgebucht – danach den neuen Artikel scannen' : 'Ein gescannter Artikel wird sofort zurückgebucht, der Verleih öffnet sich'}
+                aria-label="Artikel scannen oder Verleih suchen"
               />
               {q ? <button type="button" className="uni-clear" onClick={() => setQ('')}>Leeren</button> : <Kbd>Enter</Kbd>}
             </form>
@@ -522,8 +522,8 @@ export default function Returns() {
 
           <section className="today surface">
             <header className="td-head">
-              <h2>Offene Verträge <span>· {q.trim() ? `Treffer für „${q.trim()}“` : `${itemsOut} Artikel unterwegs`}</span></h2>
-              <Segmented value={filter} onChange={setFilter} items={[['due', 'Fällig', lists.due.length, null, null, 'Bis heute fällig: überfällige und heute fällige Verträge'], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />
+              <h2>Offene Verleihe <span>· {q.trim() ? `Treffer für „${q.trim()}“` : `${itemsOut} Artikel unterwegs`}</span></h2>
+              <Segmented value={filter} onChange={setFilter} items={[['due', 'Fällig', lists.due.length, null, null, 'Bis heute fällig: überfällige und heute fällige Verleihe'], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />
               <span className="td-date" title={`${dateLine}${dueLine}`}><b>{dateLine}</b>{dueLine}</span>
             </header>
             <div className="td-body scroll-fade" onKeyDown={(e) => rowKeys(e, () => scanRef.current?.focus())}>
@@ -532,8 +532,8 @@ export default function Returns() {
                 <div className="td-empty">
                   <span className="td-ok"><Check size={18} strokeWidth={2.4} /></span>
                   <span>
-                    <b>{q.trim() ? `Keine offenen Verträge zu „${q.trim()}“` : filter === 'due' ? 'Heute ist nichts mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'}</b>
-                    Artikel einfach scannen – der passende Vertrag öffnet sich.
+                    <b>{q.trim() ? `Keine offenen Verleihe zu „${q.trim()}“` : filter === 'due' ? 'Heute ist nichts mehr fällig' : filter === 'overdue' ? 'Nichts überfällig' : 'Nichts verliehen'}</b>
+                    Artikel einfach scannen – der passende Verleih öffnet sich.
                   </span>
                 </div>
               )}
@@ -579,7 +579,7 @@ export default function Returns() {
                 {allBack ? `alles zurück${rental.closed_at ? ` · ${stamp(rental.closed_at, now)}` : ''}` : dueText(rental.end_at, now)}
               </span>
             </div>
-            <button type="button" className="btn btn-soft" onClick={() => nav(`/vertraege/${rental.id}`)} title="Vertrag öffnen"><FileText size={16} /> Vertrag</button>
+            <button type="button" className="btn btn-soft" onClick={() => nav(`/vertraege/${rental.id}`)} title="Verleih öffnen"><FileText size={16} /> Verleih</button>
             <button type="button" className="icon-btn soft" onClick={leave} title="Schließen – nächster Kunde (Esc)"><X size={20} /></button>
           </div>
         </header>
@@ -598,7 +598,7 @@ export default function Returns() {
             <div className={`scan-note ret-note ${note.other ? 'danger' : 'warn'}`} role="alert">
               <AlertTriangle size={16} />
               <span className="grow">
-                <b>{note.code}</b> gehörte zu <b>{note.to.contract_no}</b>{note.other ? ` (${customerName(note.to.customer)})` : ''} – zurückgebucht, Vertrag gewechselt. <b>{note.from.contract_no}</b>: {note.left.join(', ')}.
+                <b>{note.code}</b> gehörte zu <b>{note.to.contract_no}</b>{note.other ? ` (${customerName(note.to.customer)})` : ''} – zurückgebucht, Verleih gewechselt. <b>{note.from.contract_no}</b>: {note.left.join(', ')}.
               </span>
               <button type="button" className="btn btn-sm scan-note-go" onClick={() => loadRental(note.from.id)}>Zurück zu {note.from.contract_no}</button>
               <button type="button" className="icon-btn" onClick={() => { setNote(null); refocus(); }} title="Hinweis schließen"><X size={15} /></button>

@@ -66,7 +66,7 @@ export default function ExtendModal({ open, r, busy, onClose, onSave }) {
 
   const days = to && !bad ? daysBetween(r.start_at, to) : null;
   const earlier = !!to && !bad && !beforeStart && toDate(to) < toDate(r.end_at);
-  const note = bad ? DATE_HINT : beforeStart ? 'Mietende liegt vor der Ausgabe' : earlier ? `Früher als bisher (${dayTime(r.end_at, new Date())}) – der Vertrag wird verkürzt` : '';
+  const note = bad ? DATE_HINT : beforeStart ? 'Mietende liegt vor der Ausgabe' : earlier ? `Früher als bisher (${dayTime(r.end_at, new Date())}) – der Verleih wird verkürzt` : '';
   const delta = calc && Math.abs(calc.delta) > 0.009 ? calc.delta : 0;
   const save = () => !bad && !beforeStart && to && onSave(to);
 

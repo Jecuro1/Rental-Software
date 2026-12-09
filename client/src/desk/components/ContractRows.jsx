@@ -49,9 +49,9 @@ export function rowActions(row, { manager, reissued }) {
   if (row.kind === 'out') {
     const open = isOpen(r);
     return [
-      { key: 'return', label: 'Zurück', reason: open ? null : 'Vertrag ist nicht offen' },
-      { key: 'damage', label: 'Zurück mit Schaden …', reason: open ? null : 'Vertrag ist nicht offen' },
-      { key: 'swap', label: 'Tauschen', reason: open ? null : 'Vertrag ist nicht offen' },
+      { key: 'return', label: 'Zurück', reason: open ? null : 'Verleih ist nicht offen' },
+      { key: 'damage', label: 'Zurück mit Schaden …', reason: open ? null : 'Verleih ist nicht offen' },
+      { key: 'swap', label: 'Tauschen', reason: open ? null : 'Verleih ist nicht offen' },
       { key: 'din', label: 'Z-Wert korrigieren', reason: hasDin ? null : 'Kein Z-Wert nötig' },
       { key: 'person', label: 'Person übernehmen' },
       { key: 'price', label: 'Preis ändern', reason: lead },
@@ -68,7 +68,7 @@ export function rowActions(row, { manager, reissued }) {
     {
       key: 'reissue',
       label: 'Rückgabe irrtümlich – wieder ausgeben',
-      reason: flags.reissued ? 'Schon wieder ausgegeben' : flags.swapped ? 'Getauschte Position' : flags.damage ? 'Mit Schaden zurück' : !today ? 'Nur am Rückgabetag' : r.status === 'cancelled' ? 'Vertrag storniert' : null
+      reason: flags.reissued ? 'Schon wieder ausgegeben' : flags.swapped ? 'Getauschte Position' : flags.damage ? 'Mit Schaden zurück' : !today ? 'Nur am Rückgabetag' : r.status === 'cancelled' ? 'Verleih storniert' : null
     },
     {
       key: 'credit',
@@ -77,7 +77,7 @@ export function rowActions(row, { manager, reissued }) {
     },
     { key: 'price', label: 'Preis ändern', reason: lead },
     { key: 'person', label: 'Person übernehmen' },
-    { key: 'open', label: 'Vertrag öffnen' }
+    { key: 'open', label: 'Verleih öffnen' }
   ];
 }
 
@@ -88,11 +88,11 @@ export function headActions(r, { late, waived }) {
   const lateOn = Number(r.late_fee) > 0 || (late != null && late > 0);
   return [
     { key: 'all', label: 'Alle zurück', reason: open && n ? null : 'Keine offenen Geräte' },
-    { key: 'extend', label: 'Verlängern', reason: open && n ? null : 'Vertrag ist nicht offen' },
+    { key: 'extend', label: 'Verlängern', reason: open && n ? null : 'Verleih ist nicht offen' },
     { key: 'waive', label: 'Verspätung erlassen', reason: waived ? 'Schon erlassen' : lateOn ? null : 'Keine Verspätung' },
-    { key: 'adjust', label: 'Anpassen', reason: r.status === 'cancelled' ? 'Vertrag storniert' : null },
+    { key: 'adjust', label: 'Anpassen', reason: r.status === 'cancelled' ? 'Verleih storniert' : null },
     { key: 'dup', label: 'Verleihschein Duplikat' },
-    { key: 'open', label: 'Vertrag öffnen' }
+    { key: 'open', label: 'Verleih öffnen' }
   ];
 }
 

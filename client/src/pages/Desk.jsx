@@ -826,12 +826,12 @@ export default function Desk() {
       const r = exactContract(list, code);
       if (!r) {
         beep(220, 200);
-        D.setNote({ tone: 'danger', text: <>Vertrag <b>{code}</b> nicht gefunden</> });
-        return say('bad', `Vertrag ${code} nicht gefunden`);
+        D.setNote({ tone: 'danger', text: <>Verleih <b>{code}</b> nicht gefunden</> });
+        return say('bad', `Verleih ${code} nicht gefunden`);
       }
       const same = await openContract(r);
       if (same == null) return;
-      if (r.status === 'cancelled') dRef.current.setNote({ tone: 'warn', text: <>Vertrag <b>{code}</b> ist storniert.</> });
+      if (r.status === 'cancelled') dRef.current.setNote({ tone: 'warn', text: <>Verleih <b>{code}</b> ist storniert.</> });
       return say('ok', same ? `${code} · Kunde ist schon geladen` : `${code} · ${customerName(r)} geladen`);
     }
     if (k === 'reservation') {
@@ -957,7 +957,7 @@ export default function Desk() {
   const askAllBack = (rentals) => {
     const n = rentals.reduce((t, r) => t + openItems(r).length, 0);
     return confirm({
-      title: rentals.length === 1 ? `Alle zurück – ${rentals[0].contract_no}` : `Alle zurück – ${rentals.length} Verträge`,
+      title: rentals.length === 1 ? `Alle zurück – ${rentals[0].contract_no}` : `Alle zurück – ${rentals.length} Verleihe`,
       message: (
         <>
           <p>{n === 1 ? 'Dieser Artikel wurde nicht gescannt:' : `Diese ${n} Artikel wurden nicht gescannt:`}</p>
@@ -982,7 +982,7 @@ export default function Desk() {
     if (!list.length) return;
     if (!(await askAllBack(list))) return focusScan();
     const { done, failed } = await devRef.current.returnAllMany(list.map((r) => r.id));
-    if (failed) toast.warn(`${done.length} von ${list.length} Verträgen zurückgebucht – Fehler bei ${list.find((r) => r.id === failed)?.contract_no}`);
+    if (failed) toast.warn(`${done.length} von ${list.length} Verleihen zurückgebucht – Fehler bei ${list.find((r) => r.id === failed)?.contract_no}`);
     else say('ok', `↩ Alle zurück · ${done.map((r) => r.contract_no).join(', ')}`);
     focusScan();
   };
@@ -1373,7 +1373,7 @@ export default function Desk() {
     : devOpen
       ? { on: true, fn: () => { setMode(mode?.kind === 'swap' ? null : { kind: 'swap', item: null }); focusScan(); }, pressed: mode?.kind === 'swap', title: '– alten Artikel scannen' }
       : { on: false, reason: 'Keine offenen Geräte' };
-  const verlaengern = extendTarget ? { on: true, fn: () => setExtendR(extendTarget), title: `– ${extendTarget.contract_no}` } : { on: false, reason: devOpen ? 'Vertrag wählen' : 'Keine offenen Geräte' };
+  const verlaengern = extendTarget ? { on: true, fn: () => setExtendR(extendTarget), title: `– ${extendTarget.contract_no}` } : { on: false, reason: devOpen ? 'Verleih wählen' : 'Keine offenen Geräte' };
   const preis = selRow?.kind === 'neu'
     ? { on: true, fn: () => setPriceEdit(selRow.id) }
     : selOld && selOld.kind !== 'head'
@@ -1386,7 +1386,7 @@ export default function Desk() {
       ? { on: true, fn: () => openPrint(`/print/contract/${selOld.r.id}${q}`), title: `${title} ${selOld.r.contract_no}` }
       : lastSaved
         ? { on: true, fn: () => openPrint(`/print/contract/${lastSaved.id}${q}`), title: `${title} ${lastSaved.no}` }
-        : { on: false, reason: idle ? 'Noch kein Vertrag an diesem Platz gespeichert' : 'Wird beim Kassieren gedruckt' };
+        : { on: false, reason: idle ? 'Noch kein Verleih an diesem Platz gespeichert' : 'Wird beim Kassieren gedruckt' };
   const periodTool = { on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), title: 'Ausgabe und Rückgabe ändern', popup: 'dialog', expanded: menu === 'period' };
   const tools = {
     Verleihschein: printLast('', 'Verleihschein'),
@@ -1480,7 +1480,7 @@ export default function Desk() {
   const lateSoon = round2(openList.filter((r) => !dev.waived.has(r.id)).reduce((t, r) => t + (Number(lateMap.get(r.id)) || 0), 0));
   const devContracts = dev.list.filter((r) => isOpen(r));
   const devTotal = devContracts.reduce((n, r) => n + (r.items || []).length, 0);
-  const devWhere = devContracts.length === 1 ? devContracts[0].contract_no : devContracts.length > 1 ? `${devContracts.length} Verträge` : '';
+  const devWhere = devContracts.length === 1 ? devContracts[0].contract_no : devContracts.length > 1 ? `${devContracts.length} Verleihe` : '';
   const depBackList = shownRentals.filter((r) => allBack(r) && hasDeposit(r) && depositOpen(r));
   const depCash = round2(depBackList.reduce((t, r) => t + (Number(r.deposit) || 0), 0));
   const depIds = depBackList.filter((r) => !(Number(r.deposit) > 0)).length;
@@ -1496,7 +1496,7 @@ export default function Desk() {
     <>
       {foreign.map((r) => (
         <div key={r.id} className="dk-strip warn" role="status">
-          <span className="dk-strip-t">Fremder Vertrag: {foreignLine(r)}</span>
+          <span className="dk-strip-t">Fremder Verleih: {foreignLine(r)}</span>
           <button type="button" className="dk-alert-act" onClick={() => switchTo(r.customer_id)}>{switchLabel(r)}</button>
         </div>
       ))}

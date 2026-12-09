@@ -125,7 +125,7 @@ export default function NewRental() {
       // Body exakt wie bisher (alle Personenfelder, Z-Wert, Handpreise) – siehe rentalPayload in lib/rental/money.js
       const r = await api.post('/rentals', rentalPayload(s, totals));
       openPrint(`/print/contract/${r.id}`);
-      toast(`Vertrag ${r.contract_no} gespeichert und gedruckt`);
+      toast(`Verleih ${r.contract_no} gespeichert und gedruckt`);
       reset(false);
     } catch (e) {
       toast.error(e);
@@ -259,7 +259,7 @@ export default function NewRental() {
   /* ---------- Theke: Verleih (Kunde gewählt) ---------- */
   // Kaution: Vorschlag (Summe der Kautionen der Kategorien), solange kein Betrag eingetragen ist
   const depositSugg = !deposit.amount && depositSuggestion > 0;
-  const noteBtn = <button type="button" className="co-add" onClick={(e) => { e.preventDefault(); setNotesOpen(true); }}><Plus size={14} /> Notiz zum Vertrag</button>;
+  const noteBtn = <button type="button" className="co-add" onClick={(e) => { e.preventDefault(); setNotesOpen(true); }}><Plus size={14} /> Notiz zum Verleih</button>;
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
   const targetName = target ? target.name || `Person ${tIdx + 1}` : customer ? customerName(customer) : '';
@@ -424,7 +424,7 @@ export default function NewRental() {
               />
             ))}
             {customer && lastVisit && lastVisit.cid === customer.id && persons.length <= 1 && (
-              <div className="last-visit" title={lastVisit.old ? 'Name, Jahrgang und Fahrkönnen – Maße bitte neu fragen (älter als 30 Tage)' : 'Name, Jahrgang, Maße und Fahrkönnen aus dem letzten Vertrag'}>
+              <div className="last-visit" title={lastVisit.old ? 'Name, Jahrgang und Fahrkönnen – Maße bitte neu fragen (älter als 30 Tage)' : 'Name, Jahrgang, Maße und Fahrkönnen aus dem letzten Verleih'}>
                 <Users size={16} />
                 <span className="grow">Letztes Mal ({lastVisit.date.toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace(',', '')}) dabei: <b>{lastVisit.persons.map((p) => (/^Person \d+$/.test(p.name.trim()) ? '1 weitere Person' : p.name)).join(', ')}</b></span>
                 <button type="button" className="btn btn-sm btn-soft" onClick={takeLastVisit}>Übernehmen</button>
@@ -524,7 +524,7 @@ export default function NewRental() {
               {!depositSugg && !(notes || notesOpen) && noteBtn}
             </label>
             {notes || notesOpen ? (
-              <label className="co-field"><span>Notiz</span><Input value={notes} autoFocus={notesOpen && !notes} placeholder="zum Vertrag" onChange={(e) => set({ notes: e.target.value })} /></label>
+              <label className="co-field"><span>Notiz</span><Input value={notes} autoFocus={notesOpen && !notes} placeholder="zum Verleih" onChange={(e) => set({ notes: e.target.value })} /></label>
             ) : (
               depositSugg && noteBtn
             )}

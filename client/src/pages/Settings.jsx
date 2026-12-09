@@ -193,7 +193,7 @@ function Company({ onDirty }) {
           <Input {...f('walkin_customer_no')} placeholder="K-…" aria-label="Laufkunde (Kundennummer)" />
         </Field>
       </div>
-      <Field label="Vertragsbedingungen (erscheinen auf dem Mietvertrag)" className="mt">
+      <Field label="Verleihbedingungen (erscheinen auf dem Verleihschein)" className="mt">
         <textarea className="input" rows={6} {...f('contract_terms')} />
       </Field>
     </Card>
@@ -595,7 +595,7 @@ const AUDIT_ACTION = {
   delete: 'Gelöscht', anonymize: 'Anonymisiert', bulk_create: 'Serienanlage', status: 'Status geändert', cancel: 'Storniert',
   extend: 'Verlängert', return: 'Rückgabe', return_all: 'Alle zurück', remove_item: 'Artikel entfernt', swap: 'Artikel getauscht', backup: 'Sicherung'
 };
-const AUDIT_ENTITY = { rental: 'Vertrag', reservation: 'Reservierung', customer: 'Kunde', article: 'Artikel', user: 'Benutzer', price_list: 'Preisliste', settings: 'Stammdaten', service_order: 'Werkstatt' };
+const AUDIT_ENTITY = { rental: 'Verleih', reservation: 'Reservierung', customer: 'Kunde', article: 'Artikel', user: 'Benutzer', price_list: 'Preisliste', settings: 'Stammdaten', service_order: 'Werkstatt' };
 const AUDIT_KEY = {
   barcode: 'Barcode', from: 'von', to: 'nach', count: 'Anzahl', status: 'Status', file: 'Datei', article_id: 'Artikel-ID',
   discount_percent: 'Rabatt', insurance: 'Bruchschutz', late_fee: 'Verspätung', notes: 'Notiz', signature: 'Unterschrift', prices: 'Preise', persons: 'Personen', reason: 'Grund'

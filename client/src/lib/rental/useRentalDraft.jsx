@@ -211,7 +211,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
         const who = [c.first_name, c.last_name].filter(Boolean).join(' ');
         return setNote({
           tone: 'danger',
-          text: <>Artikel <b>{a.barcode}</b> ist an Vertrag <b>{c.contract_no}</b>{who ? ` (${who})` : ''} verliehen – Rückgabe öffnen?</>,
+          text: <>Artikel <b>{a.barcode}</b> ist bei Verleih <b>{c.contract_no}</b>{who ? ` (${who})` : ''} verliehen – Rückgabe öffnen?</>,
           action: ['Rückgabe öffnen', () => nav(`/rueckgabe?vertrag=${c.rental_id}`)]
         });
       }
@@ -518,7 +518,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       dropReservation();
       setNote({
         tone: 'warn',
-        text: <>Reservierung <b>{no}</b> wurde inzwischen {fresh ? <>abgeholt{other?.contract_no ? <> (Vertrag <b>{other.contract_no}</b>)</> : null}</> : 'gelöscht'} – eine Anzahlung wird hier nicht mehr abgezogen. Betrag prüfen, dann <b>F9</b>.</>
+        text: <>Reservierung <b>{no}</b> wurde inzwischen {fresh ? <>abgeholt{other?.contract_no ? <> (Verleih <b>{other.contract_no}</b>)</> : null}</> : 'gelöscht'} – eine Anzahlung wird hier nicht mehr abgezogen. Betrag prüfen, dann <b>F9</b>.</>
       });
       return false;
     }

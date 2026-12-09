@@ -128,7 +128,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
             <span className="dk-th r" role="columnheader">R %</span>
             <span className="dk-th r" role="columnheader">Betrag</span>
             <span className="dk-th dk-c-anm" role="columnheader">Anmerkung</span>
-            <span className="dk-th dk-c-vtr" role="columnheader">Vertrag</span>
+            <span className="dk-th dk-c-vtr" role="columnheader">Verleih</span>
             <span className="dk-th" role="columnheader"><span className="sr-only">Aktionen</span></span>
           </div>
           {groups.map(({ head, rows: rs }) => (

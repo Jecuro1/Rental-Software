@@ -17,7 +17,7 @@ function loadRental(id) {
        LEFT JOIN users u ON u.id = r.user_id LEFT JOIN branches b ON b.id = r.branch_id WHERE r.id = ?`
     )
     .get(id);
-  if (!rental) throw httpError(404, 'Vertrag nicht gefunden');
+  if (!rental) throw httpError(404, 'Verleih nicht gefunden');
   rental.customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(rental.customer_id);
   rental.persons = db.prepare('SELECT * FROM rental_persons WHERE rental_id = ? ORDER BY id').all(id);
   rental.items = db
@@ -243,7 +243,7 @@ r.post('/', (req, res) => {
 
 r.post('/:id/items', (req, res) => {
   const rental = loadRental(req.params.id);
-  if (!['active', 'partial'].includes(rental.status)) throw httpError(409, 'Vertrag ist nicht offen');
+  if (!['active', 'partial'].includes(rental.status)) throw httpError(409, 'Verleih ist nicht offen');
   db.transaction(() => {
     const a = articleByBarcodeOrId(req.body);
     let personId = req.body.person_id || rental.persons[0]?.id;
@@ -311,7 +311,7 @@ r.post('/:id/swap', (req, res) => {
 
 r.post('/:id/extend', (req, res) => {
   const rental = loadRental(req.params.id);
-  if (!['active', 'partial'].includes(rental.status)) throw httpError(409, 'Vertrag ist nicht offen');
+  if (!['active', 'partial'].includes(rental.status)) throw httpError(409, 'Verleih ist nicht offen');
   const end_at = toLocal(req.body.end_at);
   if (end_at < rental.start_at) throw httpError(400, 'Ungültiges Enddatum');
   const days = rentalDays(rental.start_at, end_at);
@@ -398,7 +398,7 @@ r.post('/return', (req, res) => {
 
 r.post('/:id/return-all', (req, res) => {
   const rental = db.prepare('SELECT * FROM rentals WHERE id = ?').get(req.params.id);
-  if (!rental) throw httpError(404, 'Vertrag nicht gefunden');
+  if (!rental) throw httpError(404, 'Verleih nicht gefunden');
   const items = db
     .prepare(
       `SELECT ri.*, a.barcode, a.brand, a.model FROM rental_items ri JOIN articles a ON a.id = ri.article_id

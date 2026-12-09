@@ -74,7 +74,7 @@ export function MoneyRows({ r, onWaive, busy, late }) {
           <span>
             Verspätung
             {soon > 0 && <small title={`${LATE_SOON} – gebucht wird beim Zurückbuchen`}>bis jetzt</small>}
-            {onWaive && <button type="button" className="co-row-act" disabled={busy} onClick={onWaive} title="Verspätung nicht berechnen (Kulanz) – auch für die weiteren Artikel dieses Vertrags">Erlassen</button>}
+            {onWaive && <button type="button" className="co-row-act" disabled={busy} onClick={onWaive} title="Verspätung nicht berechnen (Kulanz) – auch für die weiteren Artikel dieses Verleihs">Erlassen</button>}
           </span>
           <b>{soon > 0 ? `≈\u00a0${fmtMoney(round2(r.late_fee + soon))}` : fmtMoney(r.late_fee)}</b>
         </div>

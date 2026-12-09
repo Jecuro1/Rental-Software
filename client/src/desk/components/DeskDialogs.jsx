@@ -182,7 +182,7 @@ export function DinDialog({ open, person, shoe, busy, onClose, onSave }) {
       ) : (
         <p className="dk-din-v">Z-Wert <b>{calc != null ? fmtDin(calc) : '–'}</b>{person?.din != null ? <span className="muted"> · bisher {fmtDin(person.din)}</span> : null}</p>
       )}
-      <p className="muted">Gespeichert wird nur der Z-Wert (für alle Positionen dieser Person) – die Maße im Vertrag bleiben.</p>
+      <p className="muted">Gespeichert wird nur der Z-Wert (für alle Positionen dieser Person) – die Maße im Verleih bleiben.</p>
     </Modal>
   );
 }

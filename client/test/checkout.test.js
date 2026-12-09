@@ -353,7 +353,7 @@ test('Druckhinweis im Kassieren-Fuß', () => {
   assert.equal(printHint(plan, sel), 'Druckt Verleihschein und 2 Zahlungsbelege');
   assert.equal(printHint(plan, { ...sel, printInvoice: true }), 'Druckt Verleihschein, Rechnung und 2 Zahlungsbelege');
   assert.equal(printHint(plan, withOld(plan, { ...sel, printContract: false }, 12, false)), 'Druckt 1 Zahlungsbeleg');
-  assert.equal(printHint(plan, { ...withMethod(plan, sel, LATER), printContract: false }), 'Nichts wird kassiert – Beträge bleiben am Vertrag offen');
+  assert.equal(printHint(plan, { ...withMethod(plan, sel, LATER), printContract: false }), 'Nichts wird kassiert – Beträge bleiben am Verleih offen');
   const only = buildCheckout({ draft: draftOf([SS]) });
   assert.equal(printHint(only, { ...initialSelection(only), printContract: false }), 'Kein Druck');
 });

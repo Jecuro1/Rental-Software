@@ -227,7 +227,7 @@ function ReservationCard({ r, now, active, onCustomer, onIssue, onEdit, onRental
       </div>
       <footer className="rc-foot">
         {active && <button type="button" className="btn-cta" onClick={onIssue}><PackageCheck size={20} /><span>Ausgeben</span><kbd>F9</kbd></button>}
-        {r.rental_id && <button type="button" className="btn btn-soft btn-next" onClick={onRental}><FileText size={17} /> Vertrag öffnen</button>}
+        {r.rental_id && <button type="button" className="btn btn-soft btn-next" onClick={onRental}><FileText size={17} /> Verleih öffnen</button>}
         {active && (
           <div className="rc-more">
             <button type="button" className="btn btn-soft" onClick={onEdit}><Pencil size={16} /> Bearbeiten <Kbd>F11</Kbd></button>

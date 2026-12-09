@@ -55,7 +55,7 @@ export default function AdjustModal({ open, r, busy, onClose, onSave }) {
   };
   const warn = badD ? 'Rabatt nur 0–100 %' : staffD ? 'Rabatt über 20 % nur durch Leitung' : badL ? `Verspätung nur 0 bis ${fmtMoney(lateWas)}` : '';
   return (
-    <Modal open={open} onClose={onClose} title="Vertrag anpassen" width={520}
+    <Modal open={open} onClose={onClose} title="Verleih anpassen" width={520}
       footer={<>{warn && <span className="foot-note warn">{warn}</span>}<div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={badD || staffD || badL} onClick={save}>Speichern</Button></>}>
       <form className="form-grid g2" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
         <button type="submit" hidden />
@@ -72,7 +72,7 @@ export default function AdjustModal({ open, r, busy, onClose, onSave }) {
             <MoneyInput value={late} ariaLabel="Verspätung" inputClassName={badL ? 'bad' : ''} onChange={setLate} />
           </Field>
         )}
-        <Field label="Notiz zum Vertrag" span={2}><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <Field label="Notiz zum Verleih" span={2}><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </form>
     </Modal>
   );

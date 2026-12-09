@@ -11,7 +11,7 @@ import { Popover } from '../../components/ui.jsx';
 import { UniResults } from '../../components/UniSearch.jsx';
 import { useMedia } from '../../lib/hooks.js';
 
-export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Vertrag scannen – oder Namen tippen';
+export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Verleih scannen – oder Namen tippen';
 /** kurze Fassung für schmale Bildschirme (S), damit der Text nicht abgeschnitten wird */
 const SCAN_PLACEHOLDER_S = 'Scannen oder Namen tippen';
 
@@ -105,7 +105,7 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Geräte offen</span></div>
-        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub">{devTotal ? <>von {devTotal}{devWhere ? <><br />{devWhere}</> : null}</> : 'keine Altverträge'}</span></div>
+        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub">{devTotal ? <>von {devTotal}{devWhere ? <><br />{devWhere}</> : null}</> : 'keine früheren Verleihe'}</span></div>
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Neu</span></div>

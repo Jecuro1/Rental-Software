@@ -69,14 +69,14 @@ test('pending: ganz zurück mit Saldo, Guthaben oder Kaution; Teilrückgabe frag
   assert.equal(isPending({ ...back, status: 'cancelled', balance: -5, deposit_returned: 1 }), false);
   assert.equal(balanceOf({ total: 10, paid: 4 }), 6);
   assert.equal(pendingLine(back), 'V-2026-000001 (Max Müller): Noch € 18,00 offen · Kaution € 100,00 bar zurückgeben');
-  assert.equal(leftBehindText(back), 'V-2026-000001 (Max Müller): Noch € 18,00 offen · Kaution € 100,00 bar zurückgeben – unter Verträge › Unbezahlt');
+  assert.equal(leftBehindText(back), 'V-2026-000001 (Max Müller): Noch € 18,00 offen · Kaution € 100,00 bar zurückgeben – unter Verleihe › Unbezahlt');
   const q = pendingConfirm([back]);
-  assert.equal(q.title, 'Vertrag noch nicht erledigt');
+  assert.equal(q.title, 'Verleih noch nicht erledigt');
   assert.equal(q.ok, 'Trotzdem weiter');
   assert.equal(q.cancel, 'Zurück');
   assert.equal(q.focusCancel, true);
   assert.equal(q.lines.length, 1);
-  assert.equal(pendingConfirm([back, back]).title, 'Verträge noch nicht erledigt');
+  assert.equal(pendingConfirm([back, back]).title, 'Verleihe noch nicht erledigt');
 });
 
 test('pendingList: eigene berührte + fremde; Wechselziel fragt für seine eigenen Verträge nicht', () => {

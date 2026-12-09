@@ -78,7 +78,7 @@ export default function Rentals() {
   return (
     <div className="page fill">
       <div className="toolbar">
-        <span className="title">Verträge</span>
+        <span className="title">Verleihe</span>
         <Segmented value={filter} onChange={(f) => setParams({ filter: f })} items={[
           ['open', 'Offen', k.open_rentals],
           ['due_today', 'Heute fällig', dueTodayN],
@@ -89,7 +89,7 @@ export default function Rentals() {
         ]} />
         <div className="tb-spacer" />
         <TBMenu items={[
-          ['Vertrag drucken', Printer, () => print(cur), !cur],
+          ['Verleihschein drucken', Printer, () => print(cur), !cur],
           ['Liste aktualisieren', RefreshCw, reload]
         ]} />
         <button type="button" className="btn btn-head" onClick={() => nav('/')}><Plus size={17} /> Neuer Verleih <Kbd>F10</Kbd></button>
@@ -97,7 +97,7 @@ export default function Rentals() {
 
       <section className="card lst">
         <div className="lst-head">
-          <SearchBox value={q} onChange={setQ} placeholder="Name, Vertrags-Nr., Telefon, Hotel …" autoFocus />
+          <SearchBox value={q} onChange={setQ} placeholder="Name, Verleih-Nr., Telefon, Hotel …" autoFocus />
           <RangeChip from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} open={rangeOpen} setOpen={setRangeOpen} title="Ausgabe im Zeitraum" />
           {/* Anzahl steht in der Summenzeile – hier nur Laden und das Limit */}
           {(loading && !data) || rows.length >= 500 ? <span className="lst-count">{loading && !data ? 'Lade …' : 'max. 500 – Suche eingrenzen'}</span> : null}
@@ -106,7 +106,7 @@ export default function Rentals() {
           <table className="table t2 lst-table">
             <thead>
               <tr>
-                <th style={{ width: '30%' }}>Kunde · Vertrag</th>
+                <th style={{ width: '30%' }}>Kunde · Verleih</th>
                 <th>Status</th>
                 <th>Zeitraum</th>
                 <th>Umfang</th>
@@ -150,7 +150,7 @@ export default function Rentals() {
                       {st.isOpen ? (
                         <button type="button" className="btn btn-sm ra" title="Rücknehmen (F11)" onClick={(e) => { e.stopPropagation(); giveBack(r); }}><Undo2 size={15} /> Rücknehmen</button>
                       ) : (
-                        <button type="button" className="btn btn-sm ra" title="Vertrag öffnen (Enter)" onClick={(e) => { e.stopPropagation(); open(r); }}>Öffnen <ChevronRight size={15} /></button>
+                        <button type="button" className="btn btn-sm ra" title="Verleih öffnen (Enter)" onClick={(e) => { e.stopPropagation(); open(r); }}>Öffnen <ChevronRight size={15} /></button>
                       )}
                     </td>
                   </tr>
@@ -158,7 +158,7 @@ export default function Rentals() {
               })}
               {!rows.length && (
                 <tr className="empty-row">
-                  <td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verträge in dieser Ansicht">{q || from || to ? 'Suche oder Zeitraum anpassen' : 'Oben einen anderen Filter wählen'}</EmptyState>}</td>
+                  <td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={FileText} title="Keine Verleihe in dieser Ansicht">{q || from || to ? 'Suche oder Zeitraum anpassen' : 'Oben einen anderen Filter wählen'}</EmptyState>}</td>
                 </tr>
               )}
             </tbody>
@@ -166,7 +166,7 @@ export default function Rentals() {
               <tfoot>
                 <tr>
                   <td colSpan={3}>
-                    <span className="c2-main">{plural(rows.length, 'Vertrag', 'Verträge')}</span>
+                    <span className="c2-main">{plural(rows.length, 'Verleih', 'Verleihe')}</span>
                     <span className="c2-sub lst-keys">↑ ↓ wählen · Enter öffnet · F11 Rücknehmen</span>
                   </td>
                   <td className="nowrap">{plural(sum.items, 'Artikel', 'Artikel')}</td>

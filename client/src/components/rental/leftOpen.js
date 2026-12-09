@@ -41,7 +41,7 @@ export const leaveParts = (r) => {
 
 /** Rückfrage, wenn alles zurück ist, aber Geld oder Kaution noch offen – Fokus auf „Zurück“ (Enter vom Scanner bucht nichts) */
 export const leaveConfirm = (r) => ({
-  title: 'Vertrag noch nicht erledigt',
+  title: 'Verleih noch nicht erledigt',
   message: `${leaveParts(r).join(' · ')} – trotzdem weiter?`,
   ok: 'Trotzdem weiter',
   cancel: 'Zurück',

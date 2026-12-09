@@ -126,7 +126,7 @@ export default function RentalDetail() {
   const allBack = r.items.length > 0 && back === r.items.length;
   const late = isOpen && toDate(r.end_at) < now;
   const dueToday = isOpen && !late && dayDiff(now, toDate(r.end_at)) === 0;
-  const cancel = async () => (await confirm({ title: 'Vertrag stornieren?', message: 'Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Vertrag storniert');
+  const cancel = async () => (await confirm({ title: 'Verleih stornieren?', message: 'Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Verleih storniert');
   const sum = r.items.reduce((s, i) => s + i.price, 0);
   const groups = groupByPerson(r, true);
   const returnOne = (i) => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`);
@@ -141,7 +141,7 @@ export default function RentalDetail() {
       <div className="toolbar">
         <TB icon={ArrowLeft} onClick={() => nav(-1)} fk="Esc">Zurück</TB>
         <div className="vsep" />
-        <span className="title">Vertrag <span className="mono">{r.contract_no}</span></span>
+        <span className="title">Verleih <span className="mono">{r.contract_no}</span></span>
         {/* Status wie in der Vertragsliste: überfällig rot, heute fällig bernstein */}
         {late ? <Badge color="red" dot>Überfällig</Badge> : dueToday ? <Badge color="amber" dot>Heute fällig</Badge> : <StatusBadge status={r.status} />}
         <div className="vsep" />
@@ -155,7 +155,7 @@ export default function RentalDetail() {
           // abgeschlossen mit Verspätung: „Anpassen“ bleibt, damit sich die Verspätung nachträglich senken/erlassen lässt
           (isOpen || (r.status === 'closed' && r.late_fee > 0)) && ['Anpassen', Settings2, () => setModal('adjust')],
           ['Kundenakte öffnen', User, () => nav(`/kunden/${r.customer.id}`)],
-          can('manager') && r.status !== 'cancelled' && ['Vertrag stornieren', Ban, cancel, false, true]
+          can('manager') && r.status !== 'cancelled' && ['Verleih stornieren', Ban, cancel, false, true]
         ]} />
         {!isOpen && <button type="button" className="btn btn-head" onClick={print}><Printer size={17} /> Drucken <Kbd>F9</Kbd></button>}
       </div>
@@ -272,7 +272,7 @@ export default function RentalDetail() {
 
       <ExtendModal open={modal === 'extend'} r={r} busy={busy} onClose={() => setModal(null)} onSave={(end_at) => act(() => api.post(`/rentals/${r.id}/extend`, { end_at }), 'Verlängert')} />
 
-      <Modal open={modal === 'add'} onClose={closeAdd} title="Artikel zum Vertrag hinzufügen"
+      <Modal open={modal === 'add'} onClose={closeAdd} title="Artikel zum Verleih hinzufügen"
         footer={<><span className="foot-note">Wird der ersten Person zugeordnet und für die Restlaufzeit berechnet.</span><div className="grow" /><Button variant="primary" onClick={closeAdd}>Fertig</Button></>}>
         <ScanInput onScan={addItem} placeholder="Barcode scannen – auch mehrere nacheinander …" />
         <p className={`small mt ${added.length ? '' : 'muted'}`} role="status">

@@ -357,7 +357,7 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
                 /* weiter unten gemeldet */
               }
               if (!r) {
-                toast.error('Verbindung unterbrochen – nicht sicher gespeichert, bitte unter Verträge prüfen');
+                toast.error('Verbindung unterbrochen – nicht sicher gespeichert, bitte unter Verleihe prüfen');
                 return abort();
               }
             } else {
