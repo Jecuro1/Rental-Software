@@ -55,9 +55,15 @@ export function rentalTotals({ persons, prices = {}, discount, insurance, insura
   return { items, listOf, priceOf, discNum, badDiscount, pct, itemSum, subtotal, discountAmt, insuranceFee, total, prepaid, toPay, payAmount, over, cashDeposit, cashDue, showCash, change, depositNoType, depositSuggestion };
 }
 
-/** EIN Grund für Knopf UND F9 – beide sperren gleich; '' = bereit */
-export const blockReason = ({ customer, itemCount, dateBad, badPeriod, badDiscount, depositNoType }) =>
-  !customer ? 'Zuerst einen Kunden wählen' : !itemCount ? 'Noch keine Artikel' : dateBad ? DATE_HINT : badPeriod ? 'Rückgabe liegt vor der Ausgabe – Tage erhöhen' : badDiscount ? 'Rabatt nur 0–100 %' : depositNoType ? 'Kaution: Art wählen' : '';
+/** Sperrgrund, solange eine Quote aussteht oder eine Kategorie noch keinen Preis hat (sonst würde mit 0 € kassiert) */
+export const PRICES_LOADING = 'Preise werden geladen …';
+
+/**
+ * EIN Grund für Knopf UND F9 – beide sperren gleich; '' = bereit.
+ * pricesLoading (optional): Preise aus /quote noch nicht da – sperrt zuletzt (Eingabefehler werden zuerst genannt).
+ */
+export const blockReason = ({ customer, itemCount, dateBad, badPeriod, badDiscount, depositNoType, pricesLoading }) =>
+  !customer ? 'Zuerst einen Kunden wählen' : !itemCount ? 'Noch keine Artikel' : dateBad ? DATE_HINT : badPeriod ? 'Rückgabe liegt vor der Ausgabe – Tage erhöhen' : badDiscount ? 'Rabatt nur 0–100 %' : depositNoType ? 'Kaution: Art wählen' : pricesLoading ? PRICES_LOADING : '';
 
 /** gelb statt grau: Sperre wegen einer Eingabe (nicht wegen eines fehlenden Schritts) */
 export const blockWarn = ({ customer, itemCount, dateBad, badPeriod, badDiscount }) => !!customer && itemCount > 0 && (badPeriod || dateBad || badDiscount);

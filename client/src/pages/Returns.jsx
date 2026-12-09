@@ -9,30 +9,13 @@ import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, customerName, parseNum, round2, STATUS } from '../lib/format.js';
 import { setLeaveGuard } from '../lib/leaveGuard.js';
 import { toDate, isoDay, dayTime, stamp, dueText, useNow } from '../lib/when.js';
-import { Input, ScanInput, beep, useToast, useConfirm, PayMethodPicker, Segmented, Kbd, Avatar, MoneyInput, useScanGuard } from '../components/ui.jsx';
+import { ScanInput, beep, useToast, useConfirm, PayMethodPicker, Segmented, Kbd, Avatar, MoneyInput } from '../components/ui.jsx';
 import TodayRow, { intoRows, rowKeys, openRow } from '../components/TodayRow.jsx';
 import ItemLine, { groupByPerson } from '../components/ItemLine.jsx';
 import { MoneyRows, DepositInfo, PaymentList, hasDeposit, depositType, useLateSoon, LATE_SOON, SALDO_SOON } from '../components/RentalMoney.jsx';
-
-/** Schaden aus: kein Vermerk, keine Gebühr */
-const NO_DMG = { on: false, note: '', fee: '' };
-
-/** Artikel kurz: „Skischuhe · Atomic Hawx“ (ohne Marke/Modell nur die Kategorie) */
-const itemText = (i) => {
-  const model = [i.brand, i.model].filter(Boolean).join(' ');
-  return `${i.category_name}${model ? ` · ${model}` : ''}`;
-};
-
-/** Was an einem Vertrag noch offen ist – leer heißt: fertig (alles zurück, bezahlt, Kaution erledigt) */
-const leftOpen = (r) => {
-  const n = r.items.filter((i) => !i.returned_at).length;
-  return [
-    n > 0 && `${n} Artikel offen`,
-    r.balance > 0.009 && `${fmtMoney(r.balance)} offen`,
-    r.balance < -0.009 && r.status !== 'cancelled' && `${fmtMoney(-r.balance)} Guthaben`,
-    hasDeposit(r) && !r.deposit_returned && 'Kaution offen'
-  ].filter(Boolean);
-};
+import DamageBar, { NO_DMG } from '../components/rental/DamageBar.jsx';
+import SwapBar from '../components/rental/SwapBar.jsx';
+import { itemText, leftOpen, leaveConfirm } from '../components/rental/leftOpen.js';
 
 export default function Returns() {
   const toast = useToast();
@@ -165,18 +148,7 @@ export default function Returns() {
   };
 
   /** Rückfrage, wenn alles zurück ist, aber Geld oder Kaution noch offen – Fokus auf „Zurück“ (Enter vom Scanner bucht nichts) */
-  const confirmLeave = () =>
-    confirm({
-      title: 'Vertrag noch nicht erledigt',
-      message: `${[
-        due > 0.009 && `Noch ${fmtMoney(due)} offen`,
-        refund && `Guthaben ${fmtMoney(-rental.balance)} noch nicht erstattet`,
-        depositOpen && (rental.deposit_type === 'bar' && rental.deposit > 0 ? `Kaution ${fmtMoney(rental.deposit)} bar zurückgeben` : `${depositType(rental) || 'Kaution'} aushändigen`)
-      ].filter(Boolean).join(' · ')} – trotzdem weiter?`,
-      ok: 'Trotzdem weiter',
-      cancel: 'Zurück',
-      focusCancel: true
-    });
+  const confirmLeave = () => confirm(leaveConfirm(rental));
   /** nach „Trotzdem weiter“: kurz sagen, was offen bleibt und wo der Vertrag steht (in der Rückgabe steht er nicht mehr) */
   const leftBehind = () => {
     const left = leftOpen(rental);
@@ -730,59 +702,6 @@ export default function Returns() {
           {next !== 'done' && <button type="button" className="btn btn-next" onClick={leave}>Nächster Kunde <kbd>F12</kbd></button>}
         </div>
       </aside>
-    </div>
-  );
-}
-
-/**
- * Schaden erfassen (nur wenn eingeschaltet): kurzer Hinweis + Felder; am Start zusätzlich „Aus“.
- * Gewohnte Reihenfolge: Vermerk, Gebühr, dann scannen – landet der Scan noch in einem der Felder, behält das Feld seinen
- * Wert und der Artikel wird mit genau diesem Vermerk und dieser Gebühr als Schaden zurückgebucht.
- * Enter von Hand: im Vermerk weiter zur Gebühr, in der Gebühr zurück ins Scanfeld.
- */
-function DamageBar({ damage, setDamage, toggle, inline, onScan, refocus }) {
-  const guard = useScanGuard();
-  const feeKey = (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    refocus();
-  };
-  const noteKey = (e) => {
-    const hit = guard(e);
-    if (hit) {
-      e.preventDefault();
-      const d = { ...damage, note: hit.before };
-      setDamage(d);
-      onScan(hit.code, d);
-      return;
-    }
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    e.currentTarget.closest('.dmg-bar')?.querySelector('.dmg-fee input')?.focus();
-  };
-  return (
-    <div className={`dmg-bar ${inline ? 'inline' : ''}`}>
-      <AlertTriangle size={17} />
-      <span className="dmg-t">Nächster Scan wird als Schaden erfasst</span>
-      <Input placeholder="Was ist kaputt?" aria-label="Was ist kaputt?" value={damage.note} onChange={(e) => setDamage({ ...damage, note: e.target.value })} onKeyDown={noteKey} />
-      <MoneyInput className="dmg-fee" placeholder="Gebühr" ariaLabel="Schadensgebühr" value={damage.fee} onChange={(v) => setDamage({ ...damage, fee: v })}
-        onScan={(code, before) => onScan(code, { ...damage, fee: before })} onKeyDown={feeKey} />
-      {!inline && <button type="button" className="btn btn-soft" onClick={toggle}>Aus</button>}
-    </div>
-  );
-}
-
-/** Tauschen läuft: was als Nächstes zu scannen ist, Preisregel, Abbrechen (auch Esc) */
-function SwapBar({ swap, onCancel, inline }) {
-  const it = swap.item;
-  return (
-    <div className={`dmg-bar swap-bar ${inline ? 'inline' : ''}`} role="status">
-      <Repeat size={17} />
-      <span className="dmg-t">
-        {it ? <>Neuen Artikel scannen – ersetzt <b>{it.barcode}</b> {itemText(it)}</> : 'Alten Artikel scannen – er wird getauscht, nicht zurückgebucht'}
-      </span>
-      <span className="swap-hint">Gleiche Kategorie: Preis bleibt</span>
-      <button type="button" className="btn btn-soft" onClick={onCancel}>Abbrechen <kbd className="kbd">Esc</kbd></button>
     </div>
   );
 }

@@ -1,15 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Printer, CalendarPlus, PlusCircle, Repeat, Undo2, Ban, ArrowLeft, User, Settings2, CheckCheck, AlertTriangle, Plus } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { useApi, useDebounced } from '../lib/hooks.js';
+import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtDin, fmtPct, fmtNum, numText, customerName, toInput, addDays, daysBetween, round2, parsePct, parseNum, SKIER_TYPES } from '../lib/format.js';
-import { toDate, dayTime, dueText, dayDiff, shortDay, useNow } from '../lib/when.js';
+import { fmtMoney, fmtDin, numText, customerName, round2, SKIER_TYPES } from '../lib/format.js';
+import { toDate, dayTime, dueText, dayDiff, useNow } from '../lib/when.js';
 import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
-import { Badge, Button, Field, Input, Modal, ScanInput, StatusBadge, Spinner, useToast, useConfirm, TB, TBMenu, Avatar, Kbd, PercentInput, MoneyInput, beep } from '../components/ui.jsx';
-import { DateTimeField, DATE_HINT } from '../components/ListKit.jsx';
+import { Badge, Button, Modal, ScanInput, StatusBadge, Spinner, useToast, useConfirm, TB, TBMenu, Avatar, Kbd, beep } from '../components/ui.jsx';
+import ExtendModal from '../components/rental/ExtendModal.jsx';
+import AdjustModal from '../components/rental/AdjustModal.jsx';
 import PaymentBox from '../components/PaymentBox.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 import ItemLine, { groupByPerson } from '../components/ItemLine.jsx';
@@ -289,176 +290,5 @@ export default function RentalDetail() {
         <SignaturePad onCancel={() => setModal(null)} onSave={(sig) => sig && act(() => api.put(`/rentals/${r.id}`, { signature: sig }), 'Unterschrift gespeichert')} />
       </Modal>
     </div>
-  );
-}
-
-const EXT_DAYS = [1, 2, 3, 7];
-// Vorzeichen mit geschütztem Leerzeichen wie bei fmtMoney („− € 12,00“ / „+ € 12,00“), bricht nicht um
-const plusMoney = (v) => `${v < 0 ? '\u2212' : '+'}\u00a0${fmtMoney(Math.abs(v))}`;
-
-/**
- * Verlängern: Schnellwahl +1/+2/+3/+7 Tage (mit Zieltag), Datum für Sonderfälle und vor dem Buchen der neue Preis.
- * Gerechnet wird wie der Server beim Verlängern (priceFor → Bruchschutz neu → recalcRental): offene, nicht getauschte
- * Positionen bekommen den Staffelpreis aus /quote, alle anderen behalten ihren Preis; Rabatt, Bruchschutz, Verspätung
- * und Schäden wie im Vertrag. Basis der Schnellwahl ist das Mietende – bei überfälligen Verträgen heute zur
- * Rückgabestunde, sonst läge „+1“ in der Vergangenheit.
- */
-function ExtendModal({ open, r, busy, onClose, onSave }) {
-  const { settings } = useAuth();
-  const hour = Number(settings.return_hour ?? 17);
-  const [to, setTo] = useState('');
-  const [bad, setBad] = useState(false); // Datum/Uhrzeit unlesbar → Verlängern gesperrt
-  const [quote, setQuote] = useState(null);
-  const late = toDate(r.end_at) < new Date();
-  const base = useMemo(() => (late ? addDays(new Date(), 0, hour) : toDate(r.end_at)), [late, hour, r.end_at, open]); // eslint-disable-line react-hooks/exhaustive-deps
-  // überfällig und die Rückgabestunde heute noch nicht vorbei → „Heute“ als erste Wahl
-  const offsets = late && base > new Date() ? [0, ...EXT_DAYS] : EXT_DAYS;
-
-  useEffect(() => {
-    if (!open) return;
-    setTo(toInput(addDays(base, offsets[0] === 0 ? 0 : 1)));
-    setBad(false);
-    setQuote(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  // Staffelpreise für die neue Dauer – nur Kategorien, die der Server beim Verlängern neu berechnet
-  const catIds = useMemo(() => [...new Set(r.items.filter((i) => !i.returned_at && !i.swapped_from).map((i) => i.category_id))], [r.items]);
-  const dTo = useDebounced(to, 150);
-  const beforeStart = !!to && !bad && toDate(to) < toDate(r.start_at);
-  useEffect(() => {
-    if (!open || !dTo || bad || beforeStart || !catIds.length) {
-      setQuote(null);
-      return;
-    }
-    let live = true;
-    api.post('/quote', { category_ids: catIds, start_at: r.start_at, end_at: dTo }).then((q) => live && setQuote({ ...q, to: dTo }), () => live && setQuote(null));
-    return () => {
-      live = false;
-    };
-  }, [open, dTo, bad, beforeStart, catIds, r.start_at]);
-
-  const prices = !catIds.length ? {} : quote && quote.to === to ? quote.prices : null;
-  const calc = useMemo(() => {
-    if (!prices || bad || beforeStart) return null;
-    const sub = round2(r.items.reduce((s, i) => s + (!i.returned_at && !i.swapped_from && prices[i.category_id] != null ? prices[i.category_id] : i.price), 0));
-    const dp = Number(r.discount_percent) || 0;
-    const ins = r.insurance ? round2(((sub - (sub * dp) / 100) * Number(settings.insurance_percent || 0)) / 100) : Number(r.insurance_fee) || 0;
-    const dmg = round2(r.items.reduce((s, i) => s + (Number(i.damage_fee) || 0), 0));
-    const total = round2(sub - round2((sub * dp) / 100) + ins + (Number(r.late_fee) || 0) + dmg);
-    return { total, delta: round2(total - r.total), open: round2(total - r.paid) };
-  }, [prices, bad, beforeStart, r, settings.insurance_percent]);
-
-  const days = to && !bad ? daysBetween(r.start_at, to) : null;
-  const earlier = !!to && !bad && !beforeStart && toDate(to) < toDate(r.end_at);
-  const note = bad ? DATE_HINT : beforeStart ? 'Mietende liegt vor der Ausgabe' : earlier ? `Früher als bisher (${dayTime(r.end_at, new Date())}) – der Vertrag wird verkürzt` : '';
-  const delta = calc && Math.abs(calc.delta) > 0.009 ? calc.delta : 0;
-  const save = () => !bad && !beforeStart && to && onSave(to);
-
-  return (
-    <Modal open={open} onClose={onClose} title="Mietdauer verlängern" width={560}
-      footer={<><span className={`foot-note ${note ? 'warn' : ''}`}>{note}</span><div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={!to || bad || beforeStart} onClick={save}>{delta ? `${earlier ? 'Ändern' : 'Verlängern'} · ${plusMoney(delta)}` : earlier ? 'Ändern' : 'Verlängern'}</Button></>}>
-      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <button type="submit" hidden />
-        <span className="field-label">{late ? 'Überfällig – ab heute verlängern' : 'Verlängern um'}</span>
-        <div className="ext-chips">
-          {offsets.map((n) => {
-            const v = toInput(addDays(base, n));
-            return (
-              <button key={n} type="button" className={v === to ? 'active' : ''} onClick={() => setTo(v)}>
-                <b>{n === 0 ? 'Heute' : `+${n} ${n === 1 ? 'Tag' : 'Tage'}`}</b>
-                <small>{n === 0 ? `bis ${String(hour).padStart(2, '0')}:00` : shortDay(addDays(base, n))}</small>
-              </button>
-            );
-          })}
-        </div>
-        <div className="form-grid g2">
-          <Field label="Neues Mietende"><DateTimeField label="Neues Mietende" value={to} onChange={setTo} onBad={setBad} /></Field>
-          <Field label="Neue Dauer"><div className="field-val">{days && !beforeStart ? `${days} ${days === 1 ? 'Tag' : 'Tage'}` : '–'} <small>bisher {r.days}</small></div></Field>
-        </div>
-        <div className="ext-sum">
-          <span>
-            {earlier ? 'Preisänderung' : 'Aufpreis'}
-            <small>{calc ? <>Miete neu {fmtMoney(calc.total)} · {calc.open > 0.009 ? `danach offen ${fmtMoney(calc.open)}` : calc.open < -0.009 ? `danach Guthaben ${fmtMoney(-calc.open)}` : 'danach alles bezahlt'}</> : bad || beforeStart ? 'Mietende prüfen' : 'wird berechnet …'}</small>
-          </span>
-          <b className={calc ? '' : 'dim'}>{calc ? (delta ? plusMoney(delta) : fmtMoney(0)) : '–'}</b>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-/**
- * Vertrag anpassen: Rabatt, Bruchschutz, Notiz, bei gebuchter Verspätung auch diese (senken/erlassen) – Speichern rechts unten
- * wie in allen Dialogen. Gesendet wird nur, was sich geändert hat: der Server lehnt für Mitarbeiter jeden Rabatt über 20 % ab,
- * auch einen unveränderten (z. B. 25 % Stammrabatt Partnerhotel) – sonst ließen sich Notiz, Bruchschutz und Verspätung nicht ändern.
- */
-function AdjustModal({ open, r, busy, onClose, onSave }) {
-  const { settings, can } = useAuth();
-  const [d, setD] = useState(r.discount_percent);
-  const [ins, setIns] = useState(!!r.insurance);
-  const [notes, setNotes] = useState(r.notes || '');
-  // Stand beim Öffnen – Vergleichsbasis für „geändert“ (nicht der live neu geladene Vertrag)
-  const [was, setWas] = useState(() => ({ d: Number(r.discount_percent) || 0, ins: !!r.insurance, notes: r.notes || '' }));
-  // Verspätung: Betrag beim Öffnen (Obergrenze) und Eingabe; 0 oder leer = ganz erlassen
-  const [lateWas, setLateWas] = useState(0);
-  const [late, setLate] = useState('');
-  // nur beim Öffnen befüllen: Live-Neuladen des Vertrags (Änderung an einer anderen Kasse) darf Getipptes nicht überschreiben;
-  // vor dem ersten Zeichnen (sonst blitzte kurz der Stand vom letzten Öffnen samt Hinweis auf)
-  const rRef = useRef(r);
-  rRef.current = r;
-  useLayoutEffect(() => {
-    if (!open) return;
-    const x = rRef.current;
-    setD(x.discount_percent);
-    setIns(!!x.insurance);
-    setNotes(x.notes || '');
-    setWas({ d: Number(x.discount_percent) || 0, ins: !!x.insurance, notes: x.notes || '' });
-    setLateWas(Number(x.late_fee) || 0);
-    setLate(fmtNum(x.late_fee));
-  }, [open]);
-  // Rabatt nur 0–100 % (über 100 ergäbe einen negativen Vertrag, negativ einen versteckten Aufschlag); leer = 0,
-  // Komma erlaubt („5,5“), Unlesbares sperrt Speichern
-  const dNum = parsePct(d);
-  const badD = !Number.isFinite(dNum) || dNum < 0 || dNum > 100;
-  const dChanged = !badD && Math.abs(dNum - was.d) > 0.0001;
-  // Mitarbeiter: Rabatt über 20 % nur durch Leitung (Regel des Servers) – gleich im Feld zeigen statt Fehlermeldung nach dem Speichern
-  const staffD = dChanged && dNum > 20 && !can('manager');
-  // Verspätung nur senken (0 bis gebuchter Betrag) – Unlesbares sperrt Speichern statt still 0 zu werden
-  const showLate = lateWas > 0;
-  const lNum = round2(parseNum(late));
-  const badL = showLate && (!/^[\d\s.,€]*$/.test(String(late)) || lNum < 0 || lNum > lateWas + 0.009);
-  const save = () => {
-    if (badD || staffD || badL) return;
-    const body = {};
-    if (dChanged) body.discount_percent = dNum;
-    if (ins !== was.ins) body.insurance = ins;
-    if (notes !== was.notes) body.notes = notes;
-    if (showLate && Math.abs(lNum - lateWas) > 0.009) body.late_fee = lNum;
-    if (!Object.keys(body).length) return onClose();
-    onSave(body);
-  };
-  const warn = badD ? 'Rabatt nur 0–100 %' : staffD ? 'Rabatt über 20 % nur durch Leitung' : badL ? `Verspätung nur 0 bis ${fmtMoney(lateWas)}` : '';
-  return (
-    <Modal open={open} onClose={onClose} title="Vertrag anpassen" width={520}
-      footer={<>{warn && <span className="foot-note warn">{warn}</span>}<div className="grow" /><Button variant="ghost" onClick={onClose}>Abbrechen</Button><Button variant="primary" loading={busy} disabled={badD || staffD || badL} onClick={save}>Speichern</Button></>}>
-      <form className="form-grid g2" onSubmit={(e) => { e.preventDefault(); save(); }} noValidate>
-        <button type="submit" hidden />
-        <Field label="Rabatt"><PercentInput autoFocus value={d} inputClassName={badD || staffD ? 'bad' : ''} aria-invalid={badD || staffD || undefined} onChange={setD} /></Field>
-        {/* gleicher Schalter und gleiche Angabe wie in der Kasse des Verleihs */}
-        <Field label="Bruchschutz">
-          <span className="switch-row field-check">
-            <span className="switch"><input type="checkbox" checked={ins} onChange={(e) => setIns(e.target.checked)} aria-label="Bruchschutz" /><i /></span>
-            <span>{fmtPct(settings.insurance_percent)} % vom Mietpreis</span>
-          </span>
-        </Field>
-        {showLate && (
-          <Field label="Verspätung" hint={`gebucht ${fmtMoney(lateWas)} · 0 = erlassen`}>
-            <MoneyInput value={late} ariaLabel="Verspätung" inputClassName={badL ? 'bad' : ''} onChange={setLate} />
-          </Field>
-        )}
-        <Field label="Notiz zum Vertrag" span={2}><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-      </form>
-    </Modal>
   );
 }

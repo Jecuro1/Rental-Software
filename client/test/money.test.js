@@ -3,7 +3,7 @@
 // rentalTotals und rentalPayload müssen für viele Kombinationen exakt dasselbe liefern.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rentalTotals, rentalPayload, blockReason, blockWarn, catPrice } from '../src/lib/rental/money.js';
+import { rentalTotals, rentalPayload, blockReason, blockWarn, catPrice, PRICES_LOADING } from '../src/lib/rental/money.js';
 import { newPerson } from '../src/lib/rental/model.js';
 import { calculateDin, ageFrom, DEFAULT_SKIER_TYPE } from '../src/lib/din.js';
 import { parseNum, parsePct, numOrEmpty, round2, DATE_HINT } from '../src/lib/format.js';
@@ -231,6 +231,18 @@ test('blockReason / blockWarn: Reihenfolge der Gründe wie bisher', () => {
   assert.equal(blockWarn({ ...ok, depositNoType: true }), false);
   assert.equal(blockWarn({ ...ok, customer: null, badPeriod: true }), false);
   assert.equal(blockWarn({ ...ok, itemCount: 0, dateBad: true }), false);
+});
+
+test('blockReason R2: solange Preise laden, sperren Knopf und F9 – zuletzt, grau (kein Eingabefehler)', () => {
+  const ok = { customer: kunde, itemCount: 2, dateBad: false, badPeriod: false, badDiscount: false, depositNoType: false };
+  assert.equal(blockReason({ ...ok, pricesLoading: true }), PRICES_LOADING);
+  assert.equal(PRICES_LOADING, 'Preise werden geladen …');
+  assert.equal(blockReason({ ...ok, pricesLoading: false }), '');
+  // Eingabefehler und fehlende Schritte werden zuerst genannt
+  assert.equal(blockReason({ ...ok, pricesLoading: true, depositNoType: true }), 'Kaution: Art wählen');
+  assert.equal(blockReason({ ...ok, pricesLoading: true, itemCount: 0 }), 'Noch keine Artikel');
+  assert.equal(blockReason({ ...ok, pricesLoading: true, customer: null }), 'Zuerst einen Kunden wählen');
+  assert.equal(blockWarn({ ...ok, pricesLoading: true }), false);
 });
 
 test('Umsatzart-Rabatt (catPrice): wirkt auf den Listenpreis, Handpreis geht vor, Positionen gehen mit Preis an den Server', () => {

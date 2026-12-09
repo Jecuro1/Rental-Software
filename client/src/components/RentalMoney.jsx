@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
-import { fmtMoney, fmtPct, daysBetween, round2, toInput, PAY_METHODS, DEPOSIT_TYPES } from '../lib/format.js';
+import { fmtMoney, fmtPct, daysBetween, round2, toInput, PAY_METHODS } from '../lib/format.js';
 import { dayTime, toDate, isoDay } from '../lib/when.js';
+import { depositType, hasDeposit } from './rental/leftOpen.js';
 
 /** Abrechnung, Kaution und Zahlungen eines Vertrags – gleiche Bausteine in Rückgabe und Vertragsdetail */
 
 const METHOD = Object.fromEntries(PAY_METHODS);
-const DEP = Object.fromEntries(DEPOSIT_TYPES);
-export const depositType = (r) => DEP[r?.deposit_type] || r?.deposit_type || '';
-/** Kaution vorhanden – auch ohne Betrag (z. B. Ausweis hinterlegt) */
-export const hasDeposit = (r) => !!r && (r.deposit > 0 || !!r.deposit_type);
+// Kaution: Art als Text und „vorhanden“ – liegen rein in components/rental/leftOpen.js, hier weitergereicht
+export { depositType, hasDeposit };
 
 /**
  * Kommt beim Zurückbuchen noch Verspätung dazu? Regel wie der Server (lateFeeFor): offener Vertrag, Kulanzzeit vorbei

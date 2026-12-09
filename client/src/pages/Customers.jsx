@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { UserPlus, Download, PlusCircle, Users, Save, CalendarPlus, FileText, CalendarDays } from 'lucide-react';
+import { UserPlus, Download, PlusCircle, Users, Save, CalendarPlus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced, useMedia } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { customerName, fmtMoney, fmtDate, fmtPct, parsePct } from '../lib/format.js';
 import { toDate, useNow } from '../lib/when.js';
-import { Badge, SearchBox, StatusBadge, Tabs, Segmented, TBMenu, Kbd, Avatar, EmptyState, useToast, useConfirm } from '../components/ui.jsx';
+import { Badge, SearchBox, Tabs, Segmented, TBMenu, Kbd, Avatar, EmptyState, useToast, useConfirm } from '../components/ui.jsx';
 import { CustomerFields, EMPTY_CUSTOMER, customerBody, discountProblem } from '../components/CustomerModal.jsx';
 import { Who, DATE_HINT } from '../components/ListKit.jsx';
+import HistoryList from '../components/rental/HistoryList.jsx';
 
 const LIMIT = 300;
 /** Teile der Kundenakte, die nicht ins Formular gehören (Verlauf, Statistik) */
@@ -377,43 +378,6 @@ export default function Customers() {
           )}
         </section>
       </div>
-    </div>
-  );
-}
-
-/** Verlauf eines Kunden: Verträge und Reservierungen, offene Beträge rot, Erledigtes gedämpft */
-function HistoryList({ rows, now, onOpen }) {
-  const span = (h) => `${fmtDate(h.start).slice(0, 6)} – ${fmtDate(h.end)}`;
-  return (
-    <div className="lst-scroll cc-hist">
-      <table className="table t2 lst-table">
-        <thead><tr><th className="col-grow">Vorgang</th><th>Status</th><th className="num">Betrag</th></tr></thead>
-        <tbody>
-          {rows.map((h) => {
-            const isOpen = h.kind === 'rental' ? ['active', 'partial'].includes(h.status) : ['open', 'confirmed'].includes(h.status);
-            const over = h.kind === 'rental' && isOpen && toDate(h.end) < now;
-            return (
-              <tr key={h.key} className={`clickable ${over ? 'is-over' : ''} ${isOpen ? '' : 'row-muted'}`} onClick={() => onOpen(h)} title={h.kind === 'rental' ? 'Vertrag öffnen' : 'Reservierung öffnen'}>
-                <td className="cl-flex">
-                  <div className="who">
-                    <span className="hist-ico">{h.kind === 'rental' ? <FileText size={16} /> : <CalendarDays size={16} />}</span>
-                    <div className="who-t">
-                      <b className="c2-main mono">{h.no}</b>
-                      <span className="c2-sub">{h.kind === 'rental' ? 'Vertrag' : 'Reservierung'} · {span(h)}{h.items ? ` · ${h.items} Artikel` : ''}</span>
-                    </div>
-                  </div>
-                </td>
-                <td className="nowrap">{over ? <Badge color="red" dot>Überfällig</Badge> : <StatusBadge status={h.status} />}</td>
-                <td className="num nowrap">
-                  <span className="c2-main">{fmtMoney(h.total)}</span>
-                  <span className={`c2-sub ${h.open > 0.009 ? 'red' : ''}`}>{h.kind === 'res' ? 'geschätzt' : h.open > 0.009 ? `${fmtMoney(h.open)} offen` : h.status === 'cancelled' ? 'storniert' : 'bezahlt'}</span>
-                </td>
-              </tr>
-            );
-          })}
-          {!rows.length && <tr className="empty-row"><td colSpan={3}><EmptyState icon={FileText} title="Noch keine Verträge oder Reservierungen" /></td></tr>}
-        </tbody>
-      </table>
     </div>
   );
 }

@@ -1,20 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { UserPlus, X, Pencil, FolderOpen, RefreshCw, ScanLine, Minus, Plus, Search, AlertTriangle, ChevronDown, ChevronUp, ArrowRight, ArrowUp, CalendarCheck, Users, Calculator } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useApi, useDebounced } from '../lib/hooks.js';
-import { useLive } from '../lib/live.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { getDraft, putDraft, dropDraft, setActiveDraft, findDraft } from '../lib/drafts.js';
 import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
-import { fmtMoney, fmtDin, fmtTime, toInput, toDateInput, addDays, daysBetween, customerName, articleLabel, fmtNum, parseNum, fmtPct, numText, round2, SKIER_TYPES, STATUS, DEPOSIT_TYPES, DATE_HINT } from '../lib/format.js';
-import {
-  newPerson, personFromCustomer, CARD_FIELDS, cardText, isTypingField, mergeCustomer, mergeDraftPersons, dinOf, oddOf, dayLabel, firstReturn,
-  readPrice, blankRental, personsFromReservation, lastVisitPersons, takeLastVisitPersons, applyArticle, withoutWanted, withoutReservation, depositAmountPatch
-} from '../lib/rental/model.js';
-import { rentalTotals, blockReason as blockReasonOf, blockWarn as blockWarnOf, rentalPayload } from '../lib/rental/money.js';
-import { Input, ScanInput, beep, useToast, PayMethodPicker, useConfirm, Kbd, Avatar, Popover, MoneyInput, PercentInput, useScanGuard } from '../components/ui.jsx';
+import { fmtMoney, fmtDin, fmtTime, addDays, customerName, articleLabel, fmtNum, parseNum, fmtPct, numText, SKIER_TYPES, STATUS, DEPOSIT_TYPES, DATE_HINT } from '../lib/format.js';
+import { dinOf, oddOf, dayLabel, readPrice } from '../lib/rental/model.js';
+import { rentalPayload } from '../lib/rental/money.js';
+import { useRentalDraft } from '../lib/rental/useRentalDraft.jsx';
+import { useScanRouting, useScanCapture } from '../lib/rental/useScanRouting.js';
+import { Input, ScanInput, beep, useToast, PayMethodPicker, Kbd, Avatar, Popover, MoneyInput, PercentInput, useScanGuard } from '../components/ui.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
 import CounterHome from '../components/CounterHome.jsx';
 import { newCustomerFrom } from '../components/UniSearch.jsx';
@@ -24,159 +20,59 @@ import CatIcon from '../components/CatIcon.jsx';
 import { DateTimeField } from '../components/ListKit.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
-/** Kunde frisch aus dem Stamm – ohne Verlauf (Verträge, Reservierungen …), der gehört nicht in den Entwurf */
-async function freshCustomer(id) {
-  const c = await api.get(`/customers/${id}`);
-  for (const k of ['rentals', 'reservations', 'service_orders', 'depot', 'stats']) delete c[k];
-  return c;
-}
-
 const DAY_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14];
 /** Fahrkönnen kurz (I- … III) mit voller Bezeichnung als Hinweis */
 const TYPES = SKIER_TYPES.map(([v, l]) => [v, l.split(' ')[1], l]);
 
+/**
+ * Theke (Route /): Startzustand (CounterHome) und Verleih-Maske. Nur noch Layout – Zustand und Abläufe des Entwurfs liegen in
+ * useRentalDraft (lib/rental/useRentalDraft.jsx), Fokus und Scanner-Weg in useScanRouting/useScanCapture.
+ */
 export default function NewRental() {
   const nav = useNavigate();
   const toast = useToast();
-  const confirm = useConfirm();
   const { settings } = useAuth();
   const [params, setParams] = useSearchParams();
   const scanRef = useRef(null);
-  const { data: categories } = useApi('/categories', null, ['categories', 'articles', 'rentals']);
-  const returnHour = Number(settings.return_hour ?? 17);
-
-  const blank = () => blankRental({ returnHour });
   const fromLink = params.get('reservation') || params.get('customer');
   // Start immer mit leerer Theke – außer „Fortsetzen“ (Menüzeile/Startseite) übergibt einen Verleih in Arbeit
   const loc = useLocation();
   const resumeId = fromLink ? null : loc.state?.resume;
-  const [s, setS] = useState(() => getDraft(resumeId)?.s || blank());
-  const set = (patch) => setS((x) => ({ ...x, ...(typeof patch === 'function' ? patch(x) : patch) }));
-  // aktueller Stand für asynchrone Abläufe (Rückfrage, Antworten des Servers) – der Zustand im Abschluss wäre veraltet
-  const sRef = useRef(s);
-  sRef.current = s;
-  const { customer, start, end, persons, active, discount, insurance, deposit, pay, notes, reservation } = s;
-  const [prices, setPrices] = useState(() => getDraft(resumeId)?.prices || {});
   const [picker, setPicker] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState(null); // { id, n } – zuletzt gescannte/getroffene Zeile kurz hervorheben
-  const [note, setNote] = useState(null); // Hinweis unter dem Scanfeld: { tone, text, action: [Beschriftung, fn], key? }
-  const [resHint, setResHint] = useState(null); // offene Reservierung des gewählten Kunden, noch nicht übernommen: { r, more, cats }
-  const [editKey, setEditKey] = useState(null); // Person, deren Maße gerade aufgeklappt sind
   const [notesOpen, setNotesOpen] = useState(false);
   const [editCustomer, setEditCustomer] = useState(null);
   const [newCustomer, setNewCustomer] = useState(null);
   const [menu, setMenu] = useState(null); // offenes schwebendes Feld: 'period' | 'cats'
-  // Mitfahrer aus dem letzten Vertrag des Kunden – Angebot „Letztes Mal dabei: Lena, Tom“ (nur Oberfläche, nicht im Entwurf)
-  const [lastVisit, setLastVisit] = useState(null); // { cid, date, persons, old }
   const [above, setAbove] = useState([]); // Personen, die im Warenkorb ganz nach oben weggerollt sind (Index)
   const homeRef = useRef(null);
-  const days = daysBetween(start, end);
-  const minDays = daysBetween(start, firstReturn(start, returnHour));
 
-  // Scanfeld fokussieren – aber nie einem offenen Dialog oder der Suche (Strg+K) den Fokus wegnehmen
-  const focusScan = () => setTimeout(() => !document.querySelector('.modal-backdrop, .palette') && scanRef.current?.focus(), 60);
-  /**
-   * Nach einem Klick ohne Eingabefeld (Tage ±, Bruchschutz, Zahlart, Kaution-Vorschlag, Zeitraum „Fertig“/Esc): Fokus zurück ins
-   * Scanfeld, damit der nächste Scan dort landet. Nie aus einem Feld (Rabatt, Betrag, Gegeben …), einer Artikelzeile (Entf/Enter),
-   * einem schwebenden Feld, einem Dialog oder der Suche heraus.
-   */
-  const backToScan = () =>
-    setTimeout(() => {
-      const a = document.activeElement;
-      if (document.querySelector('.modal-backdrop, .palette, .popover') || isTypingField(a) || a?.closest?.('.ln')) return;
-      scanRef.current?.focus();
-    }, 60);
+  // Scanfeld fokussieren (nie einem offenen Dialog/der Suche den Fokus wegnehmen) bzw. nach einem Klick ohne Eingabefeld
+  // zurück ins Scanfeld – siehe lib/rental/useScanRouting.js
+  const { focusScan, backToScan } = useScanRouting({ scanRef });
   const closeMenu = () => {
     setMenu(null);
     backToScan();
   };
 
-  /* ---------- Reservierung / Kunde übernehmen ---------- */
-  /**
-   * keep: angefangener Verleih desselben Kunden, in den die Reservierung übernommen wird – er behält seine Nummer
-   * („In Arbeit“), Bruchschutz, Kaution und Zahlart; schon gescannte Artikel wandern auf ihre reservierten Plätze.
-   */
-  const loadReservation = async (rid, keep) => {
-    const r = await api.get(`/reservations/${rid}`);
-    // Personen der Reservierung (Kunde vorne, genau EINE Person trägt is_customer) – siehe personsFromReservation
-    const ps = personsFromReservation(r);
-    if (keep) mergeDraftPersons(ps, keep.persons, r.customer);
-    setNote(null);
-    setS({
-      ...blank(),
-      ...(keep && { id: keep.id, insurance: keep.insurance, deposit: keep.deposit, pay: { method: keep.pay.method, amount: null, given: '' } }),
-      reservation: r,
-      customer: r.customer,
-      // von Hand geänderter Rabatt des angefangenen Verleihs bleibt (gleicher Kunde)
-      discount: keep ? keep.discount : r.customer.discount_percent || 0,
-      start: toInput(new Date() > new Date(r.start_at.replace(' ', 'T')) ? new Date() : r.start_at),
-      end: toInput(r.end_at),
-      notes: r.notes || keep?.notes || '',
-      persons: ps
-    });
-    focusScan();
-  };
-
-  /**
-   * Offene Reservierungen des Kunden bis morgen – verspätete zuerst (der Server sortiert nach Abholung).
-   * Die Liste lässt sich nicht nach Kunde filtern: Suche über den Namen, dann genau dieser Kunde.
-   */
-  const checkReservation = async (c) => {
-    const list = await api.get('/reservations', { q: c.last_name || c.first_name, to: toDateInput(addDays(new Date(), 1)) });
-    const hits = list.filter((r) => r.customer_id === c.id);
-    if (!hits.length) return null;
-    // reservierte Kategorien – F9 fragt nach, wenn genau solche Artikel ohne die Reservierung abgeschlossen würden
-    const full = await api.get(`/reservations/${hits[0].id}`).catch(() => null);
-    return { r: hits[0], more: hits.length - 1, cats: (full?.lines || []).map((l) => l.category_id) };
-  };
-
-  /**
-   * Kunde wählen – auch nach „Wechseln“ oder wenn schon gescannt wurde (dann wird die Kundenperson übernommen, siehe mergeCustomer).
-   * Gehört eine geladene Reservierung einem anderen Kunden: fragen, ob sie mitgeht (z. B. Familie zahlt) oder gelöst wird.
-   */
-  const pickCustomer = async (c) => {
-    if (!c) return set({ customer: null });
-    const cur = sRef.current;
-    const res = cur.reservation;
-    const resOwner = res ? res.customer?.id ?? res.customer_id : null;
-    let dropRes = false;
-    if (res && resOwner !== c.id) {
-      dropRes = !(await confirm({
-        title: `Reservierung ${res.reservation_no}`,
-        message: `Die Reservierung ist auf ${customerName(res.customer) || 'einen anderen Kunden'} gebucht${res.prepaid > 0 ? ` (Anzahlung ${fmtMoney(res.prepaid)})` : ''}. Für ${customerName(c)} übernehmen?`,
-        ok: 'Übernehmen',
-        cancel: 'Nein, lösen'
-      }));
-    }
-    if (c.blocked) toast.warn('Achtung: Kunde ist gesperrt!');
-    // Reservierung bleibt (anderer Kunde zahlt): die Personen der Reservierung sind die Fahrer und bleiben, wie sie sind –
-    // nur trägt keine mehr is_customer (sonst landeten ihre Maße im Stamm des Zahlenden)
-    const keepRes = !!res && resOwner !== c.id && !dropRes;
-    const next = (x) => {
-      if (keepRes) return { persons: x.persons.map((p) => ({ ...p, is_customer: false })), swapped: null };
-      const same = c.id === (x.customer?.id ?? x.prevCustomerId);
-      // Reservierung lösen: ihre offenen Plätze fallen weg, ebenso Personen ohne Artikel (kamen mit der Reservierung)
-      const persons = dropRes ? withoutWanted(x.persons) : x.persons;
-      return mergeCustomer(persons, c, same);
-    };
-    const { swapped } = next(sRef.current); // nur für den Hinweis – der Zustand selbst wird unten aus dem neuesten Stand gebaut
-    set((x) => {
-      const ps = next(x).persons;
-      // Scan-Ziel bleibt bei derselben Person – fällt sie weg (Reservierung gelöst), zielt es auf die erste
-      const k = x.persons[Math.min(x.active, x.persons.length - 1)]?.key;
-      const a = ps.findIndex((p) => p.key === k);
-      return { customer: c, prevCustomerId: null, discount: c.discount_percent || 0, persons: ps, active: a >= 0 ? a : 0, ...(dropRes && { reservation: null }) };
-    });
-    if (swapped) {
-      setNote({
-        tone: 'warn',
-        text: <><b>{swapped.from || 'Person 1'}</b> heißt jetzt <b>{customerName(c)}</b> – Maße aus der Kundenakte übernommen.</>,
-        action: ['Maße prüfen', () => { setEditKey(swapped.key); setNote(null); }]
-      });
-    }
-    focusScan();
-  };
+  const {
+    s, set, categories, returnHour, days, minDays, totals, dinMissing, dinOdd, nameOf, openWanted, dirty, renting, badPeriod, dateBad, setBadDate,
+    blockReason, blockWarn, note, setNote, flash, editKey, setEditKey, resHint, lastVisit, setLastVisit, takeLastVisit, allIds,
+    loadReservation, pickCustomer, takeOver, customerEdited, updatePerson, addArticle, onScan, scanFromField, removeItem, addPerson, removePerson,
+    setDepositAmount, setDays, park, resume, resumeFor, reset, preflight
+  } = useRentalDraft({
+    resumeId,
+    focusScan,
+    // Oberflächenzustand der Maske (nicht Teil des Entwurfs) – beim Parken, Fortsetzen und Verwerfen zurücksetzen
+    onClearUi: () => {
+      setMenu(null);
+      setNotesOpen(false);
+      setAbove([]);
+    },
+    focusNewPerson: () => setTimeout(() => [...document.querySelectorAll('.cart .per-name')].at(-1)?.focus(), 60)
+  });
+  const { customer, start, end, persons, active, discount, insurance, deposit, pay, notes, reservation } = s;
+  const { items, priceOf, badDiscount, subtotal, discountAmt, insuranceFee, total, prepaid, toPay, payAmount, over, cashDeposit, cashDue, showCash, change, depositNoType, depositSuggestion } = totals;
 
   useEffect(() => {
     const rid = params.get('reservation');
@@ -198,293 +94,6 @@ export default function NewRental() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
-  /* ---------- Preise ---------- */
-  const catIds = useMemo(() => [...new Set(persons.flatMap((p) => p.items.map((i) => i.category_id)))], [persons]);
-  const qKey = useDebounced(`${start}|${end}|${catIds.join(',')}`, 150);
-  useEffect(() => {
-    if (!catIds.length) return;
-    api.post('/quote', { category_ids: catIds, start_at: start, end_at: end }).then((r) => setPrices(r.prices));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qKey]);
-
-  /* ---------- Personen & Artikel ---------- */
-  const updatePerson = (idx, patch) => set((x) => ({ persons: x.persons.map((p, i) => (i === idx ? { ...p, ...patch } : p)) }));
-  const allIds = persons.flatMap((p) => p.items.map((i) => i.id));
-  const bump = (id) => setFlash((f) => ({ id, n: (f?.n || 0) + 1 }));
-
-  const addArticle = (a, idx = active) => {
-    if (allIds.includes(a.id)) {
-      beep(300);
-      bump(a.id);
-      const owner = persons.find((p) => p.items.some((i) => i.id === a.id));
-      return setNote({ tone: 'warn', text: <><b>{a.barcode}</b> ist schon erfasst{owner?.name ? ` – bei ${owner.name}` : ''}.</> });
-    }
-    if (a.status !== 'available') {
-      beep(220, 200);
-      const cur = a.current;
-      if (cur?.rental_id) {
-        const who = [cur.first_name, cur.last_name].filter(Boolean).join(' ');
-        return setNote({
-          tone: 'danger',
-          text: <>Artikel <b>{a.barcode}</b> ist an Vertrag <b>{cur.contract_no}</b>{who ? ` (${who})` : ''} verliehen – Rückgabe öffnen?</>,
-          action: ['Rückgabe öffnen', () => nav(`/rueckgabe?vertrag=${cur.rental_id}`)]
-        });
-      }
-      return setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {articleLabel(a) || a.category_name} ist nicht verfügbar: {STATUS[a.status]?.[0] || a.status}</> });
-    }
-    // Hinweis auf die offene Reservierung bleibt stehen, wenn genau eine reservierte Kategorie gescannt wird (dann wird wohl
-    // gerade die Reservierung bedient) – sonst und bei anderen Hinweisen räumt der Scan die Zeile wie bisher ab
-    setNote((n) => (n?.key === 'res' && resHint?.cats?.includes(a.category_id) ? n : null));
-    // Ziel-Person klemmen, reservierter Platz zieht den Artikel zu seiner Person; schon erfasst (Doppelscan) → unverändert
-    set((x) => applyArticle(x, a, idx));
-    bump(a.id);
-    beep(1046);
-  };
-
-  /** idx: Ziel-Person (Scan in ihrem Namens- oder Maßfeld), sonst das gewählte Scan-Ziel */
-  const onScan = async (code, idx) => {
-    try {
-      addArticle(await api.get(`/articles/barcode/${encodeURIComponent(code)}`), idx);
-    } catch (e) {
-      beep(220, 200);
-      setNote({ tone: 'danger', text: e?.message || String(e) });
-    }
-  };
-
-  /** Scan in ein Feld der Kasse (Kaution, Gegeben, Bezahlt, Rabatt): das Feld behält seinen Wert, der Artikel geht ans Scan-Ziel */
-  const scanFromField = (code) => {
-    onScan(code);
-    focusScan();
-  };
-
-  const removeItem = (pi, id) => updatePerson(pi, { items: persons[pi].items.filter((x) => x.id !== id) });
-  const addPerson = () => {
-    if (!customer) return toast.error('Zuerst einen Kunden wählen');
-    setLastVisit(null);
-    set((x) => ({ persons: [...x.persons, newPerson({ name: '' })], active: x.persons.length }));
-    setTimeout(() => [...document.querySelectorAll('.cart .per-name')].at(-1)?.focus(), 60);
-  };
-  /** Person entfernen – sofort, ohne Rückfrage; hatte sie Artikel oder Maße, steht unter dem Scanfeld „Rückgängig“ bereit */
-  const removePerson = (idx) => {
-    const p = persons[idx];
-    if (!p) return;
-    const activeKey = persons[Math.min(active, persons.length - 1)]?.key;
-    set((x) => {
-      const ps = x.persons.filter((y) => y.key !== p.key);
-      const a = ps.findIndex((y) => y.key === activeKey);
-      return { persons: ps, active: a >= 0 ? a : 0 };
-    });
-    if (p.items.length || p.wanted.length || p.height_cm || p.weight_kg || p.sole_length_mm) {
-      const n = p.items.length;
-      setNote({
-        tone: 'warn',
-        text: <><b>{p.name || `Person ${idx + 1}`}</b> entfernt{n ? ` – mit ${n} ${n === 1 ? 'Artikel' : 'Artikeln'}` : ''}.</>,
-        action: ['Rückgängig', () => {
-          set((x) => {
-            const ids = new Set(x.persons.flatMap((y) => y.items.map((i) => i.id)));
-            const back = { ...p, items: p.items.filter((i) => !ids.has(i.id)) };
-            const ps = [...x.persons];
-            ps.splice(Math.min(idx, ps.length), 0, back);
-            return { persons: ps, active: Math.min(idx, ps.length - 1) };
-          });
-          setNote(null);
-          focusScan();
-        }]
-      });
-    }
-    focusScan();
-  };
-
-  /* ---------- Summen ---------- */
-  // genau wie der Server rechnen (Cent je Preis, Bruchschutz vom ungerundeten Rabatt) – siehe rentalTotals in lib/rental/money.js
-  const totals = rentalTotals({ persons, prices, discount, insurance, insurancePercent: settings.insurance_percent, reservation, pay, deposit, categories, catDiscount: s.catDiscount });
-  const { items, priceOf, badDiscount, subtotal, discountAmt, insuranceFee, total, prepaid, toPay, payAmount, over, cashDeposit, cashDue, showCash, change, depositNoType, depositSuggestion } = totals;
-  const dinMissing = persons.filter((p) => p.items.some((i) => i.needs_din) && dinOf(p).din == null);
-  // Z-Wert aus unplausiblen Maßen gerechnet (8,4 kg, Jahrgang 1033 …) – von Hand eingetragener Z-Wert hebt die Prüfung auf
-  const dinOdd = persons.filter((p) => p.items.some((i) => i.needs_din) && !p.din_manual && dinOf(p).din != null && oddOf(p).length);
-  const nameOf = (p) => p.name || `Person ${persons.indexOf(p) + 1}`;
-  // offene Reservierung des Kunden, Abholzeit erreicht, und reservierte Kategorien liegen im Warenkorb → F9 fragt nach
-  const resDue = !!resHint && !reservation && new Date(resHint.r.start_at.replace(' ', 'T')) <= new Date() && items.some((it) => resHint.cats?.includes(it.category_id));
-  const openWanted = persons.reduce((n, p) => n + p.wanted.length, 0);
-  const dirty = !!customer || items.length > 0;
-  const renting = !!customer || persons.length > 0 || !!reservation;
-  // gleiche Prüfung wie der Server (Rückgabe nicht vor Ausgabe) – hier nur sichtbar gemacht, statt erst beim Abschließen zu scheitern
-  const badPeriod = !!(start && end && end < start);
-  // Datum im Zeitraum-Feld unlesbar (z. B. 31.02.): sperrt, bis es korrigiert oder das Feld geschlossen ist (dann gilt sichtbar der alte Wert)
-  const [badDate, setBadDate] = useState({});
-  const dateBad = !!(badDate.start || badDate.end);
-  // EIN Grund für Knopf UND F9 – beide sperren gleich
-  const block = { customer, itemCount: items.length, dateBad, badPeriod, badDiscount, depositNoType };
-  const blockReason = blockReasonOf(block);
-  // gelb statt grau: Sperre wegen einer Eingabe (nicht wegen eines fehlenden Schritts)
-  const blockWarn = blockWarnOf(block);
-
-  /** Kautionsbetrag setzen – mit Betrag ist die Art „Bar“ vorbelegt (sonst fehlte die Bar-Kaution in der Kasse); eine gewählte Art bleibt */
-  const setDepositAmount = (v) => set((x) => depositAmountPatch(x.deposit, v));
-
-  // „Jetzt bezahlt“ von Hand eingetragen, dann sinkt der Betrag (Rabatt, Artikel weg, Bruchschutz aus): Betrag folgt wieder
-  // dem zu zahlenden, statt still ein Guthaben zu buchen; Teilzahlungen darunter bleiben
-  const prevToPay = useRef(toPay);
-  useEffect(() => {
-    const was = prevToPay.current;
-    prevToPay.current = toPay;
-    if (toPay < was && pay.amount != null && parseNum(pay.amount) > toPay + 0.009) set((x) => ({ pay: { ...x.pay, amount: null } }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toPay]);
-
-  /* ---------- In Arbeit: angefangener Verleih bleibt beim Maskenwechsel erhalten ---------- */
-  useEffect(() => {
-    if (dirty) putDraft(s.id, { s, prices });
-    else dropDraft(s.id);
-  }, [dirty, s, prices]);
-  useEffect(() => {
-    setActiveDraft(renting ? s.id : null);
-  }, [renting, s.id]);
-  useEffect(() => () => setActiveDraft(null), []);
-
-  /** Oberflächenzustand eines Verleihs zurücksetzen (nicht Teil des Entwurfs) */
-  const clearUi = () => {
-    setMenu(null);
-    setNote(null);
-    setEditKey(null);
-    setNotesOpen(false);
-    setFlash(null);
-    setLastVisit(null);
-    setAbove([]);
-  };
-  /** zur Seite legen: bleibt unter „In Arbeit“, die Theke ist frei für den nächsten Kunden */
-  const park = () => {
-    if (dirty) toast.info(`Verleih${customer ? ` für ${customerName(customer)}` : ''} liegt unter „In Arbeit“`);
-    clearUi();
-    setS(blank());
-    setPrices({});
-  };
-  const resume = (id) => {
-    const d = getDraft(id);
-    if (!d) return;
-    clearUi();
-    setS(d.s);
-    setPrices(d.prices);
-    focusScan();
-  };
-  /** Kunde/Reservierung hat schon einen Verleih in Arbeit → diesen fortsetzen statt einen zweiten zu beginnen */
-  const resumeFor = (match) => {
-    const d = findDraft(match);
-    if (!d) return false;
-    resume(d.id);
-    toast.info(`Verleih in Arbeit für ${customerName(d.s.customer) || 'Kunde'} fortgesetzt`);
-    return true;
-  };
-
-  /* ---------- Kunde mit offener Reservierung: anbieten, sie zu übernehmen, statt daneben einen zweiten Verleih zu beginnen ---------- */
-  /** Reservierung in diesen Verleih übernehmen – liegt sie schon „In Arbeit“, dort weitermachen */
-  const takeOver = (rid) => {
-    if (findDraft((x) => x.reservation?.id === rid)) {
-      // leerer Verleih (nur Kunde gewählt) braucht nicht unter „In Arbeit“ liegen zu bleiben – mit Artikeln bleibt er dort
-      if (!items.length) dropDraft(s.id);
-      resumeFor((x) => x.reservation?.id === rid);
-      if (items.length) toast.info(`Bisheriger Verleih${customer ? ` für ${customerName(customer)}` : ''} liegt unter „In Arbeit“`);
-      return;
-    }
-    return loadReservation(rid, s).catch(toast.error);
-  };
-  // der Hinweis unter dem Scanfeld ruft immer die aktuelle Fassung auf (sonst gälten die Artikel zum Zeitpunkt der Anzeige)
-  const takeOverRef = useRef(takeOver);
-  takeOverRef.current = takeOver;
-  const custId = customer?.id;
-  const resId = reservation?.id;
-  useEffect(() => {
-    setResHint(null);
-    setNote((n) => (n?.key === 'res' ? null : n));
-    if (!custId || resId) return;
-    let live = true;
-    checkReservation(customer).then((hit) => {
-      if (!live || !hit) return;
-      const { r, more } = hit;
-      const at = r.start_at.replace(' ', 'T');
-      setResHint(hit);
-      // ein Scan-Hinweis, der schon dasteht, hat Vorrang
-      setNote((n) => n || {
-        key: 'res',
-        tone: 'warn',
-        text: <>{customerName(r)} hat Reservierung <b>{r.reservation_no}</b> · Abholung {dayLabel(at)} {fmtTime(at)}{new Date(at) < new Date() ? ' (verspätet)' : ''} · {r.summary || `${r.qty} Artikel`}{more ? ` · +${more} weitere` : ''}</>,
-        action: ['Reservierung übernehmen', () => takeOverRef.current(r.id)]
-      });
-    }, () => {});
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [custId, resId]);
-
-  /* ---------- Kundenstamm geändert (Kundenakte, andere Kasse): Körperdaten in die Person des Kunden übernehmen ---------- */
-  /**
-   * Gleicht den Kunden des Verleihs mit dem frischen Stamm ab (wie nach „Bearbeiten“, siehe customerEdited): nur Felder, die
-   * sich im Stamm geändert haben, gehen in die Person des Kunden – im Verleih von Hand geänderte Maße und ein Z-Wert von Hand
-   * bleiben. Ergebnis für den Hinweis: { key, name, texts } oder null (nichts an der Person geändert).
-   */
-  const syncCustomer = (c) => {
-    const cur = sRef.current;
-    const old = cur.customer;
-    if (!c || !old || old.id !== c.id) return null;
-    if (Object.keys(c).every((k) => String(c[k] ?? '') === String(old[k] ?? ''))) return null; // unverändert
-    const before = personFromCustomer(old);
-    const after = personFromCustomer(c);
-    const p = cur.persons.find((x) => x.is_customer);
-    const changed = CARD_FIELDS.filter((k) => String(after[k] ?? '') !== String(before[k] ?? '') && p && String(p[k] ?? '') !== String(after[k] ?? ''));
-    customerEdited({ ...old, ...c });
-    return changed.length ? { key: p.key, name: after.name || p.name, texts: changed.map((k) => cardText(k, after[k])) } : null;
-  };
-  /** Hinweis unter dem Scanfeld: was aus der Akte übernommen wurde – „Maße prüfen“ klappt die Maße der Person auf */
-  const showSynced = (r) =>
-    r &&
-    setNote({
-      tone: 'warn',
-      text: <><b>{r.name}</b>: Kundenakte geändert – übernommen: <b>{r.texts.join(' · ')}</b>.</>,
-      action: ['Maße prüfen', () => { setEditKey(r.key); setNote(null); }]
-    });
-  /** Stamm frisch lesen und abgleichen – nur, solange noch derselbe Verleih mit demselben Kunden offen ist */
-  const refreshCustomer = () => {
-    const { id: sid, customer: c } = sRef.current;
-    if (!c?.id) return;
-    freshCustomer(c.id).then((fresh) => {
-      const cur = sRef.current;
-      if (cur.id === sid && cur.customer?.id === fresh.id) showSynced(syncCustomer(fresh));
-    }, () => {});
-  };
-  // Verleih fortgesetzt (Chip „In Arbeit“, Fortsetzen, z. B. nach Änderung in der Kundenakte) oder Kunde gewählt
-  useEffect(() => {
-    if (custId) refreshCustomer();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.id, custId]);
-  // Änderung an einer anderen Kasse (oder in einem anderen Fenster)
-  useLive(['customers'], refreshCustomer);
-
-  /* ---------- Familie: Mitfahrer aus dem letzten Vertrag anbieten (ein Klick statt Name + Maße neu eintippen) ---------- */
-  useEffect(() => {
-    setLastVisit(null);
-    if (!custId || resId) return;
-    let live = true;
-    (async () => {
-      const full = await api.get(`/customers/${custId}`);
-      const last = (full.rentals || []).find((r) => r.status !== 'cancelled' && r.id);
-      if (!last) return;
-      const r = await api.get(`/rentals/${last.id}`);
-      // ohne den Kunden selbst (auch nicht als „Person 1“ an erster Stelle) und nur Personen, die damals etwas hatten
-      const others = lastVisitPersons(r, full);
-      if (!live || !others.length) return;
-      // ältere Verträge (über 30 Tage): Kinder wachsen – nur Name, Jahrgang und Fahrkönnen, Maße neu fragen („Z-Wert fehlt“ bleibt)
-      const at = new Date(String(r.start_at).replace(' ', 'T'));
-      setLastVisit({ cid: custId, date: at, persons: others, old: Date.now() - at.getTime() > 30 * 86400000 });
-    })().catch(() => {});
-    return () => { live = false; };
-  }, [custId, resId]);
-  const takeLastVisit = () => {
-    const lv = lastVisit;
-    if (!lv) return;
-    setLastVisit(null);
-    set((x) => takeLastVisitPersons(x.persons, lv));
-    focusScan();
-  };
-
   // Menüzeile: „Theke“/F2 legt einen offenen Verleih zur Seite, der „In Arbeit“-Chip setzt einen fort
   useEffect(() => {
     const st = loc.state;
@@ -495,67 +104,6 @@ export default function NewRental() {
     else if (st?.home && renting) park();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.key]);
-
-  const reset = async (ask = true) => {
-    // Rückfrage mit Fokus auf „Abbrechen“ (danger): ein Enter oder Scanner-Enter verwirft nichts, danach scannt man weiter
-    if (ask && dirty && !(await confirm({ title: 'Verleih verwerfen?', message: 'Alle erfassten Personen und Artikel dieses Verleihs gehen verloren.', ok: 'Verwerfen', danger: true }))) return focusScan();
-    dropDraft(s.id);
-    clearUi();
-    setS(blank());
-    setPrices({});
-  };
-
-  /** Reservierung vom Verleih lösen: offene Plätze und Personen ohne Artikel fallen weg, der Betrag folgt wieder dem zu Zahlenden */
-  const dropReservation = () => set(withoutReservation);
-
-  /**
-   * Reservierung vor dem Speichern beim Server nachprüfen – der Entwurf hält sie seit dem Laden (geparkt, zweite Kasse, inzwischen
-   * storniert). true = so abschließen. Schon abgeholt (oder gelöscht): Reservierung lösen, die Anzahlung wird hier nicht noch
-   * einmal angerechnet; storniert / nicht erschienen: nachfragen. Nach einer Änderung rechnet die Kasse neu – abgeschlossen wird
-   * erst mit einem neuen F9, nie still mit einem anderen Betrag.
-   */
-  const reservationOk = async () => {
-    const res = reservation;
-    const no = res.reservation_no;
-    let fresh;
-    try {
-      fresh = await api.get(`/reservations/${res.id}`);
-    } catch (e) {
-      if (e?.status !== 404) return true; // Server nicht erreichbar: das Speichern meldet den Fehler selbst
-      fresh = null;
-    }
-    if (!fresh || fresh.status === 'picked_up') {
-      const other = fresh?.rental_id ? await api.get(`/rentals/${fresh.rental_id}`).catch(() => null) : null;
-      dropReservation();
-      setNote({
-        tone: 'warn',
-        text: <>Reservierung <b>{no}</b> wurde inzwischen {fresh ? <>abgeholt{other?.contract_no ? <> (Vertrag <b>{other.contract_no}</b>)</> : null}</> : 'gelöscht'} – eine Anzahlung wird hier nicht mehr abgezogen. Betrag prüfen, dann <b>F9</b>.</>
-      });
-      return false;
-    }
-    if (fresh.status !== 'open' && fresh.status !== 'confirmed') {
-      const v = await confirm({
-        title: `Reservierung ${no}`,
-        message: `Die Reservierung wurde ${fresh.status === 'no_show' ? 'als „nicht erschienen“ abgelegt' : 'storniert'}${fresh.prepaid > 0 ? ` (Anzahlung ${fmtMoney(fresh.prepaid)})` : ''}. Trotzdem damit abholen?`,
-        ok: 'Damit abholen',
-        alt: 'Ohne Reservierung',
-        cancel: 'Zurück',
-        focusCancel: true
-      });
-      if (v === true) return true;
-      if (v === 'alt') {
-        dropReservation();
-        setNote({ tone: 'warn', text: <>Reservierung <b>{no}</b> gelöst{fresh.prepaid > 0 ? ' – die Anzahlung wird nicht abgezogen' : ''}. Betrag prüfen, dann <b>F9</b>.</> });
-      }
-      return false;
-    }
-    if (round2(Number(fresh.prepaid) || 0) !== round2(Number(res.prepaid) || 0)) {
-      set((x) => ({ reservation: x.reservation && { ...x.reservation, prepaid: fresh.prepaid }, pay: { ...x.pay, amount: null } }));
-      setNote({ tone: 'warn', text: <>Anzahlung der Reservierung <b>{no}</b> ist jetzt {fmtMoney(fresh.prepaid)} – Betrag prüfen, dann <b>F9</b>.</> });
-      return false;
-    }
-    return true;
-  };
 
   // F9 läuft nur einmal gleichzeitig: zwischen den Rückfragen und dem Speichern liegen Abfragen beim Server (Kunde, Reservierung)
   const saving = useRef(false);
@@ -569,76 +117,9 @@ export default function NewRental() {
     }
   };
 
+  /** Prüfungen und Rückfragen (preflight), dann speichern und drucken – Body aus dem Stand dieses Renders */
   const save = async () => {
-    if (!customer) return toast.error('Bitte zuerst einen Kunden wählen');
-    if (!items.length) return toast.error('Noch keine Artikel erfasst');
-    if (blockReason) return toast.error(blockReason);
-    // Kunde holt seine fällige Reservierung ab (Abholzeit erreicht, reservierte Kategorien im Warenkorb), sie ist aber nicht
-    // übernommen: sonst entstünde ein zweiter Vertrag daneben und die Reservierung bliebe offen. „Übernehmen“ führt nur
-    // zurück in den Warenkorb (Zeitraum und Personen prüfen, dann F9) – nie still abschließen; Esc = Zurück.
-    if (resDue) {
-      const at = resHint.r.start_at.replace(' ', 'T');
-      const v = await confirm({
-        title: `Reservierung ${resHint.r.reservation_no}`,
-        message: `${customerName(customer)} hat ${resHint.r.summary || 'Artikel'} reserviert (Abholung ${dayLabel(at)} ${fmtTime(at)}). Mit diesem Verleih abholen? Ohne Übernahme bleibt die Reservierung offen und belegt weiter Artikel.`,
-        ok: 'Reservierung übernehmen',
-        alt: 'Ohne Reservierung abschließen',
-        cancel: 'Zurück'
-      });
-      if (v === true) {
-        const no = resHint.r.reservation_no;
-        await takeOverRef.current(resHint.r.id);
-        setNote({ tone: 'warn', text: <>Reservierung <b>{no}</b> übernommen – Zeitraum und Personen prüfen, dann <b>F9</b>.</> });
-        return;
-      }
-      if (v !== 'alt') return focusScan();
-    }
-    if (dinMissing.length && !(await confirm({ title: 'Z-Wert fehlt', message: `Für ${dinMissing.map(nameOf).join(', ')} ist kein Z-Wert eingetragen. Trotzdem abschließen und drucken?`, ok: 'Trotzdem' }))) return;
-    // Z-Wert aus unplausiblen Maßen: Standard (Enter/Esc) ist Korrigieren – der Z-Wert wird gedruckt und an der Bindung eingestellt
-    if (dinOdd.length) {
-      const go = await confirm({
-        title: 'Maße prüfen',
-        message: `${dinOdd.map((p) => `${nameOf(p)}: ${oddOf(p).map((o) => o.text).join(', ')}`).join(' · ')} – ungewöhnlich, der Z-Wert wäre damit falsch. Trotzdem abschließen und drucken?`,
-        ok: 'Trotzdem',
-        cancel: 'Korrigieren',
-        focusCancel: true
-      });
-      if (!go) {
-        setEditKey(dinOdd[0].key);
-        return;
-      }
-    }
-    // unplausibel hohe Kaution (z. B. Scan oder Tippfehler im Betrag): nur nachfragen, nicht sperren – Enter/Esc = Korrigieren
-    const depNum = parseNum(deposit.amount);
-    if (depNum > 5000) {
-      const ok = await confirm({ title: 'Kaution prüfen', message: `Kaution ${fmtMoney(depNum)} – stimmt das?`, ok: 'Stimmt', cancel: 'Korrigieren', focusCancel: true });
-      if (!ok) {
-        setTimeout(() => document.querySelector('[aria-label="Kaution Betrag"]')?.focus(), 80);
-        return;
-      }
-    }
-    // mehr bezahlt als zu zahlen: Standard (Enter/Esc) ist Korrigieren – Guthaben nur bewusst
-    if (over > 0.009) {
-      const asCredit = await confirm({
-        title: 'Mehr als zu zahlen',
-        message: `Eingetragen sind ${fmtMoney(payAmount)}, zu zahlen ${fmtMoney(toPay)}. Die ${fmtMoney(over)} mehr als Guthaben des Kunden buchen?`,
-        ok: 'Als Guthaben buchen',
-        cancel: `Auf ${fmtMoney(toPay)} korrigieren`,
-        danger: true
-      });
-      if (!asCredit) {
-        set((x) => ({ pay: { ...x.pay, amount: null } }));
-        return focusScan();
-      }
-    }
-    // Stand beim Server unmittelbar vor dem Speichern: hat sich etwas geändert, zeigt die Theke es – abgeschlossen wird erst mit
-    // einem neuen F9. Kundenstamm geändert (Kundenakte, andere Kasse): sonst schriebe F9 die alten Maße in den Stamm zurück.
-    const synced = await freshCustomer(customer.id).then(syncCustomer, () => null);
-    if (synced) {
-      showSynced(synced);
-      return focusScan();
-    }
-    if (reservation && !(await reservationOk())) return focusScan();
+    if (!(await preflight())) return;
     setBusy(true);
     try {
       // Body exakt wie bisher (alle Personenfelder, Z-Wert, Handpreise) – siehe rentalPayload in lib/rental/money.js
@@ -660,10 +141,6 @@ export default function NewRental() {
     F11: { label: 'Artikel ohne Barcode', fn: () => setPicker({ idx: active, cat: '' }) },
     F12: { label: 'Verleih verwerfen', fn: () => reset(), disabled: !dirty }
   });
-
-  /** n Miettage – nie kürzer als bis zur frühesten Rückgabe (abends ausgegeben: frühestens morgen) */
-  const setDays = (n) =>
-    set((x) => ({ end: toInput(addDays(x.start, Math.max(n, daysBetween(x.start, firstReturn(x.start, returnHour))) - 1, returnHour)) }));
 
   // gescannte/getroffene Position sichtbar machen (rein optisch: nur scrollen, keine Daten)
   useEffect(() => {
@@ -720,39 +197,8 @@ export default function NewRental() {
     }
   };
 
-  /* ---------- Scanner nach einem Mausklick: Tasten ohne Eingabefeld gehen ins Scanfeld ---------- */
-  // Nach einem Klick auf Knopf, Schalter oder Zeile hat kein Eingabefeld den Fokus: ein Scan ginge still verloren, und das
-  // Scanner-Enter löste den Knopf noch einmal aus (Tage + → ein Tag mehr). Ein druckbares Zeichen holt deshalb den Fokus ins
-  // Scanfeld – der Browser schreibt es dann schon dort hinein, ebenso die folgenden Zeichen und das Enter. Leertaste, Enter,
-  // Pfeile und Entf allein bleiben, wo sie sind (Schalter, Knöpfe, Artikelzeile: Enter = Preis, Entf = entfernen).
-  // In einer Auswahlliste (Art der Kaution, Scan-Ziel) erkennt die Scanner-Prüfung den Scan am Enter.
-  const selGuard = useScanGuard();
-  const onScanRef = useRef(onScan);
-  onScanRef.current = onScan;
-  useEffect(() => {
-    if (!renting) return;
-    const h = (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !scanRef.current) return;
-      if (document.querySelector('.modal-backdrop, .palette')) return;
-      const a = document.activeElement;
-      if (a?.tagName === 'SELECT') {
-        const hit = selGuard(e);
-        if (hit) {
-          e.preventDefault();
-          e.stopPropagation();
-          onScanRef.current(hit.code);
-          focusScan();
-        }
-        return;
-      }
-      if (isTypingField(a) || e.key.length !== 1 || e.key === ' ') return;
-      setMenu(null);
-      scanRef.current.focus();
-    };
-    window.addEventListener('keydown', h, true);
-    return () => window.removeEventListener('keydown', h, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [renting]);
+  /* ---------- Scanner nach einem Mausklick: Tasten ohne Eingabefeld gehen ins Scanfeld (Auswahllisten: Scan am Enter) ---------- */
+  useScanCapture({ scanRef, enabled: renting, onScan, onType: () => setMenu(null), focusScan });
 
   /* ---------- Theke: Startzustand (Suche + heutiger Tag) ---------- */
 
@@ -771,19 +217,6 @@ export default function NewRental() {
     toast.warn(`${a.barcode} · ${articleLabel(a) || a.category_name}: ${STATUS[a.status]?.[0] || a.status}`);
   };
   const openNewCustomer = (term) => setNewCustomer(newCustomerFrom(term));
-
-  /**
-   * Kunde im Verleih bearbeitet: was sich im Dialog geändert hat (Name, Jahrgang, Maße, Fahrkönnen), übernimmt die Person des
-   * Kunden – sonst stünden Personenzeile und Z-Wert auf den alten Werten, und F9 schriebe sie wieder in den Stamm zurück.
-   * Nur geänderte Felder: in der Personenzeile von Hand geänderte Maße und ein Z-Wert von Hand bleiben.
-   */
-  const customerEdited = (c) =>
-    set((x) => {
-      const before = personFromCustomer(x.customer || {});
-      const after = personFromCustomer(c);
-      const patch = Object.fromEntries(CARD_FIELDS.filter((k) => String(after[k] ?? '') !== String(before[k] ?? '')).map((k) => [k, after[k]]));
-      return { customer: c, persons: x.persons.map((p) => (p.is_customer ? { ...p, ...patch } : p)) };
-    });
 
   // Titel der Artikel-Auswahl: für wen gebucht wird (der Hintergrund ist dabei unscharf)
   const pickerFor = (() => {
