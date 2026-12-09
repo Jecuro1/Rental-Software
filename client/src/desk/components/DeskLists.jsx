@@ -82,7 +82,7 @@ export function ReservationListDialog({ open, onClose, customer, onTake, onScan 
       className="dk-list-dlg"
       footer={
         <>
-          <span className="dk-list-hint">↑↓ wählen · Enter übernimmt · Doppelklick</span>
+          <span className="dk-list-hint">↑↓ wählen · Enter oder Doppelklick übernimmt</span>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Abbrechen</button>
           <button type="button" className="btn btn-primary" disabled={!list[cur]} onClick={() => list[cur] && onTake(list[cur])}>Übernehmen</button>
         </>

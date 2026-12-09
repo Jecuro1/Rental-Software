@@ -73,6 +73,15 @@ const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const short = (v) => toDate(v).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' });
 /** Fälligkeit in Rückfragen: „06.12. 17:00, überfällig“ */
 const fmtDue = (v) => `${short(v)} ${fmtTime(v)}${toDate(v) < new Date() ? ', überfällig' : ''}`;
+/** Rückfrage-Inhalt: Gründe als Aufzählung (DESIGN 2.13), danach ein erklärender Satz */
+const reasonsBody = (reasons, tail) => (
+  <>
+    <ul className="dk-confirm-list dk-reasons">
+      {reasons.map((r) => <li key={r.key}>{cap(r.text)}</li>)}
+    </ul>
+    <p>{tail}</p>
+  </>
+);
 /** zuletzt an diesem Platz gespeicherter Vertrag (Verleihschein/Duplikat/Rechnung im Leerzustand) – überlebt Seitenwechsel */
 let lastSavedRental = null;
 
@@ -470,7 +479,7 @@ export default function Desk() {
         const take = cur.persons.some((p) => p.items.length) && !cur.reservation && !info.changed.length && !info.isNew;
         const v = await confirm({
           title: `Vorgang für ${who} offen`,
-          message: `${reasons.map((r) => r.text).join(' · ')}. Der Vorgang bleibt unter „In Arbeit“, wenn Sie parken.`,
+          message: reasonsBody(reasons, 'Der Vorgang bleibt unter „In Arbeit“, wenn Sie parken.'),
           ok: 'Parken und wechseln',
           ...(take && { alt: 'Positionen mitnehmen' }),
           cancel: 'Zurück'
@@ -530,7 +539,7 @@ export default function Desk() {
     if (other.length) {
       const v = await confirm({
         title: 'Verleih verwerfen?',
-        message: `${reasons.map((r) => r.text).join(' · ')} – geht beim Verwerfen verloren. Parken legt den Vorgang unter „In Arbeit“.`,
+        message: reasonsBody(reasons, 'Das geht beim Verwerfen verloren. Parken legt den Vorgang unter „In Arbeit“.'),
         ok: 'Verwerfen',
         alt: 'Parken',
         cancel: 'Zurück',
@@ -583,7 +592,7 @@ export default function Desk() {
     if (cur.customer && cur.customer.id !== owner && dirtyReasons(cur).length) {
       const v = await confirm({
         title: `Vorgang für ${customerName(cur.customer)} offen`,
-        message: `${dirtyReasons(cur).map((x) => x.text).join(' · ')}. Der Vorgang bleibt unter „In Arbeit“, wenn Sie parken.`,
+        message: reasonsBody(dirtyReasons(cur), 'Der Vorgang bleibt unter „In Arbeit“, wenn Sie parken.'),
         ok: 'Parken und wechseln',
         cancel: 'Zurück'
       });
@@ -1453,7 +1462,13 @@ export default function Desk() {
 
   /** Werkzeug „Verwerfen“: Rückfrage „Verleih verwerfen?“ (Verwerfen / Abbrechen), Kundendaten-Änderungen inklusive */
   const discardFlow = async () => {
-    const ok = await confirm({ title: 'Verleih verwerfen?', message: `${dirtyReasons(dRef.current.sRef.current, custInfo()).map((r) => r.text).join(' · ') || 'Der Vorgang'} – geht beim Verwerfen verloren.`, ok: 'Verwerfen', danger: true });
+    const reasons = dirtyReasons(dRef.current.sRef.current, custInfo());
+    const ok = await confirm({
+      title: 'Verleih verwerfen?',
+      message: reasons.length ? reasonsBody(reasons, 'Das geht beim Verwerfen verloren.') : 'Der Vorgang geht beim Verwerfen verloren.',
+      ok: 'Verwerfen',
+      danger: true
+    });
     if (!ok) return focusScan();
     await dRef.current.reset(false);
     custRef.current.reset();

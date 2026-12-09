@@ -215,7 +215,11 @@ const focusables = (root) =>
  * className / backClassName: Zusatzklassen für Dialog und Hintergrund (z. B. Kassieren als rechtes Seitenpanel
  * .dk-sheet / .dk-sheet-back) – Verhalten (Fokus, Esc, Tab-Schleife, inert) bleibt gleich.
  */
-export function Modal({ open, onClose, title, children, footer, width = 560, className = '', backClassName = '' }) {
+/**
+ * Dialog. tone="danger": rundes Gefahr-Symbol vor dem Titel (Rückfragen zu Verwerfen, Storno, fremdem Artikel) – der Titel
+ * bleibt Text, damit der Dialog weiter seinen Namen (aria-label) hat.
+ */
+export function Modal({ open, onClose, title, children, footer, width = 560, className = '', backClassName = '', tone }) {
   const close = useRef(onClose);
   close.current = onClose;
   const backRef = useRef(null);
@@ -298,6 +302,11 @@ export function Modal({ open, onClose, title, children, footer, width = 560, cla
     <div ref={backRef} className={`modal-backdrop ${backClassName}`} onMouseDown={(e) => e.target === e.currentTarget && performance.now() - openedAt.current > 450 && onClose?.()}>
       <div ref={boxRef} className={`modal ${className}`} style={{ maxWidth: width }} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1}>
         <header className="modal-head">
+          {tone === 'danger' && (
+            <span className="modal-ico modal-ico-danger" aria-hidden="true">
+              <AlertTriangle size={18} />
+            </span>
+          )}
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Schließen">
             <X size={18} />
@@ -552,7 +561,8 @@ const ConfirmCtx = createContext(async () => false);
  * altDanger: die dritte Wahl ist die gefährliche (roter Knopf, z. B. „Verwerfen“) – Fokus dann auf „Abbrechen“.
  * danger: roter Knopf und Fokus auf „Abbrechen“ – ein Enter (auch vom Scanner) bestätigt nie etwas Zerstörerisches.
  * focusCancel: Fokus auf „Abbrechen“ bei normalem Knopf (nicht rückgängig zu machen, aber nicht „gefährlich“).
- * message: Text oder eigener Inhalt (z. B. Liste).
+ * message: Text oder eigener Inhalt (z. B. Liste); mit eigenem Inhalt ist der Dialog breiter (600 statt 520 px).
+ * danger zeigt zusätzlich das Gefahr-Symbol vor dem Titel; width: eigene Breite.
  * Nach dem Schließen bekommt das vorher fokussierte Feld (z. B. das Scanfeld) den Fokus zurück, falls er sonst ins Leere fiele.
  */
 export function ConfirmProvider({ children }) {
@@ -583,7 +593,8 @@ export function ConfirmProvider({ children }) {
         open={!!state}
         onClose={() => close(false)}
         title={state?.title || 'Bitte bestätigen'}
-        width={state?.alt ? 560 : 440}
+        tone={state?.danger ? 'danger' : undefined}
+        width={state?.width || (state?.message && typeof state.message !== 'string' ? 600 : state?.alt ? 560 : 520)}
         footer={
           <>
             <Button variant="ghost" onClick={() => close(false)} autoFocus={!!(state?.danger || state?.focusCancel || state?.altDanger)}>{state?.cancel || 'Abbrechen'}</Button>

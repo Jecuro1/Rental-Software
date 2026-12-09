@@ -131,7 +131,7 @@ test('Texte: Ergebniszeile, Rennen, Fall d, fremde Verträge eines Kunden', asyn
   assert.equal(returnLine({ barcode: '1005', category_name: 'Ski Premium' }, r, 96), '↩ 1005 Ski Premium zurück · V-2026-000003 (Verspätung € 96,00)');
   assert.equal(returnLine({ barcode: '1005', category_name: 'Ski Premium' }, r, 0), '↩ 1005 Ski Premium zurück · V-2026-000003');
   assert.equal(mismatchText('1005', r, 'V-2026-000001'), 'ACHTUNG: 1005 wurde bei V-2026-000003 (Max Müller) zurückgebucht, nicht bei V-2026-000001 – bitte prüfen');
-  assert.equal(foreignReturnText('1001', r), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: 1 Artikel · Noch €\u00a018,00 offen');
-  assert.equal(foreignReturnText('1001', { ...r, items: [it(1, { returned_at: 'x' })] }), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: Noch € 18,00 offen');
+  assert.equal(foreignReturnText('1001', r), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: 1 Artikel · €\u00a018,00');
+  assert.equal(foreignReturnText('1001', { ...r, items: [it(1, { returned_at: 'x' })] }), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: € 18,00');
   assert.deepEqual(foreignOf(new Map([[3, r], [4, { id: 4, customer_id: 5 }]]), 9), [3]);
 });

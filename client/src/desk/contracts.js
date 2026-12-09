@@ -167,7 +167,8 @@ export const mismatchText = (barcode, r, expectedNo) =>
 /** Hinweis nach Fall d (§4.3): „1001 gehörte zu Max Müller (V-…) – zurückgebucht. Dort offen: …“ */
 export function foreignReturnText(barcode, r) {
   const n = openItems(r).length;
-  const left = [...(n ? [`${n} Artikel`] : []), ...leaveParts(r)];
+  // „Noch € x offen“ → „€ x“: das „offen“ steht schon im Vorsatz „Dort offen:“
+  const left = [...(n ? [`${n} Artikel`] : []), ...leaveParts(r).map((t) => t.replace(/^Noch (.+) offen$/, '$1'))];
   return `${barcode} gehörte zu ${ownerName(r)} (${r.contract_no}) – zurückgebucht.${left.length ? ` Dort offen: ${left.join(' · ')}` : ''}`;
 }
 

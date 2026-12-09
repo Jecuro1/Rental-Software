@@ -580,6 +580,10 @@ b.c2-main { font-weight: 600; }
 .modal:focus, .modal:focus-visible { outline: none; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 24px 6px; }
 .modal-head h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
+/* Gefahr-Rückfrage: rundes Symbolfeld vor dem Titel (DESIGN 2.13) */
+.modal-ico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
+.modal-ico-danger { background: var(--danger-soft); color: var(--danger); }
+.modal-ico + h2 { flex: 1; min-width: 0; }
 /* zu hohe Dialoge scrollen innen – mit Fade am Schnittrand (wie .scroll-fade) */
 .modal-body { padding: 14px 24px 22px; overflow: auto; min-height: 0; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t), #000 calc(100% - var(--fade-b)), transparent); mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t), #000 calc(100% - var(--fade-b)), transparent); }
 .modal-body > p { color: var(--text-2); font-size: 15px; }
@@ -1852,7 +1856,8 @@ p.set-note { margin-top: 16px; }
 .app:has(.dk) .avatar-btn { width: 34px; height: 34px; font-size: 13px; }
 .app:has(.dk) .workspace { padding: 0; overflow: hidden; }
 .app:has(.dk) .conn { display: none; }
-.app:has(.dk) .toasts { bottom: calc(var(--dk-bar-h, 84px) + var(--dk-status-h, 28px) + 16px); }
+/* .toasts liegt neben .app (ToastProvider in main.jsx), nicht darin – daher body:has() und feste Werte */
+body:has(.dk) .toasts { bottom: calc(84px + 28px + 16px); }
 
 .dk-card { background: var(--surface); border-radius: var(--dk-r-card); box-shadow: var(--shadow-sm); min-width: 0; }
 .dk-sp { flex: 1; min-width: 0; }
@@ -2307,7 +2312,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-sum-v[data-credit] output, .dk-sum-v[data-credit] .dk-cur { color: var(--ok); }
 /* Rückfragen/Dialoge des Schirms */
 .dk-held { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
-.dk-confirm-list { margin: 6px 0 10px; padding-left: 18px; max-height: 240px; overflow: auto; font-variant-numeric: tabular-nums; }
+.dk-confirm-list { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 4px; padding: 0; list-style: none; max-height: 240px; overflow: auto; font-variant-numeric: tabular-nums; }
+/* Aufzählung mit 6-px-Punkten (DESIGN 2.13) */
+.dk-confirm-list li { position: relative; padding-left: 16px; }
+.dk-confirm-list li::before { content: ''; position: absolute; left: 2px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .dk-din-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .dk-din-own { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; }
 .dk-din-v b { font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -2528,7 +2536,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .app:has(.dk) .tb-search, .app:has(.dk) .tb-draft { height: 32px; }
   .app:has(.dk) .avatar-btn { width: 30px; height: 30px; font-size: 12px; }
   .app:has(.dk) .brand-mark { width: 26px !important; height: 26px !important; }
-  .app:has(.dk) .toasts { bottom: calc(70px + 24px + 12px); }
+  body:has(.dk) .toasts { bottom: calc(70px + 24px + 12px); }
   .dk-tool { padding: 0 9px; gap: 6px; }
   .dk-form { padding: 8px 0 10px; }
   .dk-gh { height: 18px; margin-bottom: 5px; }
