@@ -71,7 +71,7 @@ export function Hi({ text, q }) {
 
 const hasWord = (v, q) => !!v && String(q).split(/\s+/).some((w) => w && String(v).toLowerCase().includes(w.toLowerCase()));
 
-/** „heute 17:00“, „morgen 10:00“, sonst „Mo., 07.12. 10:00“ */
+/** „heute 17:00“, „morgen 10:00“, sonst „Mo 07.12. 10:00“ */
 function when(s, now) {
   const rel = { [isoDay(now)]: 'heute', [isoDay(new Date(+now + DAY))]: 'morgen', [isoDay(new Date(+now - DAY))]: 'gestern' }[String(s).slice(0, 10)];
   return `${rel || fmtWeekday(s)} ${fmtTime(s)}`;

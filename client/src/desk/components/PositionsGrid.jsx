@@ -72,7 +72,8 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
     else d.updatePerson(r.pi, { wanted: r.p.wanted.filter((_, j) => j !== r.wi) });
   };
   const onKey = (r) => (e) => {
-    if (e.target !== e.currentTarget) return;
+    // Strg/Alt + Taste gehört den Kürzeln des Schirms (Strg+↑/↓ = Person) – die Zeilenauswahl bleibt dabei stehen
+    if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return;
     const els = rowEls();
     const i = els.indexOf(e.currentTarget);
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[e.key];

@@ -280,8 +280,7 @@ export const hasArticle = (state, id) => state.persons.some((p) => p.items.some(
  * ein reservierter Platz dieser Kategorie zieht den Artikel zu seiner Person. Ist der Artikel schon erfasst (zwei schnelle
  * Scans desselben Barcodes), bleibt der Entwurf unverändert ({}). Meldungen und Töne macht der Aufrufer.
  */
-export function applyArticle(state, a, idx) {
-  if (hasArticle(state, a.id)) return {};
+function placeArticle(state, a, idx) {
   let ps = state.persons;
   let target = idx;
   if (!ps.length) {
@@ -295,6 +294,22 @@ export function applyArticle(state, a, idx) {
     const j = ps.findIndex(open);
     if (j >= 0) target = j;
   }
+  return { ps, target };
+}
+
+/**
+ * Bei welcher Person landet Artikel a, wenn er für Person idx gescannt wird (genau die Regel von applyArticle:
+ * Platzhalter-/Kundenperson ohne Personen, Klemmen, Umleitung auf einen reservierten Platz)?
+ * → { index, person } – person ist bei leerer Personenliste die Person, die applyArticle neu anlegen würde.
+ */
+export function articleTarget(state, a, idx) {
+  const { ps, target } = placeArticle(state, a, idx);
+  return { index: target, person: ps[target] };
+}
+
+export function applyArticle(state, a, idx) {
+  if (hasArticle(state, a.id)) return {};
+  const { ps, target } = placeArticle(state, a, idx);
   return {
     persons: ps.map((p, i) => {
       if (i !== target) return p;

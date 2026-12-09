@@ -14,7 +14,12 @@ export const fmtDate = (s) => (s ? toDate(s).toLocaleDateString('de-AT', { day: 
 export const fmtDateTime = (s) =>
   s ? toDate(s).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
 export const fmtTime = (s) => (s ? toDate(s).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : '–');
-export const fmtWeekday = (s) => (s ? toDate(s).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '–');
+/** „So 06.12.“ – Wochentag ohne Punkt und Komma, wie im Raster und in der Heute-Liste */
+export const fmtWeekday = (s) => {
+  if (!s) return '–';
+  const d = toDate(s);
+  return `${d.toLocaleDateString('de-AT', { weekday: 'short' }).replace('.', '')} ${d.toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' })}`;
+};
 
 const pad = (n) => String(n).padStart(2, '0');
 /** Wert für <input type="datetime-local"> */

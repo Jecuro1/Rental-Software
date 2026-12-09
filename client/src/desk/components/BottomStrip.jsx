@@ -9,17 +9,18 @@ import { ScanBarcode, ChevronDown, Check, CircleAlert } from 'lucide-react';
 import { fmtNum, fmtMoney } from '../../lib/format.js';
 import { Popover } from '../../components/ui.jsx';
 import { UniResults } from '../../components/UniSearch.jsx';
-import { useMedia } from '../../lib/hooks.js';
 import { firstName } from '../../lib/rental/model.js';
 
+/**
+ * Immer der volle Text (SPEC §4.1, DESIGN K21); wird es eng (S, langer Personenname), endet er mit „…“. Chromium kürzt den
+ * Platzhalter eines Felds mit Fokus hart ab – das Scanfeld hat fast immer den Fokus. Deshalb zeichnet ein eigenes
+ * Element (.dk-scan-ph) den Text, der echte Platzhalter bleibt unsichtbar stehen.
+ */
 export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Verleih scannen – oder Namen tippen';
-/** kurze Fassung für schmale Bildschirme (S), damit der Text nicht abgeschnitten wird */
-const SCAN_PLACEHOLDER_S = 'Scannen oder Namen tippen';
 
 /** Scanfeld: das einzige role=search der Seite; Trefferliste (UniSearch) öffnet ÜBER dem Feld */
 export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, onKeyDown, busy, persons, active, onPickPerson, uni, exec, term }, ref) {
   const [menu, setMenu] = useState(false);
-  const narrow = useMedia('(max-width: 1600px)');
   const p = persons[Math.min(active, Math.max(0, persons.length - 1))];
   const forName = p ? p.name || `Person ${Math.min(active, persons.length - 1) + 1}` : '';
   return (
@@ -31,20 +32,23 @@ export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, 
       )}
       <form className="dk-scan" role="search" aria-label="Scannen oder suchen" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
         <ScanBarcode size={22} className="dk-scan-ico" aria-hidden="true" />
-        <input
-          ref={ref}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={onKeyDown}
-          aria-label="Scan"
-          placeholder={narrow ? SCAN_PLACEHOLDER_S : SCAN_PLACEHOLDER}
-          autoComplete="off"
-          spellCheck={false}
-        />
+        <span className="dk-scan-field">
+          <input
+            ref={ref}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={onKeyDown}
+            aria-label="Scan"
+            placeholder={SCAN_PLACEHOLDER}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {value ? null : <span className="dk-scan-ph" aria-hidden="true">{SCAN_PLACEHOLDER}</span>}
+        </span>
         {busy ? <span className="dk-busy" aria-hidden="true">…</span> : null}
         {forName ? (
           <span className="pop-anchor">
-            <button type="button" className="dk-for" aria-haspopup="menu" aria-expanded={menu} title="Gescannte Artikel gehen an diese Person – Klick: Person wählen" onClick={() => setMenu(!menu)}>
+            <button type="button" className="dk-for" aria-haspopup="menu" aria-expanded={menu} title={`Gescannte Artikel gehen an ${forName} – Klick: Person wählen`} onClick={() => setMenu(!menu)}>
               für <b>{forName}</b> <ChevronDown size={13} aria-hidden="true" />
             </button>
             <Popover open={menu} onClose={() => setMenu(false)} align="right" width={240} className="dk-menu dk-menu-up">

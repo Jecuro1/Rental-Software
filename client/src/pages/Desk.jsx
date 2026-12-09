@@ -25,7 +25,7 @@ import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
 import { isoDay, toDate } from '../lib/when.js';
-import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental, applyArticle, moveItem, suggestPersonAfterReturn } from '../lib/rental/model.js';
+import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental, applyArticle, articleTarget, moveItem, suggestPersonAfterReturn } from '../lib/rental/model.js';
 import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
@@ -515,6 +515,21 @@ export default function Desk() {
    * Kundendaten → „Verleih verwerfen?“ (Parken / Verwerfen / Zurück); Kundendaten geändert → „Kundendaten geändert“
    * (Speichern / Verwerfen / Zurück). Ergebnis: true = Schirm ist leer.
    */
+  /**
+   * Leerzustand herstellen (nach Schließen, Parken, F2/„Theke“): Band, Altverträge, Auswahl, Scanfeld und Ergebniszeile
+   * leeren – nichts vom vorigen Kunden bleibt stehen. Der Entwurf selbst wird vorher geparkt bzw. verworfen.
+   */
+  const toIdle = () => {
+    custRef.current.reset();
+    devRef.current.clear();
+    leftAt.current = Date.now();
+    setSel(null);
+    clearTerm();
+    setStatus(null);
+    focusScan();
+    return true;
+  };
+
   const closeFlow = async () => {
     if (modeRef.current) {
       setMode(null);
@@ -526,16 +541,6 @@ export default function Desk() {
     const info = custInfo();
     const reasons = dirtyReasons(D.sRef.current, info);
     const other = reasons.filter((r) => r.key !== 'customer');
-    const done = () => {
-      custRef.current.reset();
-      devRef.current.clear();
-      leftAt.current = Date.now();
-      setSel(null);
-      clearTerm();
-      setStatus(null);
-      focusScan();
-      return true;
-    };
     if (other.length) {
       const v = await confirm({
         title: 'Verleih verwerfen?',
@@ -547,7 +552,7 @@ export default function Desk() {
       });
       if (v === 'alt') {
         D.park();
-        return done();
+        return toIdle();
       }
       if (v !== true) {
         focusScan();
@@ -559,7 +564,7 @@ export default function Desk() {
       return false;
     }
     if (D.renting || D.dirty) await D.reset(false);
-    return done();
+    return toIdle();
   };
 
   /** Werkzeug „Neuer Kunde“ / Suchtreffer „als neuen Kunden erfassen“: erst schließen (§7.3), dann Neukunde-Modus */
@@ -675,9 +680,10 @@ export default function Desk() {
       D.setNote({ tone: 'danger', text: 'Kunde ist gesperrt – kein neuer Verleih' });
       return say('bad', 'Kunde ist gesperrt – kein neuer Verleih');
     }
-    const i = idx ?? Math.min(cur.active, Math.max(0, cur.persons.length - 1));
-    const who = cur.persons[i]?.name || (cur.persons[i]?.is_customer && cur.customer ? cur.customer.first_name || customerName(cur.customer) : '') || `Person ${i + 1}`;
-    D.addArticle(a, idx);
+    // Ziel wie applyArticle: ein reservierter Platz kann den Artikel zu einer anderen Person ziehen (§4.3 f)
+    const { index: i, person: p } = articleTarget(cur, a, idx ?? cur.active);
+    const who = p?.name || (p?.is_customer && cur.customer ? cur.customer.first_name || customerName(cur.customer) : '') || `Person ${i + 1}`;
+    if (!D.addArticle(a, idx ?? cur.active)) return; // schon erfasst / nicht frei: der Hinweis sagt es, keine „(neu)“-Zeile
     say('ok', `${a.barcode} ${labelOf(a)} → ${who} (neu)`);
   };
 
@@ -970,6 +976,8 @@ export default function Desk() {
 
   /** Pfeil ↓ aus dem leeren Scanfeld: in die Heute-Liste bzw. ins Raster (zuletzt gescannte Zeile) */
   const intoRows = (e) => {
+    // Strg+↑/↓ wechselt die Person (eigener Handler) – nie zugleich ins Raster springen
+    if (e.ctrlKey || e.altKey || e.metaKey) return false;
     if (term || !['ArrowDown', 'ArrowUp'].includes(e.key)) return false;
     if (idle) {
       const b = [...document.querySelectorAll('.dk-today-list .td-act')];
@@ -988,7 +996,8 @@ export default function Desk() {
     return true;
   };
   const onScanKey = (e) => {
-    if (uni.showing && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && uni.move(e.key === 'ArrowDown' ? 1 : -1)) return e.preventDefault();
+    const mod = e.ctrlKey || e.altKey || e.metaKey;
+    if (!mod && uni.showing && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && uni.move(e.key === 'ArrowDown' ? 1 : -1)) return e.preventDefault();
     if (intoRows(e)) return;
     if (e.key === 'Enter' && e.shiftKey && uni.showing) {
       e.preventDefault();
@@ -1374,10 +1383,12 @@ export default function Desk() {
       e.preventDefault();
       const a = Math.min(D.sRef.current.active, n - 1);
       D.set({ active: Math.max(0, Math.min(n - 1, a + (e.key === 'ArrowDown' ? 1 : -1))) });
+      // wie die Knöpfe „Vorherige/Nächste Person“ (SPEC §2.2): danach ins Scanfeld – außer aus Feld oder Rasterzeile
+      backToScan();
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, []);
+  }, [backToScan]);
 
   // Strg+S: Kunde speichern/anlegen – überall auf dem Schirm (Browser-„Speichern unter“ nie), nicht in Dialogen
   const saveRef = useRef(saveBand);
@@ -1413,11 +1424,7 @@ export default function Desk() {
         const D = dRef.current;
         if (dirtyReasons(D.sRef.current, custInfo()).length) D.park();
         else if (D.renting || D.dirty) await D.reset(false);
-        devRef.current.clear();
-        custRef.current.reset();
-        setSel(null);
-        clearTerm();
-        focusScan();
+        toIdle();
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1612,7 +1619,7 @@ export default function Desk() {
     'Ohne Barcode': { on: true, fn: () => openPicker('') },
     Tauschen: tauschen,
     Schaden: schaden,
-    Parken: d.renting || d.dirty ? { on: true, fn: () => { d.park(); custRef.current.reset(); focusScan(); } } : { on: false, reason: 'Nichts zu parken' },
+    Parken: d.renting || d.dirty ? { on: true, fn: () => { d.park(); toIdle(); } } : { on: false, reason: 'Nichts zu parken' },
     Verwerfen: d.dirty || cust.isNew ? { on: true, fn: discardFlow } : { on: false, reason: 'Nichts zu verwerfen' },
     Hilfe: { on: true, fn: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true })) }
   };

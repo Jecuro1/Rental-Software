@@ -202,20 +202,23 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       beep(300);
       bump(a.id);
       const owner = cur.persons.find((p) => p.items.some((i) => i.id === a.id));
-      return setNote({ tone: 'warn', text: <><b>{a.barcode}</b> ist schon erfasst{owner?.name ? ` – bei ${owner.name}` : ''}.</> });
+      setNote({ tone: 'warn', text: <><b>{a.barcode}</b> ist schon erfasst{owner?.name ? ` – bei ${owner.name}` : ''}.</> });
+      return false;
     }
     if (a.status !== 'available') {
       beep(220, 200);
       const c = a.current;
       if (c?.rental_id) {
         const who = [c.first_name, c.last_name].filter(Boolean).join(' ');
-        return setNote({
+        setNote({
           tone: 'danger',
           text: <>Artikel <b>{a.barcode}</b> ist bei Verleih <b>{c.contract_no}</b>{who ? ` (${who})` : ''} verliehen – Rückgabe öffnen?</>,
           action: ['Rückgabe öffnen', () => nav(`/rueckgabe?vertrag=${c.rental_id}`)]
         });
+        return false;
       }
-      return setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {articleLabel(a) || a.category_name} ist nicht verfügbar: {STATUS[a.status]?.[0] || a.status}</> });
+      setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {articleLabel(a) || a.category_name} ist nicht verfügbar: {STATUS[a.status]?.[0] || a.status}</> });
+      return false;
     }
     // Hinweis auf die offene Reservierung bleibt stehen, wenn genau eine reservierte Kategorie gescannt wird (dann wird wohl
     // gerade die Reservierung bedient) – sonst und bei anderen Hinweisen räumt der Scan die Zeile wie bisher ab
@@ -225,6 +228,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     pendingIds.current.add(a.id);
     bump(a.id);
     beep(1046);
+    return true;
   };
 
   /** idx: Ziel-Person (Scan in ihrem Namens- oder Maßfeld), sonst das gewählte Scan-Ziel */

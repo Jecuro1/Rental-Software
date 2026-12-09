@@ -2408,11 +2408,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-bx-cta { padding-right: 0; justify-content: center; }
 .dk-bl { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; font-size: var(--dk-fs-xs); font-weight: 650; color: var(--muted); white-space: nowrap; }
 .dk-bl-who { color: var(--accent-ink); font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
-.dk-result { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ok); font-weight: 500; }
+.dk-result { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--ok); font-weight: 500; }
 .dk-result[data-tone='bad'] { color: var(--warn); }
 .dk-result svg { flex: none; }
 .dk-result-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dk-result-act { flex: none; margin-left: 6px; padding: 0 8px; height: 20px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+/* Aktion („Wieder öffnen“) genau so hoch wie die Beschriftungszeile – ragt nie ins Scanfeld darunter */
+.dk-result-act { flex: none; margin-left: 6px; padding: 0 7px; height: 100%; border: 0; border-radius: 5px; background: var(--accent-soft); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 650; line-height: 1; cursor: pointer; }
 .dk-result-act:hover { background: var(--accent-wash, var(--accent-soft)); text-decoration: underline; }
 .dk-scanwrap { position: relative; }
 .dk-scan {
@@ -2424,7 +2425,13 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; color: var(--text);
   font: inherit; font-size: 15.5px; font-weight: 500; text-overflow: ellipsis;
 }
-.dk-scan input::placeholder { color: var(--muted); font-weight: 450; }
+.dk-scan-field { position: relative; display: flex; flex: 1; min-width: 0; height: 100%; }
+.dk-scan input::placeholder { color: transparent; }
+/* gezeichneter Platzhalter: voller Text, bei Platzmangel „…“ – auch mit Fokus (siehe BottomStrip.jsx) */
+.dk-scan-ph {
+  position: absolute; inset: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
+  line-height: 46px; font-size: 15.5px; font-weight: 450; color: var(--muted);
+}
 .dk-busy { color: var(--muted); font-weight: 700; animation: fade 0.8s infinite alternate; }
 .dk-for {
   display: inline-flex; align-items: center; gap: 5px; height: 30px; max-width: 190px; padding: 0 9px; border-radius: 8px;
@@ -2628,6 +2635,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-bl { height: 16px; }
   .dk-scan { height: 40px; }
   .dk-scan input { font-size: 14.5px; }
+  .dk-scan-ph { line-height: 40px; font-size: 14.5px; }
   .dk-for { height: 26px; }
   .dk-enter { display: none; }
   .dk-z, .dk-bv { height: 40px; }
@@ -2703,6 +2711,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-ro-wrap > .dk-in { padding-right: 22px; }
   .dk-lock { right: 7px; }
   .dk-days-t { margin-left: 2px; }
+  /* Scan-Ziel „für <Name>“ schmaler, damit vom Platzhalter mehr lesbar bleibt (ganzer Name im title) */
+  .dk-for { max-width: 130px; }
 }
 @media (hover: none) { .dk-rowact { color: var(--muted); } }
 

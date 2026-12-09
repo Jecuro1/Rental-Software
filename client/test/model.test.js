@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   newPerson, personFromCustomer, cardText, isPlaceholder, isSelfName, mergeCustomer, mergeDraftPersons, hasMeasures, dinOf, oddOf,
   ageOf, poleLength, dayLabel, firstReturn, readPrice, blankRental, personsFromReservation, lastVisitPersons, takeLastVisitPersons,
-  hasArticle, applyArticle, moveItem, withoutWanted, withoutReservation, depositAmountPatch, nextDraftId
+  hasArticle, applyArticle, articleTarget, moveItem, withoutWanted, withoutReservation, depositAmountPatch, nextDraftId
 } from '../src/lib/rental/model.js';
 import { toInput } from '../src/lib/format.js';
 
@@ -215,6 +215,21 @@ test('applyArticle: Platzhalter-Person, Klemmen, Reservierungsplatz, Doppelt-Pr�
   const once = { persons: r.persons };
   assert.equal(hasArticle(once, 3), true);
   assert.deepEqual(applyArticle(once, art(3, 4), 1), {});
+});
+
+test('articleTarget: dieselbe Zielperson wie applyArticle (Ergebniszeile nennt die richtige Person)', () => {
+  // Familien-Reservierung: Anna (Kundenperson, Ski Premium) und Kind (Ski Kinder); Anna ist gew채hlt, Ski Kinder wird gescannt
+  const fam = { customer: kunde, active: 0, persons: [{ ...personFromCustomer(kunde), wanted: [{ category_id: 2 }] }, newPerson({ name: 'Kind', wanted: [{ category_id: 5 }] })] };
+  const t = articleTarget(fam, art(9, 5), 0);
+  assert.equal(t.index, 1);
+  assert.equal(t.person.name, 'Kind');
+  assert.deepEqual(applyArticle(fam, art(9, 5), 0).persons[1].items.map((i) => i.id), [9]);
+  // ohne Platz bleibt es bei der gew채hlten Person; veraltetes Ziel wird geklemmt
+  assert.equal(articleTarget(fam, art(10, 7), 0).index, 0);
+  assert.equal(articleTarget(fam, art(10, 7), 9).index, 1);
+  // keine Personen: die Person, die applyArticle anlegen w체rde
+  assert.equal(articleTarget({ persons: [], customer: null }, art(1), 3).person.name, 'Person 1');
+  assert.equal(articleTarget({ persons: [], customer: kunde }, art(1), 0).person.is_customer, true);
 });
 
 test('moveItem: Position wandert, Pl채tze bleiben, ung체ltige Ziele 채ndern nichts', () => {
