@@ -1966,6 +1966,9 @@ p.set-note { margin-top: 16px; }
 .doc th { font-size: 11px; text-transform: uppercase; color: #555; }
 .doc .terms { font-size: 10.5px; color: #444; margin-top: 18px; }
 .doc .sig-line { border-top: 1px solid #333; padding-top: 4px; margin-top: 50px; font-size: 11px; }
+/* weitere Seite im selben Druck (Rechnung ?doc=rechnung): am Schirm abgesetzt, auf Papier neue Seite */
+.doc.doc-next { margin-top: 20px; }
+@media print { .doc.doc-next { margin-top: 0; break-before: page; } }
 .labels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .label-cell { border: 1px dashed #bbb; padding: 8px; text-align: center; color: #000; background: white; break-inside: avoid; border-radius: 3px; }
 .label-cell .barcode { height: 48px; }

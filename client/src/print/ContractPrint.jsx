@@ -1,15 +1,104 @@
-import { useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { fmtMoney, fmtPct, fmtDin, fmtDateTime, customerName, articleLabel, numText, SKIER_TYPES } from '../lib/format.js';
+import { fmtMoney, fmtPct, fmtDin, fmtDate, fmtDateTime, customerName, articleLabel, numText, round2, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { Barcode, Button, Spinner } from '../components/ui.jsx';
 import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
 
-/** Mietvertrag (A4) – inkl. Bindungseinstellungen je Person */
+const right = { textAlign: 'right' };
+const METHOD = Object.fromEntries(PAY_METHODS);
+/** Positionen auf dem Papier: ohne getauschte (zurück mit Preis 0) */
+const shownItems = (r) => r.items.filter((i) => !(i.returned_at && i.price === 0));
+
+/** Kopf mit Firma links und Titel/Barcode rechts (Vertrag und Rechnung) */
+function DocHead({ s, title, r, note }) {
+  return (
+    <div className="row between" style={{ alignItems: 'flex-start' }}>
+      <div>
+        <h1>{s.company_name}</h1>
+        <div>{s.company_address}</div>
+        <div>{[s.company_phone, s.company_email].filter(Boolean).join(' · ')}</div>
+        {s.company_uid && <div>UID: {s.company_uid}</div>}
+      </div>
+      <div style={{ textAlign: 'right' }}>
+        <h1>{title}</h1>
+        <div style={{ color: '#000' }}><Barcode value={r.contract_no} height={36} width={1.4} /></div>
+        {note && <div style={{ color: '#333', fontSize: 11 }}>{note}</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Rechnung zum Vertrag (SPEC §6.4, ?doc=rechnung): eigene Seite nach dem Vertrag – Positionen mit Preis, Rabatt,
+ * Bruchschutz, Verspätung, Schaden, Summe, darin enthaltene MwSt (settings.tax_rate), Zahlungen, Saldo.
+ * Keine eigene Rechnungsnummer (Owner-Frage Q5) – Bezug ist die Vertragsnummer.
+ */
+function Invoice({ r, s }) {
+  const c = r.customer;
+  const tax = Number(s.tax_rate) || 0;
+  const pays = (r.payments || []).filter((p) => p.ref_type === 'rental');
+  const person = Object.fromEntries((r.persons || []).map((p) => [p.id, p.name]));
+  return (
+    <div className="doc doc-next">
+      <DocHead s={s} r={r} title={`Rechnung zu ${r.contract_no}`} note={`Datum ${fmtDate(new Date())}`} />
+      <table>
+        <tbody>
+          <tr>
+            <td style={{ width: '50%', verticalAlign: 'top' }}>
+              <b>Rechnung an</b><br />
+              {customerName(c)} ({c.customer_no})<br />
+              {[c.street, [c.zip, c.city].filter(Boolean).join(' '), c.country].filter(Boolean).join(', ')}
+            </td>
+            <td style={{ verticalAlign: 'top' }}>
+              <b>Leistungszeitraum</b><br />
+              {fmtDateTime(r.start_at)} – {fmtDateTime(r.end_at)} ({r.days} {r.days === 1 ? 'Tag' : 'Tage'})<br />
+              Vertrag {r.contract_no}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>Person</th><th>Kategorie</th><th>Artikel</th><th style={right}>Preis</th></tr></thead>
+        <tbody>
+          {shownItems(r).map((i) => (
+            <tr key={i.id}><td>{person[i.person_id] || ''}</td><td>{i.category_name}</td><td>{articleLabel(i)}</td><td style={right}>{fmtMoney(i.price)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <table style={{ width: 340, marginLeft: 'auto' }}>
+        <tbody>
+          <tr><td>Mietpreis</td><td style={right}>{fmtMoney(r.subtotal)}</td></tr>
+          {r.discount_amount > 0 && <tr><td>Rabatt {fmtPct(r.discount_percent)} %</td><td style={right}>{fmtMoney(-r.discount_amount)}</td></tr>}
+          {r.insurance ? <tr><td>Bruch-/Diebstahlschutz</td><td style={right}>{fmtMoney(r.insurance_fee)}</td></tr> : null}
+          {r.late_fee > 0 && <tr><td>Verspätung</td><td style={right}>{fmtMoney(r.late_fee)}</td></tr>}
+          {r.damage_fee > 0 && <tr><td>Schäden</td><td style={right}>{fmtMoney(r.damage_fee)}</td></tr>}
+          <tr><td><b>Summe</b></td><td style={right}><b>{fmtMoney(r.total)}</b></td></tr>
+          <tr><td>darin enthalten {fmtPct(tax)} % MwSt.</td><td style={right}>{fmtMoney(round2(r.total - r.total / (1 + tax / 100)))}</td></tr>
+          {pays.map((p) => (
+            <tr key={p.id}><td>{p.amount < 0 ? 'Erstattet' : 'Bezahlt'} {fmtDateTime(p.created_at)} · {METHOD[p.method] || p.method}</td><td style={right}>{fmtMoney(-p.amount)}</td></tr>
+          ))}
+          <tr><td><b>{r.balance < -0.009 ? 'Guthaben' : 'Saldo offen'}</b></td><td style={right}><b>{fmtMoney(r.balance < -0.009 ? -r.balance : r.balance)}</b></td></tr>
+        </tbody>
+      </table>
+      {r.deposit > 0 && <p>Kaution ({r.deposit_type}) {fmtMoney(r.deposit)} {r.deposit_returned ? '– zurückgegeben' : '– hinterlegt'} (nicht Teil der Rechnung)</p>}
+    </div>
+  );
+}
+
+/**
+ * Mietvertrag (A4) – inkl. Bindungseinstellungen je Person. Suchparameter (SPEC §6.4, ohne Parameter unverändert):
+ *   ?copy=1        Titel „Mietvertrag – Duplikat“ + Vermerk „Duplikat, gedruckt <Datum Zeit>“
+ *   ?doc=rechnung  nach dem Vertrag eine zweite Seite „Rechnung zu V-…“
+ */
 export default function ContractPrint() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const copy = params.get('copy') === '1';
+  const invoice = params.get('doc') === 'rechnung';
+  const [printedAt] = useState(() => new Date());
   const { data: r } = useApi(`/rentals/${id}`);
   const { settings: s } = useAuth();
   useEffect(() => {
@@ -37,18 +126,7 @@ export default function ContractPrint() {
         <Button variant="primary" icon={Printer} onClick={() => window.print()}>Drucken</Button>
       </div>
       <div className="doc">
-        <div className="row between" style={{ alignItems: 'flex-start' }}>
-          <div>
-            <h1>{s.company_name}</h1>
-            <div>{s.company_address}</div>
-            <div>{[s.company_phone, s.company_email].filter(Boolean).join(' · ')}</div>
-            {s.company_uid && <div>UID: {s.company_uid}</div>}
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <h1>Mietvertrag</h1>
-            <div style={{ color: '#000' }}><Barcode value={r.contract_no} height={36} width={1.4} /></div>
-          </div>
-        </div>
+        <DocHead s={s} r={r} title={copy ? 'Mietvertrag – Duplikat' : 'Mietvertrag'} note={copy ? `Duplikat, gedruckt ${fmtDateTime(printedAt)}` : null} />
 
         <table>
           <tbody>
@@ -125,6 +203,7 @@ export default function ContractPrint() {
           </div>
         </div>
       </div>
+      {invoice && <Invoice r={r} s={s} />}
     </div>
   );
 }

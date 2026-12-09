@@ -109,8 +109,10 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
   /**
    * Kunde wählen – auch nach „Wechseln“ oder wenn schon gescannt wurde (dann wird die Kundenperson übernommen, siehe mergeCustomer).
    * Gehört eine geladene Reservierung einem anderen Kunden: fragen, ob sie mitgeht (z. B. Familie zahlt) oder gelöst wird.
+   * keepDiscount (Hauptbildschirm: Kunde aus dem Band angelegt/übernommen): ein selbst geänderter Rabatt (s.discountSet)
+   * bleibt, sonst gilt wie immer der Stammrabatt des Kunden.
    */
-  const pickCustomer = async (c) => {
+  const pickCustomer = async (c, { keepDiscount = false } = {}) => {
     if (!c) return set({ customer: null });
     const cur = sRef.current;
     const res = cur.reservation;
@@ -141,7 +143,8 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       // Scan-Ziel bleibt bei derselben Person – fällt sie weg (Reservierung gelöst), zielt es auf die erste
       const k = x.persons[Math.min(x.active, x.persons.length - 1)]?.key;
       const a = ps.findIndex((p) => p.key === k);
-      return { customer: c, prevCustomerId: null, discount: c.discount_percent || 0, persons: ps, active: a >= 0 ? a : 0, ...(dropRes && { reservation: null }) };
+      const discount = keepDiscount && x.discountSet ? x.discount : c.discount_percent || 0;
+      return { customer: c, prevCustomerId: null, discount, persons: ps, active: a >= 0 ? a : 0, ...(dropRes && { reservation: null }) };
     });
     if (swapped) {
       setNote({
@@ -538,9 +541,13 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
    * Alles vor dem Speichern (F9) – ohne zu buchen: Kunde, Artikel, Sperrgrund, fällige Reservierung, Z-Wert, Maße, Kaution,
    * Guthaben, Kundenstamm, Reservierung beim Server. true = jetzt mit POST /rentals speichern (Body aus dem Stand dieses Renders).
    * Jede Korrektur bricht ab – gespeichert wird erst mit einem neuen F9, nie still mit anderem Betrag.
+   * Optionen für den Hauptbildschirm (Kassieren, desk/useCheckout.js) – ohne Angabe genau wie bisher:
+   *   newCustomer  Neukunde mit Nachname im Band (wird erst danach angelegt) – zählt als Kunde
+   *   server       false: Kundenstamm-Abgleich und Reservierungsprüfung NICHT hier (macht das Kassieren nach dem Speichern
+   *                des Kunden, §6.3 Schritte 2/3); auch die Guthaben-Rückfrage entfällt (Betrag steht im Kassieren-Dialog)
    */
-  const preflight = async () => {
-    if (!customer) {
+  const preflight = async ({ newCustomer = false, server = true } = {}) => {
+    if (!customer && !newCustomer) {
       toast.error('Bitte zuerst einen Kunden wählen');
       return false;
     }
@@ -548,8 +555,9 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       toast.error('Noch keine Artikel erfasst');
       return false;
     }
-    if (blockReason) {
-      toast.error(blockReason);
+    const reason = customer ? blockReason : blockReasonOf({ ...block, customer: true });
+    if (reason) {
+      toast.error(reason);
       return false;
     }
     // Kunde holt seine fällige Reservierung ab (Abholzeit erreicht, reservierte Kategorien im Warenkorb), sie ist aber nicht
@@ -600,7 +608,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       }
     }
     // mehr bezahlt als zu zahlen: Standard (Enter/Esc) ist Korrigieren – Guthaben nur bewusst
-    if (over > 0.009) {
+    if (server && over > 0.009) {
       const asCredit = await confirm({
         title: 'Mehr als zu zahlen',
         message: `Eingetragen sind ${fmtMoney(payAmount)}, zu zahlen ${fmtMoney(toPay)}. Die ${fmtMoney(over)} mehr als Guthaben des Kunden buchen?`,
@@ -614,6 +622,7 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
         return false;
       }
     }
+    if (!server) return true;
     // Stand beim Server unmittelbar vor dem Speichern: hat sich etwas geändert, zeigt die Theke es – abgeschlossen wird erst mit
     // einem neuen F9. Kundenstamm geändert (Kundenakte, andere Kasse): sonst schriebe F9 die alten Maße in den Stamm zurück.
     const synced = await freshCustomer(customer.id).then(syncCustomer, () => null);

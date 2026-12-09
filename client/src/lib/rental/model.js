@@ -340,3 +340,86 @@ export function depositAmountPatch(d, v) {
   if (!has && d.auto) return { deposit: { amount: v, type: '', auto: false } };
   return { deposit: { ...d, amount: v } };
 }
+
+/* ---------- Hauptbildschirm (Theke im EasyRent-Aufbau): Vorgang, Gruppe, Raster ---------- */
+
+/**
+ * Vergleichsschlüssel für Namen (Dublettenprüfung, „Person übernehmen“): klein, Umlaute ausgeschrieben, Akzente weg,
+ * Leerraum zusammengefasst – „Müller“ = „Mueller“, „Hélène“ = „Helene“.
+ */
+export const nameKey = (s) =>
+  String(s ?? '')
+    .trim()
+    .toLocaleLowerCase('de')
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/\s+/g, ' ');
+
+/** Maße einer Person, die sie „mit Maßen“ machen (Vorgang offen, auch ohne Artikel) */
+const PERSON_MEASURES = ['birth_year', 'height_cm', 'weight_kg', 'shoe_size', 'sole_length_mm', 'skier_type'];
+const filled = (v) => v !== '' && v != null && v !== false;
+
+/**
+ * Warum der Vorgang nicht einfach geleert werden darf – die sechs Bedingungen der Spezifikation (§1.2), je Grund ein
+ * Eintrag { key, text }. Leer = nicht „dirty“. key: items | customer | newCustomer | persons | reservation | rental.
+ * s: Entwurf (useRentalDraft), cust (optional): { changed: [Feld…], isNew, form } aus useDeskCustomer.
+ */
+export function dirtyReasons(s, cust = {}) {
+  const out = [];
+  const persons = s?.persons || [];
+  const n = persons.reduce((t, p) => t + p.items.length, 0);
+  if (n) out.push({ key: 'items', text: n === 1 ? '1 neue Position' : `${n} neue Positionen` });
+  if (cust.changed?.length) out.push({ key: 'customer', text: 'Kundendaten geändert' });
+  if (cust.isNew && String(cust.form?.last_name ?? '').trim()) out.push({ key: 'newCustomer', text: 'neuer Kunde erfasst' });
+  const others = persons.filter((p) => !p.is_customer && ((!isPlaceholder(p) && String(p.name || '').trim()) || PERSON_MEASURES.some((k) => filled(p[k]))));
+  if (others.length) out.push({ key: 'persons', text: others.length === 1 ? '1 Person mit Namen/Maßen' : `${others.length} Personen mit Namen/Maßen` });
+  if (s?.reservation) out.push({ key: 'reservation', text: s.reservation.reservation_no ? `Reservierung ${s.reservation.reservation_no} übernommen` : 'Reservierung übernommen' });
+  else if (persons.some((p) => p.wanted?.length)) out.push({ key: 'reservation', text: 'reservierte Plätze offen' });
+  const catSet = Object.values(s?.catDiscount || {}).some((v) => String(v ?? '').trim() !== '' && Number(String(v).replace(',', '.')) !== 0);
+  if (s?.daysSet || s?.discountSet || !!s?.insurance || filled(s?.deposit?.amount) || !!s?.deposit?.type || String(s?.notes || '').trim() || catSet)
+    out.push({ key: 'rental', text: 'Verleih-Angaben geändert' });
+  return out;
+}
+
+/**
+ * Person eines Altvertrags in die Gruppe übernehmen (Patch für set, §2.2): Name und Maße werden kopiert (Z-Wert wird neu
+ * gerechnet, nie „von Hand“). Gibt es schon eine Entwurfsperson mit gleichem Namen → nur auswählen. Die Person des Kunden
+ * selbst (Name wie der Kunde) wird nie kopiert, sondern die Kundenperson ausgewählt. rp: Eintrag aus rental.persons.
+ */
+export function personFromRental(state, rp, customer) {
+  const ps = state.persons;
+  const k = nameKey(rp?.name);
+  const same = k ? ps.findIndex((p) => nameKey(p.name) === k) : -1;
+  if (same >= 0) return { active: same };
+  if (customer && isSelfName(customer, rp?.name)) {
+    const ci = ps.findIndex((p) => p.is_customer);
+    if (ci >= 0) return { active: ci };
+  }
+  const p = newPerson({
+    name: rp?.name || '',
+    birth_year: rp?.birth_year || '',
+    height_cm: rp?.height_cm || '',
+    weight_kg: rp?.weight_kg || '',
+    shoe_size: rp?.shoe_size || '',
+    sole_length_mm: rp?.sole_length_mm || '',
+    skier_type: rp?.skier_type || '',
+    din_manual: false
+  });
+  return { persons: [...ps, p], active: ps.length };
+}
+
+/**
+ * Etiketten einer Altvertrags-Position im Raster (§3.2): getauscht = eine andere Position nennt sie als swapped_from (nicht
+ * über damage_note – der Server schreibt beim Tausch „getauscht“ hinein); Schaden nur ohne Tausch; wieder ausgegeben =
+ * in diesem Vorgang irrtümlich zurückgebucht und neu ausgegeben (reissued: Menge der Positions-Ids, nur Client).
+ */
+export function rowFlags(item, rental, reissued) {
+  const swapped = !!item && (rental?.items || []).some((x) => x.swapped_from === item.id);
+  const damage = !swapped && (Number(item?.damage_fee) > 0 || !!item?.damage_note);
+  const again = !!reissued && (reissued instanceof Set ? reissued.has(item?.id) : [].concat(reissued).includes(item?.id));
+  return { swapped, damage, reissued: again };
+}
