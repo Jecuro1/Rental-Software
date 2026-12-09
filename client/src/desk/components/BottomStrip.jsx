@@ -69,7 +69,14 @@ function Big({ label, value, tone }) {
   );
 }
 
-export default function BottomStrip({ scan, status, z, devices, newCount, newAmount, amount, cta, children }) {
+/**
+ * devices: offene Geräte (Altverträge active/partial), devTotal: alle Positionen dieser Verträge, devWhere: Vertragsnummer
+ * bzw. „n Verträge“; alt: Saldo der angezeigten Altverträge (signiert), amount = alt + neu (< 0 → „Guthaben“);
+ * lateSoon: Verspätung bei Rückgabe jetzt (nur Zusatzzeile „≈ + …“, G7); depBack: „Kaution zurück: € 100,00 bar · 1 Ausweis“.
+ * children: Modusleiste (Schaden/Tausch) – dockt oben an der Unterleiste an.
+ */
+export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta, children }) {
+  const credit = amount < -0.009;
   return (
     <div className="dk-bar dk-card">
       <div className="dk-bx dk-bx-scan">
@@ -97,22 +104,24 @@ export default function BottomStrip({ scan, status, z, devices, newCount, newAmo
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Geräte offen</span></div>
-        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub">keine Altverträge</span></div>
+        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub">{devTotal ? <>von {devTotal}{devWhere ? <><br />{devWhere}</> : null}</> : 'keine Altverträge'}</span></div>
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Neu</span></div>
         <div className="dk-bv"><Big label="Neu" value={newCount} tone="acc" /><span className="dk-bsub">{newCount ? `${fmtMoney(newAmount)} neu` : ''}</span></div>
       </div>
       <div className="dk-bx dk-bx-sum">
-        <div className="dk-bl"><span>Betrag offen (EUR)</span></div>
+        <div className="dk-bl"><span>{credit ? 'Guthaben (EUR)' : 'Betrag offen (EUR)'}</span></div>
         <div className="dk-bv dk-sum">
           <span className="dk-sum-side">
             {newCount ? <span>davon neu {fmtMoney(newAmount)}</span> : null}
-            <span>davon offen {fmtMoney(0)}</span>
+            <span>davon offen {fmtMoney(alt)}</span>
+            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)} Verspätung<span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
+            {depBack ? <span className="dk-sum-dep">{depBack}</span> : null}
           </span>
-          <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'}>
+          <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'} data-credit={credit || undefined}>
             <span className="dk-cur" aria-hidden="true">€</span>
-            <output aria-label="Betrag offen">{fmtNum(amount)}</output>
+            <output aria-label="Betrag offen">{fmtNum(Math.abs(amount))}</output>
           </span>
         </div>
       </div>

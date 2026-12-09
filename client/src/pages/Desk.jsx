@@ -5,21 +5,25 @@
  * Schnellknöpfe → Positionsraster (bzw. „Heute an der Theke“) → Unterleiste mit Scanfeld → Statuszeile.
  *
  * Stand Schritt 5: Kunde direkt im Band bearbeiten/anlegen (desk/useDeskCustomer, SPEC §1.2/§1.3) – gespeichert wird nur
- * explizit („Kunde speichern“/Strg+S, Schritt 2 von F9, Rückfrage beim Schließen). Nur Entwurfszeilen (keine Altverträge),
- * Kassieren nur für den neuen Verleih.
- * Scanfeld: R1 Kunden-Code, R2 Vertragsnummer, R3 Reservierungsnummer, R4 Artikel (Fall f frei / g nicht verleihbar;
- * verliehene Artikel zeigen vorerst den Hinweis „Rückgabe öffnen“), R5 Textsuche (UniSearch, Liste über dem Feld).
+ * explizit („Kunde speichern“/Strg+S, Schritt 2 von F9, Rückfrage beim Schließen).
+ * Stand Schritt 6: offene Geräte des Kunden (desk/useOpenDevices, §3/§5.1) im Raster, Rückgabe am Platz (Fälle a–h, §4.3),
+ * Schaden-/Tauschmodus, Zeilen- und Kopfaktionen, Scans während Rückfragen (desk/useModalScanBuffer, §4.10),
+ * Verlassen-Sperre bei offenem Geld aus Rückgaben, Live §7.5, Unterleiste §6.1. Kassieren nur für den neuen Verleih
+ * (Altverträge kassiert Schritt 7).
+ * Scanfeld: R1 Kunden-Code, R2 Vertragsnummer (anheften), R3 Reservierungsnummer, R4 Artikel, R5 Textsuche (UniSearch).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useLiveStatus } from '../lib/live.jsx';
-import { useApi } from '../lib/hooks.js';
+import { useLive, useLiveStatus } from '../lib/live.jsx';
+import { useApi, useMedia } from '../lib/hooks.js';
+import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, DATE_HINT } from '../lib/format.js';
+import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
 import { isoDay, toDate } from '../lib/when.js';
-import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson } from '../lib/rental/model.js';
+import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental } from '../lib/rental/model.js';
 import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
@@ -28,7 +32,21 @@ import { useUniSearch, newCustomerFrom, lookupBarcode, LIMITS_LOW } from '../com
 import ArticlePicker from '../components/ArticlePicker.jsx';
 import { DateTimeField } from '../components/ListKit.jsx';
 import { openPrint } from './RentalDetail.jsx';
-import { classify, exactCustomer, exactContract, exactReservation, decideArticle } from '../desk/scanRouter.js';
+import { classify, exactCustomer, exactContract, exactReservation, decideArticle, decideSwap, statusText, RETURN_CASES } from '../desk/scanRouter.js';
+import { useOpenDevices } from '../desk/useOpenDevices.js';
+import { useLateSoonMany } from '../desk/useLateSoonMany.js';
+import { useModalScanBuffer, heldLine, heldTarget } from '../desk/useModalScanBuffer.js';
+import {
+  isOpen, openItems, allBack, balanceOf, depositOpen, openIndex, pendingList, pendingConfirm, leftBehindText, foreignLine, foreignOf,
+  returnLine, mismatchText, foreignReturnText, itemLabel, ownerName
+} from '../desk/contracts.js';
+import { hasDeposit, depositType } from '../components/rental/leftOpen.js';
+import DamageBar from '../components/rental/DamageBar.jsx';
+import SwapBar from '../components/rental/SwapBar.jsx';
+import ExtendModal from '../components/rental/ExtendModal.jsx';
+import AdjustModal from '../components/rental/AdjustModal.jsx';
+import { contractRows, personOf } from '../desk/components/ContractRows.jsx';
+import { DamageDialog, PriceDialog, CreditDialog, DinDialog } from '../desk/components/DeskDialogs.jsx';
 import { useCheckout } from '../desk/useCheckout.js';
 import { useDeskCustomer } from '../desk/useDeskCustomer.js';
 import { personPull, bandSnapshot, FIELD_LABEL } from '../desk/customer.js';
@@ -49,6 +67,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const short = (v) => toDate(v).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' });
+/** Fälligkeit in Rückfragen: „06.12. 17:00, überfällig“ */
+const fmtDue = (v) => `${short(v)} ${fmtTime(v)}${toDate(v) < new Date() ? ', überfällig' : ''}`;
 /** zuletzt an diesem Platz gespeicherter Vertrag (Verleihschein/Duplikat/Rechnung im Leerzustand) – überlebt Seitenwechsel */
 let lastSavedRental = null;
 
@@ -66,7 +86,8 @@ export default function Desk() {
   const loc = useLocation();
   const toast = useToast();
   const confirm = useConfirm();
-  const { user, settings } = useAuth();
+  const { user, settings, can } = useAuth();
+  const manager = can('manager');
   const { connected } = useLiveStatus() || {};
   const scanRef = useRef(null);
   const [term, setTerm] = useState('');
@@ -79,8 +100,29 @@ export default function Desk() {
   const [dup, setDup] = useState(null); // Rückfrage „Kunde vielleicht schon vorhanden“: { hits, resolve }
   const [menu, setMenu] = useState(null); // 'period'
   const [lastSaved, setLastSaved] = useState(lastSavedRental);
+  // Schritt 6: Altverträge
+  const [flashOld, setFlashOld] = useState(null); // { id: Positions-Id, n } – Zeile nach Buchung hervorheben
+  const [mode, setModeState] = useState(null); // { kind: 'damage', note, fee } | { kind: 'swap', item|null }
+  const modeRef = useRef(null);
+  const setMode = (m) => {
+    modeRef.current = m;
+    setModeState(m);
+  };
+  const [dmgFor, setDmgFor] = useState(null); // Zeile „verliehen“ für „Zurück mit Schaden“
+  const [priceFor, setPriceFor] = useState(null); // Altzeile für „Preis ändern“
+  const [creditInfo, setCreditInfo] = useState(null); // { item, rental, q }
+  const [dinFor, setDinFor] = useState(null); // { rentalId, person, shoe }
+  const [extendR, setExtendR] = useState(null);
+  const [adjustR, setAdjustR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(() => new Map()); // Entwurfsartikel, die inzwischen nicht mehr frei sind (§7.5)
+  const narrow = useMedia('(max-width: 1600px)');
 
-  const { focusScan, backToScan } = useScanRouting({ scanRef, rowSelector: '.dk-row' });
+  const dev = useOpenDevices({ onFlash: (id) => setFlashOld((f) => ({ id, n: (f?.n || 0) + 1 })) });
+  const devRef = useRef(dev);
+  devRef.current = dev;
+
+  const { focusScan, backToScan } = useScanRouting({ scanRef, rowSelector: '.dk-row, .dk-sec-old' });
   const closeMenu = () => {
     setMenu(null);
     backToScan();
@@ -136,7 +178,8 @@ export default function Desk() {
   const newOk = !customer && cust.isNew && String(cust.form.last_name || '').trim() !== '';
   // Leerzustand (§7.1): kein Kunde, kein Neukunde, keine Positionen; die Heute-Liste steht, solange der Entwurf leer ist
   const idle = !d.renting && !cust.isNew;
-  const showToday = !d.renting;
+  // Heute-Liste nur ohne Entwurf und ohne Altverträge/fremde Rückgaben auf dem Schirm
+  const showToday = !d.renting && !dev.customer && !dev.foreignTouched.size;
   const items = totals.items;
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
@@ -188,6 +231,84 @@ export default function Desk() {
     dRef.current.set({ cust: empty ? undefined : snap });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cust.form, cust.base, cust.isNew, cust.loaded, changedKey]);
+
+  /* ---------------- Offene Geräte des Kunden (§5.1) ---------------- */
+  // fremde Verträge, die beim Wechsel zu ihrem Kunden in dessen Vorgang übergehen (§4.4 Punkt 1)
+  const carry = useRef(null);
+  // Zeitpunkt, an dem der Schirm zuletzt einen Kunden verlassen hat (gehaltene Scans davor werden verworfen, §4.10)
+  const leftAt = useRef(0);
+  const prevCid = useRef(null);
+  const devKey = `${s.id}|${customer?.id ?? ''}`;
+  useEffect(() => {
+    const V = devRef.current;
+    const c = customer;
+    const cid = c?.id ?? null;
+    if (prevCid.current != null && prevCid.current !== cid) leftAt.current = Date.now();
+    prevCid.current = cid;
+    if (!c) {
+      if (V.sRef.current.customer) V.clear();
+      return;
+    }
+    if (V.sRef.current.customer?.id === c.id) return;
+    const parked = dRef.current.sRef.current.desk;
+    const restore = parked?.customerId === c.id ? { ...parked } : {};
+    const cr = carry.current;
+    carry.current = null;
+    if (cr?.customerId === c.id && cr.ids.length) {
+      restore.touched = [...new Set([...(restore.touched || []), ...cr.ids])];
+      restore.pinned = [...new Set([...(restore.pinned || []), ...cr.ids])];
+    }
+    V.load(c, { restore });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [devKey]);
+  // Vorgang → Entwurf (s.desk): geparkte Vorgänge behalten berührte/erlassene/angeheftete Verträge (§7.2)
+  useEffect(() => {
+    const V = devRef.current;
+    const D = dRef.current;
+    const cid = D.sRef.current.customer?.id ?? null;
+    if (!cid || V.sRef.current.customer?.id !== cid || V.sRef.current.loading) return;
+    const snap = V.snapshot();
+    if (JSON.stringify(D.sRef.current.desk || null) === JSON.stringify(snap)) return;
+    D.set({ desk: snap });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dev.touched, dev.foreignTouched, dev.waived, dev.pinned, dev.returnedNow, dev.reissued, dev.loading]);
+  /** warten, bis die Altverträge des Kunden geladen sind (Fall b/c: erst laden, dann buchen) */
+  const waitDev = async (id) => {
+    for (let i = 0; i < 500; i++) {
+      const v = devRef.current.sRef.current;
+      if (v.customer?.id === id && !v.loading) return true;
+      if (i > 25 && dRef.current.sRef.current.customer?.id !== id) return false; // Kunde wurde nicht übernommen
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return false;
+  };
+  /**
+   * Offenes Geld aus Rückgaben dieses Vorgangs (§4.4 Punkt 1, wie Rückgabe „pending“): Rückfrage mit einer Zeile je Vertrag,
+   * „Trotzdem weiter“ → Warnhinweis je Vertrag. skip: Wechselziel – dessen fremde Verträge fragen nicht. Ergebnis true = weiter.
+   */
+  const askPending = async (skip) => {
+    const list = pendingList({ ...devRef.current.sRef.current, skipCustomerId: skip });
+    if (!list.length) return true;
+    const p = pendingConfirm(list);
+    const ok = await confirm({
+      title: p.title,
+      message: list.length > 1 ? <><ul className="dk-confirm-list">{p.lines.map((l) => <li key={l}>{l}</li>)}</ul><p>Trotzdem weiter?</p></> : `${p.lines[0]} – trotzdem weiter?`,
+      ok: p.ok,
+      cancel: p.cancel,
+      focusCancel: true
+    });
+    if (!ok) {
+      focusScan();
+      return false;
+    }
+    list.forEach((r) => toast.warn(leftBehindText(r)));
+    return true;
+  };
+  // Verlassen-Sperre (§7.3): andere Maske nur nach Rückfrage, solange Geld/Kaution aus Rückgaben offen ist
+  const leaveAsk = useRef(null);
+  leaveAsk.current = () => askPending();
+  const hasPending = dev.pending.length > 0;
+  useEffect(() => (hasPending ? setLeaveGuard(() => leaveAsk.current()) : undefined), [hasPending]);
 
   /** Bandfeld ändern; Vor-/Nachname und Geb.Dat. ziehen Name bzw. Jahrgang der Kundenperson mit (§1.1/§2.3) */
   const setBand = (k, v) => {
@@ -283,7 +404,7 @@ export default function Desk() {
     if (go.article) {
       try {
         const a = await lookupBarcode(go.article.barcode);
-        if (a) routeArticle(a);
+        if (a) queueArticle(a);
       } catch (e) {
         toast.error(e);
       }
@@ -294,7 +415,7 @@ export default function Desk() {
   useEffect(() => {
     if (!searchAfter.current || !uniTerm) return;
     searchAfter.current = false;
-    uniRef.current.submit({ exec, onCode: routeArticle, codeChecked: true });
+    uniRef.current.submit({ exec, onCode: queueArticle, codeChecked: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uniTerm]);
 
@@ -312,6 +433,9 @@ export default function Desk() {
       focusScan();
       return true;
     }
+    // 1. offenes Geld aus Rückgaben (fremde Verträge des Wechselziels gehen mit, §4.4)
+    if (!(await askPending(c.id))) return false;
+    carry.current = { customerId: c.id, ids: foreignOf(devRef.current.sRef.current.foreignTouched, c.id) };
     const info = custInfo();
     if (cur.customer || (info.isNew && !fromBand)) {
       const reasons = dirtyReasons(cur, info).filter((r) => !(fromBand && r.key === 'newCustomer'));
@@ -337,6 +461,7 @@ export default function Desk() {
         }
         if (v === 'alt') {
           await D.pickCustomer(c);
+          await waitDev(c.id);
           say('ok', `${c.customer_no || ''} ${customerName(c)} geladen – Positionen mitgenommen`.trim());
           return true;
         }
@@ -350,6 +475,7 @@ export default function Desk() {
     }
     const D2 = dRef.current;
     if (!D2.resumeFor((x) => x.customer?.id === c.id)) await D2.pickCustomer(c);
+    await waitDev(c.id);
     say('ok', `${c.customer_no || ''} ${customerName(c)} geladen`.trim());
     focusScan();
     return true;
@@ -361,12 +487,21 @@ export default function Desk() {
    * (Speichern / Verwerfen / Zurück). Ergebnis: true = Schirm ist leer.
    */
   const closeFlow = async () => {
+    if (modeRef.current) {
+      setMode(null);
+      focusScan();
+      return false;
+    }
+    if (!(await askPending())) return false;
     const D = dRef.current;
     const info = custInfo();
     const reasons = dirtyReasons(D.sRef.current, info);
     const other = reasons.filter((r) => r.key !== 'customer');
     const done = () => {
       custRef.current.reset();
+      devRef.current.clear();
+      leftAt.current = Date.now();
+      setSel(null);
       clearTerm();
       setStatus(null);
       focusScan();
@@ -424,6 +559,7 @@ export default function Desk() {
       }
     }
     const owner = r.customer_id ?? r.customer?.id;
+    if (cur.customer?.id !== owner && !(await askPending(owner))) return;
     if (cur.customer && cur.customer.id !== owner && dirtyReasons(cur).length) {
       const v = await confirm({
         title: `Vorgang für ${customerName(cur.customer)} offen`,
@@ -451,38 +587,221 @@ export default function Desk() {
   };
 
   /* ---------------- Scan-Router R1–R5 ---------------- */
-  /** R4: Artikel nach Fall f (frei) bzw. g (nicht verleihbar); verliehen → vorerst Hinweis „Rückgabe öffnen“ (Schritt 6) */
-  const routeArticle = (a, idx) => {
+  const labelOf = (a) => [a.brand, a.model].filter(Boolean).join(' ') || articleLabel(a) || a.category_name;
+  const bad = (text, tone = 'warn') => {
+    beep(220, 200);
+    dRef.current.setNote({ tone, text });
+    say('bad', typeof text === 'string' ? text : '');
+  };
+
+  /** Fall f: freier Artikel → neue Position (gesperrter Kunde → Hinweis) */
+  const addNew = (a, idx) => {
     const D = dRef.current;
     const cur = D.sRef.current;
-    const label = [a.brand, a.model].filter(Boolean).join(' ') || articleLabel(a) || a.category_name;
-    if (a.current) {
-      D.addArticle(a, idx);
-      say('bad', `${a.barcode} ist verliehen (${a.current.contract_no})`);
-      return;
-    }
-    if (hasArticle(cur, a.id)) {
-      D.addArticle(a, idx);
-      say('bad', `${a.barcode} ist schon erfasst`);
-      return;
-    }
-    const dec = decideArticle(a, { customerId: cur.customer?.id ?? null, blocked: !!cur.customer?.blocked });
-    if (dec.case === 'f' && dec.blocked) {
+    if (cur.customer?.blocked) {
       beep(220, 200);
       D.setNote({ tone: 'danger', text: 'Kunde ist gesperrt – kein neuer Verleih' });
-      say('bad', 'Kunde ist gesperrt – kein neuer Verleih');
-      return;
+      return say('bad', 'Kunde ist gesperrt – kein neuer Verleih');
     }
-    if (dec.case === 'f') {
-      const i = idx ?? Math.min(cur.active, Math.max(0, cur.persons.length - 1));
-      const who = cur.persons[i]?.name || (cur.persons[i]?.is_customer && cur.customer ? cur.customer.first_name || customerName(cur.customer) : '') || `Person ${i + 1}`;
+    const i = idx ?? Math.min(cur.active, Math.max(0, cur.persons.length - 1));
+    const who = cur.persons[i]?.name || (cur.persons[i]?.is_customer && cur.customer ? cur.customer.first_name || customerName(cur.customer) : '') || `Person ${i + 1}`;
+    D.addArticle(a, idx);
+    say('ok', `${a.barcode} ${labelOf(a)} → ${who} (neu)`);
+  };
+
+  /** Rückfrage a′/b′ „Eben erst ausgegeben“ (Fokus „Abbrechen“) – true = zurückbuchen */
+  const askJustIssued = (a, dec) =>
+    confirm({
+      title: 'Eben erst ausgegeben',
+      message: `${a.barcode} ${labelOf(a)} wurde eben erst ausgegeben (${fmtTime(dec.item?.issued_at)}, ${dec.rental?.contract_no}). Wirklich zurückbuchen?`,
+      ok: 'Zurückbuchen',
+      cancel: 'Abbrechen',
+      focusCancel: true
+    });
+
+  /** Ergebnis einer Rückbuchung zeigen (§4.5): Ergebniszeile, Rennen-Warnung, Fall h bei 404 */
+  const afterReturn = (barcode, res, expectRental, damage) => {
+    const D = dRef.current;
+    if (res.corrected) {
+      setTimeout(() => document.querySelector('.dk-mode [aria-label="Schadensgebühr"], .modal [aria-label="Schadensgebühr"]')?.focus(), 80);
+      return res;
+    }
+    if (res.gone) {
+      bad(`${barcode} ist schon zurück (an anderem Platz)`);
+      return res;
+    }
+    if (!res.ok) return res;
+    if (damage && modeRef.current?.kind === 'damage') setMode(null);
+    if (res.mismatch) {
+      const want = devRef.current.sRef.current.contracts.get(expectRental)?.contract_no || res.rental.contract_no;
+      D.setNote({ tone: 'danger', text: mismatchText(barcode, res.rental, want) });
+    }
+    say(res.mismatch ? 'bad' : 'ok', returnLine(res.item, res.rental, res.late));
+    return res;
+  };
+  const doReturn = async (a, { expectRental, own, damage = null }) => {
+    const res = await devRef.current.returnScan(a.barcode, { damage, expectRental, own });
+    return afterReturn(a.barcode, res, expectRental, damage);
+  };
+
+  /** zum Kunden eines Vertrags wechseln (Knopf „Zu Müller wechseln“, §4.4) */
+  const switchTo = async (customerId) => {
+    try {
+      const c = await freshCustomer(customerId);
+      dRef.current.setNote(null);
+      await switchCustomer(c);
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const switchLabel = (r) => `Zu ${r.customer?.last_name || r.last_name || ownerName(r)} wechseln`;
+
+  /** Tauschmodus (§4.8): Scan = neuer Artikel (Position gewählt) bzw. alte offene Position (ohne Auswahl) */
+  const swapScan = async (a) => {
+    const D = dRef.current;
+    const V = devRef.current;
+    const m = modeRef.current;
+    const ctx = { customerId: D.sRef.current.customer?.id ?? null, contracts: V.sRef.current.contracts, draftIds: new Set(D.allIds) };
+    let dec = decideSwap(a, m, ctx);
+    if (dec.case === 'needRental') dec = decideSwap(a, m, { ...ctx, rental: await api.get(`/rentals/${dec.rentalId}`) });
+    if (dec.error) {
+      const t = {
+        unknown: `Kein Artikel mit Barcode „${a?.barcode || ''}“`,
+        inDraft: `${a.barcode} liegt schon im neuen Verleih – dort entfernen oder anderen scannen`,
+        rented: `${a.barcode} ist verliehen (${dec.current?.contract_no || ''}) – anderen Artikel scannen`,
+        notAvailable: `${a.barcode} ist nicht verfügbar: ${dec.statusText}`,
+        notOwn: `${a.barcode} gehört nicht zu den offenen Geräten`
+      }[dec.error];
+      return bad(t);
+    }
+    if (dec.ok === 'pick') {
+      setMode({ kind: 'swap', item: { ...dec.item, rental_id: dec.rentalId } });
+      return say('ok', `Tausch: ${a.barcode} – jetzt neuen Artikel scannen`);
+    }
+    if (dec.otherCategory && !(await confirm({ title: 'Andere Kategorie', message: `${a.barcode} ist ${a.category_name}, nicht ${dec.item.category_name}. Andere Kategorie – Preis wird neu berechnet, Z-Wert prüfen.`, ok: 'Tauschen', cancel: 'Abbrechen', focusCancel: true })))
+      return focusScan();
+    const old = dec.item;
+    const res = await V.swap(dec.rentalId, old.id, a.barcode);
+    if (!res) return;
+    setMode(null);
+    say('ok', `⇄ ${old.barcode} → ${a.barcode} getauscht · ${res.rental.contract_no}`);
+    // Schuhtausch mit Bindungsfolge (§4.8): neuer Artikel ohne Z-Wert, dieselbe Person hat offene Ski mit Z-Wert
+    if (!a.needs_din) {
+      const pid = old.person_id;
+      const ski = res.rental.items.some((i) => i.person_id === pid && !i.returned_at && i.needs_din);
+      const person = res.rental.persons?.find((p) => p.id === pid);
+      if (ski && person) setDinFor({ rentalId: res.rental.id, person, shoe: true });
+    }
+  };
+
+  /** R4: Artikel nach Fall a–h (§4.3) – Entscheidung immer aus der frischen Server-Antwort a */
+  const routeArticle = async (a, idx) => {
+    const D = dRef.current;
+    const cur = D.sRef.current;
+    const V = devRef.current;
+    const vs = V.sRef.current;
+    if (modeRef.current?.kind === 'swap') return swapScan(a);
+    if (!a.current && hasArticle(cur, a.id)) {
       D.addArticle(a, idx);
-      say('ok', `${a.barcode} ${label} → ${who} (neu)`);
-      return;
+      return say('bad', `${a.barcode} ist schon erfasst`);
     }
-    beep(220, 200);
-    D.setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {label} ist nicht verfügbar: {dec.statusText}</> });
-    say('bad', `${a.barcode} nicht verfügbar: ${dec.statusText}`);
+    const info = custInfo();
+    const ctx = {
+      customerId: cur.customer?.id ?? null,
+      dirty: dirtyReasons(cur, info).length > 0,
+      isNew: info.isNew,
+      blocked: !!cur.customer?.blocked,
+      contracts: vs.contracts,
+      index: openIndex(vs.contracts),
+      returnedNow: vs.returnedNow,
+      now: new Date()
+    };
+    let dec = decideArticle(a, ctx);
+    if (dec.case === 'needRental') dec = decideArticle(a, { ...ctx, rental: await api.get(`/rentals/${dec.rentalId}`) });
+    const m = modeRef.current;
+    const damage = m?.kind === 'damage' && RETURN_CASES.includes(dec.case) ? { note: m.note, fee: m.fee } : null;
+    const label = labelOf(a);
+    switch (dec.case) {
+      case 'a': {
+        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('ok', `${a.barcode} nicht zurückgebucht`);
+        if (dec.reload) await V.reload(dec.rentalId);
+        return doReturn(a, { expectRental: dec.rentalId, own: true, damage });
+      }
+      case 'b': {
+        const c = await freshCustomer(dec.customerId);
+        if (!(await switchCustomer(c))) return;
+        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('ok', `${customerName(c)} geladen – ${a.barcode} nicht zurückgebucht`);
+        const res = await doReturn(a, { expectRental: dec.rentalId, own: true, damage });
+        if (res?.ok) say('ok', `Rückgabe ${a.barcode} · Kunde ${customerName(c)} geladen`);
+        return;
+      }
+      case 'c': {
+        const owner = dec.rental.customer || { first_name: a.current.first_name, last_name: a.current.last_name };
+        const name = customerName(owner);
+        const v = await confirm({
+          title: `Artikel gehört ${name} (${dec.rental.contract_no})`,
+          message: `${a.barcode} ${label} ist an ${name} verliehen${dec.justIssued ? ` – eben erst ausgegeben (${fmtTime(dec.item?.issued_at)})` : ''}. Der Vorgang hier hat keinen Kunden.`,
+          ...(dec.adopt ? { ok: `${owner.last_name || name} übernehmen und zurückbuchen`, alt: 'Nur zurückbuchen' } : { ok: 'Nur zurückbuchen' }),
+          cancel: 'Abbrechen',
+          focusCancel: true
+        });
+        if (!v) return focusScan();
+        if (v === true && dec.adopt) {
+          const c = await freshCustomer(dec.customerId);
+          await D.pickCustomer(c, { keepDiscount: true });
+          if (!(await waitDev(c.id))) return;
+          return doReturn(a, { expectRental: dec.rentalId, own: true });
+        }
+        const res = await doReturn(a, { expectRental: dec.rentalId, own: false });
+        if (res?.ok && !res.mismatch) D.setNote({ tone: 'warn', text: foreignReturnText(a.barcode, res.rental), action: [switchLabel(res.rental), () => switchTo(res.rental.customer_id)] });
+        return;
+      }
+      case 'd': {
+        const name = customerName(dec.rental.customer || a.current);
+        const ok = await confirm({
+          title: 'Artikel gehört einem anderen Kunden',
+          message: `${a.barcode} ${label} ist an ${name} verliehen (${dec.rental.contract_no}, fällig ${fmtDue(dec.rental.end_at)}). Jetzt dort zurückbuchen?`,
+          ok: 'Dort zurückbuchen',
+          cancel: 'Abbrechen',
+          danger: true
+        });
+        if (!ok) return say('ok', `${a.barcode} nicht zurückgebucht`);
+        const res = await doReturn(a, { expectRental: dec.rentalId, own: false });
+        if (res?.ok && !res.mismatch) D.setNote({ tone: 'warn', text: foreignReturnText(a.barcode, res.rental), action: [switchLabel(res.rental), () => switchTo(res.rental.customer_id)] });
+        return;
+      }
+      case 'e': {
+        beep(300, 200);
+        D.setNote({
+          tone: 'warn',
+          text: <><b>{a.barcode}</b> ist eben zurückgekommen ({fmtTime(dec.returnedAt)}). Neu verleihen?</>,
+          action: ['Neu verleihen', () => { dRef.current.setNote(null); addNew(a, idx); focusScan(); }]
+        });
+        return say('bad', `${a.barcode} ist eben zurückgekommen`);
+      }
+      case 'h': {
+        await V.reload(dec.rentalId);
+        return bad(`${a.barcode} ist schon zurück (an anderem Platz)`);
+      }
+      case 'f':
+        return addNew(a, idx);
+      default:
+        beep(220, 200);
+        D.setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {label} ist nicht verfügbar: {dec.statusText || statusText(a.status)}</> });
+        return say('bad', `${a.barcode} nicht verfügbar: ${dec.statusText || statusText(a.status)}`);
+    }
+  };
+
+  /** Vertrag anspringen (R2, Heute-Liste, §7.4 vertrag=): Kunde laden (gleicher Kunde → nicht neu), anheften, Kopf wählen. Ergebnis: true = Kunde war schon geladen, false = gewechselt, null = abgebrochen */
+  const openContract = async (r) => {
+    const same = dRef.current.sRef.current.customer?.id === r.customer_id;
+    if (!same) {
+      const c = await freshCustomer(r.customer_id);
+      if (!(await switchCustomer(c))) return null;
+    }
+    await devRef.current.pin(r.id);
+    setSel(`h${r.id}`);
+    return same;
   };
 
   const route = async ({ kind: k, code }, idx) => {
@@ -506,19 +825,10 @@ export default function Desk() {
         D.setNote({ tone: 'danger', text: <>Vertrag <b>{code}</b> nicht gefunden</> });
         return say('bad', `Vertrag ${code} nicht gefunden`);
       }
-      const same = D.sRef.current.customer?.id === r.customer_id;
-      if (!same) {
-        const c = await freshCustomer(r.customer_id);
-        if (!(await switchCustomer(c))) return;
-        await tick();
-      }
-      const open = r.status === 'active' || r.status === 'partial' || r.status === 'open';
-      dRef.current.setNote(
-        r.status === 'cancelled'
-          ? { tone: 'warn', text: <>Vertrag <b>{code}</b> ist storniert.</> }
-          : { tone: 'info', text: <>Vertrag <b>{code}</b>{open ? ' – Rückgabe am Platz folgt; bis dahin über die Rückgabe.' : ' ist abgeschlossen.'}</>, action: open ? ['Rückgabe öffnen', () => nav(`/rueckgabe?vertrag=${r.id}`)] : ['Vertrag öffnen', () => nav(`/vertraege/${r.id}`)] }
-      );
-      return say('ok', same ? 'Kunde ist schon geladen' : `${code} · ${customerName(r)} geladen`);
+      const same = await openContract(r);
+      if (same == null) return;
+      if (r.status === 'cancelled') dRef.current.setNote({ tone: 'warn', text: <>Vertrag <b>{code}</b> ist storniert.</> });
+      return say('ok', same ? `${code} · Kunde ist schon geladen` : `${code} · ${customerName(r)} geladen`);
     }
     if (k === 'reservation') {
       const list = await api.get('/reservations', { q: code, all: 1 });
@@ -537,6 +847,7 @@ export default function Desk() {
     if (k === 'article') {
       const a = await lookupBarcode(code);
       if (a) return routeArticle(a, idx);
+      if (modeRef.current?.kind === 'swap') return bad(`Kein Artikel mit Barcode „${code}“`);
       // R5: kein Artikel – als Text suchen (Trefferliste über dem Feld)
       searchAfter.current = true;
       setTerm(code);
@@ -547,16 +858,19 @@ export default function Desk() {
 
   /** Warteschlange: Scans laufen streng nacheinander (zweiter Scan wartet auf die Antwort des ersten) */
   const queue = useRef(Promise.resolve());
-  const enqueue = (k, idx) => {
+  const enqueueJob = (fn) => {
     setPending((n) => n + 1);
     queue.current = queue.current
-      .then(() => route(k, idx))
+      .then(fn)
       .catch((e) => {
         beep(220, 200);
         toast.error(e);
       })
       .finally(() => setPending((n) => n - 1));
   };
+  const enqueue = (k, idx) => enqueueJob(() => route(k, idx));
+  /** Artikel aus Liste/Auswahl (UniSearch, Ohne Barcode, Zeilenaktion neu bestimmen) – ebenfalls in die Warteschlange */
+  const queueArticle = (a, idx) => enqueueJob(() => routeArticle(a, idx));
   /** Code aus einem Feld (Auswahlliste, Personenfeld): wie im Scanfeld, Artikel gehen an die Person idx */
   const routeCode = (code, idx) => {
     const k = classify(code);
@@ -572,7 +886,7 @@ export default function Desk() {
     const k = classify(term);
     if (k.kind === 'empty') return;
     if (uni.moved || k.kind === 'text') {
-      uni.submit({ exec, onCode: routeArticle, codeChecked: true });
+      uni.submit({ exec, onCode: queueArticle, codeChecked: true });
       return;
     }
     clearTerm();
@@ -589,10 +903,10 @@ export default function Desk() {
       (e.key === 'ArrowDown' ? b[0] : b.at(-1)).focus();
       return true;
     }
-    const rows = [...document.querySelectorAll('.dk-grid .dk-row')];
+    const rows = [...document.querySelectorAll('.dk-grid [data-row]')];
     if (!rows.length) return false;
     e.preventDefault();
-    const fl = d.flash && document.querySelector(`.dk-grid [data-row="n${d.flash.id}"]`);
+    const fl = (d.flash && document.querySelector(`.dk-grid [data-row="n${d.flash.id}"]`)) || (flashOld && document.querySelector(`.dk-grid [data-row="o${flashOld.id}"]`));
     const el = fl || (e.key === 'ArrowDown' ? rows[0] : rows.at(-1));
     setSel(el.dataset.row);
     el.focus();
@@ -603,7 +917,7 @@ export default function Desk() {
     if (intoRows(e)) return;
     if (e.key === 'Enter' && e.shiftKey && uni.showing) {
       e.preventDefault();
-      uni.submit({ exec, onCode: routeArticle, alt: true, codeChecked: true });
+      uni.submit({ exec, onCode: queueArticle, alt: true, codeChecked: true });
     } else if (e.key === 'Escape') {
       e.preventDefault();
       if (term) clearTerm();
@@ -612,6 +926,185 @@ export default function Desk() {
   };
 
   useScanCapture({ scanRef, enabled: true, onScan: (code) => routeCode(code), onType: () => setMenu(null), focusScan });
+
+  /* ---------------- Scans während Rückfragen (§4.10) ---------------- */
+  const buf = useModalScanBuffer({
+    onRelease: (codes, at) => {
+      if (leftAt.current > at) {
+        beep(220, 200);
+        dRef.current.setNote({ tone: 'danger', text: `${codes.length} ${codes.length === 1 ? 'Scan' : 'Scans'} während der Rückfrage verworfen: ${codes.join(', ')} – bitte erneut scannen` });
+        return;
+      }
+      codes.forEach((c) => routeCode(c));
+    }
+  });
+  const heldEl = buf.open && buf.held.length ? heldTarget() : null;
+
+  /* ---------------- Zeilen- und Kopfaktionen der Altverträge (§3.2) ---------------- */
+  const withBusy = async (fn) => {
+    setBusy(true);
+    try {
+      return await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** Rückfrage „Alle zurück“ mit Liste der nicht gescannten Teile (§4.9) – rentals: Verträge mit offenen Positionen */
+  const askAllBack = (rentals) => {
+    const n = rentals.reduce((t, r) => t + openItems(r).length, 0);
+    return confirm({
+      title: rentals.length === 1 ? `Alle zurück – ${rentals[0].contract_no}` : `Alle zurück – ${rentals.length} Verträge`,
+      message: (
+        <>
+          <p>{n === 1 ? 'Dieser Artikel wurde nicht gescannt:' : `Diese ${n} Artikel wurden nicht gescannt:`}</p>
+          <ul className="dk-confirm-list">
+            {rentals.flatMap((r) => openItems(r).map((i) => <li key={i.id}>{i.barcode} {itemLabel(i)}{rentals.length > 1 ? ` · ${r.contract_no}` : ''}</li>))}
+          </ul>
+        </>
+      ),
+      ok: 'Alle zurückbuchen',
+      cancel: 'Abbrechen',
+      focusCancel: true
+    });
+  };
+  const allBackOne = async (r) => {
+    if (!(await askAllBack([r]))) return focusScan();
+    const res = await devRef.current.returnAll(r.id);
+    if (res) say('ok', `↩ Alle zurück · ${r.contract_no}${Number(res.late_fee) > 0.009 ? ` (Verspätung ${fmtMoney(res.late_fee)})` : ''}`);
+    focusScan();
+  };
+  const allBackMany = async () => {
+    const list = devRef.current.list.filter((r) => isOpen(r) && openItems(r).length);
+    if (!list.length) return;
+    if (!(await askAllBack(list))) return focusScan();
+    const { done, failed } = await devRef.current.returnAllMany(list.map((r) => r.id));
+    if (failed) toast.warn(`${done.length} von ${list.length} Verträgen zurückgebucht – Fehler bei ${list.find((r) => r.id === failed)?.contract_no}`);
+    else say('ok', `↩ Alle zurück · ${done.map((r) => r.contract_no).join(', ')}`);
+    focusScan();
+  };
+  /** Vertrag öffnen (Kopf/Zeile): andere Maske – Verlassen-Sperre fragt bei offenem Geld */
+  const gotoContract = async (id) => {
+    if (await canLeave()) nav(`/vertraege/${id}`);
+  };
+  const onHead = async (k, r) => {
+    const V = devRef.current;
+    if (k === 'all') return allBackOne(r);
+    if (k === 'extend') return setExtendR(r);
+    if (k === 'adjust') return setAdjustR(r);
+    if (k === 'dup') return openPrint(`/print/contract/${r.id}?copy=1`);
+    if (k === 'open') return gotoContract(r.id);
+    if (k === 'waive') {
+      if (await V.waive(r.id)) say('ok', `Verspätung erlassen · ${r.contract_no}`);
+      return focusScan();
+    }
+  };
+  const onRow = async (k, row) => {
+    const V = devRef.current;
+    const { r, it } = row;
+    switch (k) {
+      case 'return': {
+        const res = await V.returnRow({ rentalId: r.id, item: it });
+        if ('redo' in res) {
+          if (res.redo) await routeArticle(res.redo);
+          else bad(`${it.barcode} ist schon zurück (an anderem Platz)`);
+          return focusScan();
+        }
+        afterReturn(it.barcode, res, r.id, null);
+        return focusScan();
+      }
+      case 'damage':
+        return setDmgFor(row);
+      case 'swap':
+        setMode({ kind: 'swap', item: { ...it, rental_id: r.id } });
+        say('ok', `Tausch: ${it.barcode} – neuen Artikel scannen`);
+        return focusScan();
+      case 'din':
+        return setDinFor({ rentalId: r.id, person: personOf(r, it), shoe: false });
+      case 'person': {
+        const rp = personOf(r, it);
+        if (!rp) return toast.info('Position ohne Person');
+        if (!dRef.current.sRef.current.customer) return toast.info('Zuerst einen Kunden laden');
+        d.set((x) => personFromRental(x, rp, x.customer));
+        say('ok', `${rp.name} übernommen – nächster Scan geht an ${rp.name}`);
+        return focusScan();
+      }
+      case 'price':
+        if (!manager) return toast.warn('Nur Leitung');
+        return setPriceFor(row);
+      case 'remove': {
+        if (!manager) return toast.warn('Nur Leitung');
+        const ok = await confirm({ title: 'Position stornieren?', message: `${it.barcode} ${itemLabel(it)} wird aus ${r.contract_no} entfernt (Preis entfällt).`, ok: 'Stornieren', cancel: 'Abbrechen', danger: true });
+        if (ok && (await V.removeItem(r.id, it.id))) say('ok', `${it.barcode} storniert · ${r.contract_no}`);
+        return focusScan();
+      }
+      case 'reissue': {
+        const res = await V.reissue(it, r.id);
+        if (res.ok) {
+          say('ok', `↺ ${it.barcode} wieder ausgegeben · ${r.contract_no}`);
+          if (res.fixFailed) dRef.current.setNote({ tone: 'danger', text: `Wieder ausgegeben, aber Preis/Verspätung nicht korrigiert – bitte ‚Anpassen‘ (${r.contract_no})`, action: ['Anpassen', () => setAdjustR(res.rental)] });
+          else if (res.lateUnknown) dRef.current.setNote({ tone: 'warn', text: `Verspätung dieser Rückgabe bitte prüfen (Anpassen, ${r.contract_no})`, action: ['Anpassen', () => setAdjustR(res.rental)] });
+        } else if (res.closed) {
+          dRef.current.setNote({
+            tone: 'warn',
+            text: `${r.contract_no} ist schon geschlossen – die Rückgabe lässt sich nicht zurücknehmen. Artikel als neue Position verleihen (Ende wie ${r.contract_no}) und Preis anpassen.`,
+            action: ['Als neue Position', async () => {
+              dRef.current.setNote(null);
+              const a = await lookupBarcode(it.barcode).catch(() => null);
+              if (!a) return;
+              dRef.current.set({ end: res.rental.end_at, daysSet: true });
+              queueArticle(a);
+            }]
+          });
+        } else if (res.cancelled) bad(`${r.contract_no} ist storniert`);
+        else if (res.article) bad(`${it.barcode} ist inzwischen ${res.article.current ? `verliehen an ${customerName(res.article.current)} (${res.article.current.contract_no})` : statusText(res.article.status)}`);
+        return focusScan();
+      }
+      case 'credit': {
+        const q = await V.creditSuggest(r, it);
+        if (!q) return;
+        if (!(q.credit > 0.009)) {
+          toast.info('Keine Gutschrift – genutzte Tage kosten gleich viel');
+          return focusScan();
+        }
+        return setCreditInfo({ item: it, rental: r, q });
+      }
+      case 'open':
+        return gotoContract(r.id);
+      default:
+    }
+  };
+
+  /* ---------------- Live: Entwurfsartikel inzwischen vergeben (§7.5) ---------------- */
+  const checkDraft = async () => {
+    const list = dRef.current.sRef.current.persons.flatMap((p) => p.items);
+    if (!list.length) return setStale((m) => (m.size ? new Map() : m));
+    const out = new Map();
+    await Promise.all(
+      list.map(async (it) => {
+        try {
+          const a = await api.get(`/articles/barcode/${encodeURIComponent(it.barcode)}`);
+          if (a.current) out.set(it.id, `inzwischen verliehen (${a.current.contract_no})`);
+          else if (a.status !== 'available') out.set(it.id, `inzwischen ${statusText(a.status)}`);
+        } catch {
+          /* still – beim Kassieren prüft der Server */
+        }
+      })
+    );
+    setStale(out);
+  };
+  const checkRef = useRef(checkDraft);
+  checkRef.current = checkDraft;
+  const artTimer = useRef(null);
+  useLive(['articles'], () => {
+    clearTimeout(artTimer.current);
+    artTimer.current = setTimeout(() => checkRef.current(), 300);
+  });
+  useEffect(() => () => clearTimeout(artTimer.current), []);
+  const wasConn = useRef(undefined);
+  useEffect(() => {
+    if (wasConn.current === false && connected === true) checkRef.current();
+    wasConn.current = connected;
+  }, [connected]);
 
   /* ---------------- Kassieren (nur neuer Verleih) ---------------- */
   const co = useCheckout({
@@ -622,13 +1115,18 @@ export default function Desk() {
       lastSavedRental = { id: r.rentalId, no: r.contractNo };
       setLastSaved(lastSavedRental);
       setStatus({ tone: 'ok', text: `${r.contractNo} gespeichert` });
+      devRef.current.clear();
+      setSel(null);
       focusScan();
     }
   });
   // Neukunde mit Nachname: Sperrgründe wie mit Kunde (angelegt wird beim Kassieren, §6.3 Schritt 2)
-  const reasonNow = newOk
-    ? blockReasonOf({ customer: true, itemCount: items.length, dateBad: d.dateBad, badPeriod: d.badPeriod, badDiscount: totals.badDiscount, depositNoType: totals.depositNoType, pricesLoading: d.pricesLoading })
-    : d.blockReason;
+  const staleIt = items.find((it) => stale.has(it.id));
+  const reasonNow =
+    (staleIt && `${staleIt.barcode} ist inzwischen nicht mehr frei – Zeile entfernen`) ||
+    (newOk
+      ? blockReasonOf({ customer: true, itemCount: items.length, dateBad: d.dateBad, badPeriod: d.badPeriod, badDiscount: totals.badDiscount, depositNoType: totals.depositNoType, pricesLoading: d.pricesLoading })
+      : d.blockReason);
   const ctaReason = !items.length ? NOTHING : reasonNow;
   const openCheckout = () => {
     if (!items.length) {
@@ -702,7 +1200,15 @@ export default function Desk() {
     const st = loc.state;
     if (st?.resume && st.resume !== s.id) d.resume(st.resume);
     else if (st?.resume || !st) focusScan();
-    else if (st?.home && d.renting) d.park();
+    else if (st?.home && (d.renting || devRef.current.sRef.current.foreignTouched.size)) {
+      // F2/„Theke“ (§7.3): erst offenes Geld aus Rückgaben, dann parken ohne Rückfrage
+      askPending().then((ok) => {
+        if (!ok) return;
+        if (dRef.current.renting) dRef.current.park();
+        devRef.current.clear();
+        custRef.current.reset();
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.key]);
 
@@ -717,9 +1223,36 @@ export default function Desk() {
 
   /* ---------------- Werkzeuge und Kacheln ---------------- */
   const selRow = sel && draftRows(persons).find((r) => r.key === sel);
+  // Altverträge: Zeilen, Auswahl, offene Geräte
+  const oldRows = useMemo(() => contractRows(dev.shown), [dev.shown]);
+  const selOld = sel && (sel[0] === 'o' || sel[0] === 'h') ? oldRows.find((r) => r.key === sel) || null : null;
+  const openList = dev.list.filter((r) => isOpen(r) && openItems(r).length);
+  const devOpen = openList.reduce((n, r) => n + openItems(r).length, 0);
+  const extendTarget = selOld && isOpen(selOld.r) ? selOld.r : openList.length === 1 ? openList[0] : null;
+  const schaden = selOld?.kind === 'out'
+    ? { on: true, fn: () => setDmgFor(selOld), title: `– ${selOld.it.barcode} mit Schaden zurückbuchen` }
+    : devOpen
+      ? { on: true, fn: () => { setMode(mode?.kind === 'damage' ? null : { kind: 'damage', note: '', fee: '' }); focusScan(); }, pressed: mode?.kind === 'damage', title: mode?.kind === 'damage' ? '– Schadensmodus aus' : '– nächster Rückgabe-Scan mit Schaden' }
+      : { on: false, reason: 'Keine offenen Geräte' };
+  const tauschen = selOld?.kind === 'out'
+    ? { on: true, fn: () => onRow('swap', selOld), title: `– ${selOld.it.barcode} tauschen` }
+    : devOpen
+      ? { on: true, fn: () => { setMode(mode?.kind === 'swap' ? null : { kind: 'swap', item: null }); focusScan(); }, pressed: mode?.kind === 'swap', title: '– alten Artikel scannen' }
+      : { on: false, reason: 'Keine offenen Geräte' };
+  const verlaengern = extendTarget ? { on: true, fn: () => setExtendR(extendTarget), title: `– ${extendTarget.contract_no}` } : { on: false, reason: devOpen ? 'Vertrag wählen' : 'Keine offenen Geräte' };
+  const preis = selRow?.kind === 'neu'
+    ? { on: true, fn: () => setPriceEdit(selRow.id) }
+    : selOld && selOld.kind !== 'head'
+      ? manager ? { on: true, fn: () => setPriceFor(selOld) } : { on: false, reason: 'Nur Leitung' }
+      : { on: false, reason: 'Zeile wählen' };
   const poleCats = (categories || []).filter((c) => c.active !== 0 && /st(ö|oe|o)ck/i.test(c.name));
   const pole = target ? poleLength(target.height_cm) : null;
-  const printLast = (q, title) => (lastSaved ? { on: true, fn: () => openPrint(`/print/contract/${lastSaved.id}${q}`), title: `${title} ${lastSaved.no}` } : { on: false, reason: idle ? 'Noch kein Vertrag an diesem Platz gespeichert' : 'Wird beim Kassieren gedruckt' });
+  const printLast = (q, title) =>
+    selOld
+      ? { on: true, fn: () => openPrint(`/print/contract/${selOld.r.id}${q}`), title: `${title} ${selOld.r.contract_no}` }
+      : lastSaved
+        ? { on: true, fn: () => openPrint(`/print/contract/${lastSaved.id}${q}`), title: `${title} ${lastSaved.no}` }
+        : { on: false, reason: idle ? 'Noch kein Vertrag an diesem Platz gespeichert' : 'Wird beim Kassieren gedruckt' };
   const periodTool = { on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), title: 'Ausgabe und Rückgabe ändern', popup: 'dialog', expanded: menu === 'period' };
   const tools = {
     Verleihschein: printLast('', 'Verleihschein'),
@@ -745,8 +1278,8 @@ export default function Desk() {
           : { on: false, reason: 'Keine Änderungen' },
     'Kundenakte öffnen': customer ? { on: true, fn: () => nav(`/kunden/${customer.id}`) } : { on: false, reason: 'Zuerst einen Kunden laden' },
     'Ohne Barcode': { on: true, fn: () => openPicker('') },
-    Tauschen: { on: false, reason: 'Keine offenen Geräte' },
-    Schaden: { on: false, reason: 'Keine offenen Geräte' },
+    Tauschen: tauschen,
+    Schaden: schaden,
     Parken: d.renting || d.dirty ? { on: true, fn: () => { d.park(); custRef.current.reset(); focusScan(); } } : { on: false, reason: 'Nichts zu parken' },
     Verwerfen: d.dirty || cust.isNew ? { on: true, fn: discardFlow } : { on: false, reason: 'Nichts zu verwerfen' },
     Hilfe: { on: true, fn: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true })) }
@@ -766,17 +1299,17 @@ export default function Desk() {
       badges: [retToday.due && [retToday.due, 'neutral'], retToday.over && [retToday.over, 'danger']].filter(Boolean),
       title: `– ${retToday.due} heute fällig${retToday.over ? `, ${retToday.over} überfällig` : ''}`
     },
-    'Alle zurück': { on: false, reason: 'Keine offenen Geräte' },
+    'Alle zurück': devOpen ? { on: true, fn: allBackMany, sub: `${devOpen} offen`, title: `– ${devOpen} Geräte zurückbuchen` } : { on: false, reason: 'Keine offenen Geräte' },
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
     Stöcke: poleCats.length ? { on: true, fn: () => openPicker(poleCats[0].id), sub: pole ? `Länge ≈ ${pole} cm` : undefined } : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Stammdaten › Kategorien)' },
     'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
-    Tauschen: { on: false, reason: 'Keine offenen Geräte' },
-    Verlängern: { on: false, reason: 'Keine offenen Geräte' },
-    Schaden: { on: false, reason: 'Keine offenen Geräte' },
+    Tauschen: tauschen,
+    Verlängern: verlaengern,
+    Schaden: schaden,
     Rabatt: d.renting ? { on: true, fn: () => { const el = document.querySelector('.dk [aria-label="Rabatt"]'); el?.focus(); el?.select?.(); } } : { on: false, reason: 'Zuerst einen Kunden laden' },
-    'Manuelle Preisvergabe': selRow?.kind === 'neu' ? { on: true, fn: () => setPriceEdit(selRow.id) } : { on: false, reason: 'Zeile wählen' },
+    'Manuelle Preisvergabe': preis,
     Analyse: customer ? { on: true, fn: () => nav(`/kunden/${customer.id}`), title: '– Kundenverlauf in der Kundenakte' } : { on: false, reason: 'Zuerst einen Kunden laden' },
-    Schließen: !idle ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' }
+    Schließen: !idle || dev.customer || dev.foreignTouched.size ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' }
   };
 
   /* ---------------- Zeitraum-Popover (wie bisher) ---------------- */
@@ -805,7 +1338,35 @@ export default function Desk() {
     short: `${short(start)}–${short(end)}`
   };
 
-  /* ---------------- Unterleiste ---------------- */
+  /* ---------------- Unterleiste (§6.1) ---------------- */
+  const lateMap = useLateSoonMany(dev.contracts, new Date(), settings, dev.waived);
+  const shownRentals = dev.shown.map((x) => x.rental);
+  const alt = round2(shownRentals.filter((r) => r.status !== 'cancelled').reduce((t, r) => t + balanceOf(r), 0));
+  const neuAmount = items.length ? totals.toPay : 0;
+  const amount = round2(alt + neuAmount);
+  const lateSoon = round2(openList.filter((r) => !dev.waived.has(r.id)).reduce((t, r) => t + (Number(lateMap.get(r.id)) || 0), 0));
+  const devContracts = dev.list.filter((r) => isOpen(r));
+  const devTotal = devContracts.reduce((n, r) => n + (r.items || []).length, 0);
+  const devWhere = devContracts.length === 1 ? devContracts[0].contract_no : devContracts.length > 1 ? `${devContracts.length} Verträge` : '';
+  const depBackList = shownRentals.filter((r) => allBack(r) && hasDeposit(r) && depositOpen(r));
+  const depCash = round2(depBackList.reduce((t, r) => t + (Number(r.deposit) || 0), 0));
+  const depIds = depBackList.filter((r) => !(Number(r.deposit) > 0)).length;
+  const depBack = depBackList.length
+    ? `Kaution zurück: ${[depCash > 0 ? `${fmtMoney(depCash)}${depBackList.length === 1 && depBackList[0].deposit_type ? ` ${depositType(depBackList[0]).toLowerCase()}` : ''}` : null, depIds ? `${depIds} ${depIds === 1 ? 'Ausweis' : 'Ausweise'}` : null].filter(Boolean).join(' · ')}`
+    : '';
+  // Leisten über dem Raster: fremde Verträge (§3.1) und fehlende Live-Verbindung (§7.5)
+  const foreign = [...dev.foreignTouched.values()];
+  const strips = (
+    <>
+      {foreign.map((r) => (
+        <div key={r.id} className="dk-strip warn" role="status">
+          <span className="dk-strip-t">Fremder Vertrag: {foreignLine(r)}</span>
+          <button type="button" className="dk-alert-act" onClick={() => switchTo(r.customer_id)}>{switchLabel(r)}</button>
+        </div>
+      ))}
+      {connected === false && <div className="dk-strip muted" role="status"><span className="dk-strip-t">Keine Live-Verbindung – Anzeige anderer Plätze evtl. veraltet</span></div>}
+    </>
+  );
   const pd = target ? dinOf(target) : { din: null };
   const needsZ = !!target?.items.some((x) => x.needs_din);
   const z = {
@@ -890,10 +1451,7 @@ export default function Desk() {
           onReturn={async (rentalId) => {
             try {
               const r = await api.get(`/rentals/${rentalId}`);
-              const c = await freshCustomer(r.customer_id);
-              if (!(await switchCustomer(c))) return;
-              await tick();
-              dRef.current.setNote({ tone: 'info', text: <>Vertrag <b>{r.contract_no}</b> – Rückgabe am Platz folgt; bis dahin über die Rückgabe.</>, action: ['Rückgabe öffnen', () => nav(`/rueckgabe?vertrag=${rentalId}`)] });
+              if ((await openContract(r)) != null) focusScan();
             } catch (e) {
               toast.error(e);
             }
@@ -916,6 +1474,17 @@ export default function Desk() {
             d.setNote(null);
             focusScan();
           }}
+          old={oldRows}
+          late={lateMap}
+          waived={dev.waived}
+          reissued={dev.reissued}
+          manager={manager}
+          flashOld={flashOld}
+          onRow={(k, row) => enqueueJob(() => onRow(k, row))}
+          onHead={(k, r) => enqueueJob(() => onHead(k, r))}
+          strips={strips}
+          narrow={narrow}
+          stale={stale}
         />
       )}
 
@@ -923,12 +1492,34 @@ export default function Desk() {
         scan={scanBox}
         status={status}
         z={z}
-        devices={0}
+        devices={devOpen}
+        devTotal={devTotal}
+        devWhere={devWhere}
         newCount={items.length}
         newAmount={totals.toPay}
-        amount={items.length ? totals.toPay : 0}
+        alt={alt}
+        amount={amount}
+        lateSoon={lateSoon}
+        depBack={depBack}
         cta={{ on: !ctaReason, reason: ctaReason, fn: openCheckout, label: 'Kassieren', amount: items.length ? fmtMoney(totals.toPay) : '' }}
-      />
+      >
+        {mode?.kind === 'damage' && (
+          <div className="dk-mode">
+            <DamageBar
+              damage={{ on: true, note: mode.note, fee: mode.fee }}
+              setDamage={(x) => setMode({ kind: 'damage', note: x.note, fee: x.fee })}
+              toggle={() => { setMode(null); focusScan(); }}
+              onScan={(code, x) => { setMode({ kind: 'damage', note: x.note, fee: x.fee }); routeCode(code); }}
+              refocus={focusScan}
+            />
+          </div>
+        )}
+        {mode?.kind === 'swap' && (
+          <div className="dk-mode">
+            <SwapBar swap={mode} onCancel={() => { setMode(null); focusScan(); }} />
+          </div>
+        )}
+      </BottomStrip>
       <StatusLine
         connected={connected !== false}
         items={[
@@ -950,11 +1541,114 @@ export default function Desk() {
         onPick={(a) => {
           const idx = picker?.idx;
           setPicker(null);
-          routeArticle(a, idx);
+          queueArticle(a, idx);
           focusScan();
         }}
       />
       <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} />
+      <DamageDialog
+        item={dmgFor?.it || null}
+        busy={busy}
+        onScan={buf.hold}
+        onClose={() => { setDmgFor(null); focusScan(); }}
+        onSave={(dmg) =>
+          withBusy(async () => {
+            const row = dmgFor;
+            const res = await devRef.current.returnRow({ rentalId: row.r.id, item: row.it }, { damage: dmg });
+            if (res.corrected) return;
+            setDmgFor(null);
+            if ('redo' in res) bad(`${row.it.barcode} ist nicht mehr bei ${row.r.contract_no} offen – neu scannen`);
+            else afterReturn(row.it.barcode, res, row.r.id, dmg);
+            focusScan();
+          })
+        }
+      />
+      <PriceDialog
+        item={priceFor?.it || null}
+        busy={busy}
+        onScan={buf.hold}
+        onClose={() => { setPriceFor(null); focusScan(); }}
+        onSave={(price) =>
+          withBusy(async () => {
+            const row = priceFor;
+            const r = await devRef.current.setPrice(row.r.id, row.it.id, price);
+            if (!r) return;
+            setPriceFor(null);
+            say('ok', `Preis ${row.it.barcode} → ${fmtMoney(price)} · ${r.contract_no}`);
+            focusScan();
+          })
+        }
+      />
+      <CreditDialog
+        info={creditInfo}
+        busy={busy}
+        onClose={() => { setCreditInfo(null); focusScan(); }}
+        onSave={() =>
+          withBusy(async () => {
+            const { item, rental, q } = creditInfo;
+            const r = await devRef.current.credit(rental.id, item.id, q.suggest);
+            if (!r) return;
+            setCreditInfo(null);
+            say('ok', `Gutschrift ${fmtMoney(q.credit)} · ${r.contract_no}`);
+            focusScan();
+          })
+        }
+      />
+      <DinDialog
+        open={!!dinFor}
+        person={dinFor?.person}
+        shoe={!!dinFor?.shoe}
+        busy={busy}
+        onClose={() => {
+          if (dinFor?.shoe) dRef.current.setNote({ tone: 'danger', text: `Z-Wert prüfen – Schuh getauscht (${dinFor.person?.name || 'Person'})`, action: ['Z-Wert korrigieren', () => setDinFor({ ...dinFor })] });
+          setDinFor(null);
+          focusScan();
+        }}
+        onSave={(din) =>
+          withBusy(async () => {
+            const res = await devRef.current.fixDin(dinFor.rentalId, dinFor.person.id, din);
+            if (!res) return;
+            setDinFor(null);
+            dRef.current.setNote({ tone: 'warn', text: `Bindung neu einstellen: Z-Wert ${fmtDin(res.old)} → ${fmtDin(res.din)} (${dinFor.person?.name || ''})` });
+            focusScan();
+          })
+        }
+      />
+      {extendR && (
+        <ExtendModal
+          open
+          r={extendR}
+          busy={busy}
+          onClose={() => { setExtendR(null); focusScan(); }}
+          onSave={(to) =>
+            withBusy(async () => {
+              const r = await devRef.current.extend(extendR.id, to);
+              if (!r) return;
+              setExtendR(null);
+              say('ok', `${r.contract_no} verlängert bis ${fmtDue(r.end_at).replace(', überfällig', '')}`);
+              focusScan();
+            })
+          }
+        />
+      )}
+      {adjustR && (
+        <AdjustModal
+          open
+          r={adjustR}
+          busy={busy}
+          onClose={() => { setAdjustR(null); focusScan(); }}
+          onSave={(body) =>
+            withBusy(async () => {
+              const r = await devRef.current.adjust(adjustR.id, body);
+              if (!r) return;
+              setAdjustR(null);
+              say('ok', `${r.contract_no} angepasst`);
+              focusScan();
+            })
+          }
+        />
+      )}
+      {heldEl && createPortal(<p className="dk-held" role="status">{heldLine(buf.held.length)}</p>, heldEl)}
       <DuplicateDialog
         hits={dup?.hits}
         onDone={(v) => {

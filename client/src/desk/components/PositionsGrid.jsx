@@ -1,9 +1,11 @@
 /**
  * Positionsraster (DESIGN §1.7/§2.6–2.8, SPEC §3): Div-Grid role=grid „Positionen“ mit klebendem Kopf, je Vertrag eine
  * rowgroup mit Abschnittszeile, darunter die Geisterzeile (aria-hidden, kein role=row).
- * Schritt 4: nur der Block „Neuer Verleih“ (Entwurfszeilen „neu“ und reservierte Plätze „reserviert“); Altverträge folgen.
+ * Oben die Altverträge des Kunden (desk/components/ContractRows: Vertragskopf + „verliehen“/„zurück“), darunter der Block
+ * „Neuer Verleih“ (Entwurfszeilen „neu“ und reservierte Plätze „reserviert“). Über dem Raster die Leisten (fremde
+ * Verträge, keine Live-Verbindung), unten schwebend das Hinweisband.
  * Tastatur (§3.4): ↑/↓, Bild↑/↓ (10 Zeilen), Pos1/Ende, Esc bzw. ↑ in der ersten Zeile → Scanfeld, Enter → Zeilenmenü
- * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile).
+ * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile); Vertragsköpfe sind wählbar.
  */
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, ScanBarcode, X, TriangleAlert, Info, ChevronRight } from 'lucide-react';
@@ -13,6 +15,7 @@ import { dinOf, oddOf, readPrice, moveItem } from '../../lib/rental/model.js';
 import { Popover, useToast } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { firstName } from './FormBand.jsx';
+import { HeadRow, OldRow } from './ContractRows.jsx';
 
 const when = (v) => (v ? `${shortDay(toDate(v))} ${fmtTime(v)}` : '–');
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
@@ -28,7 +31,7 @@ export function draftRows(persons) {
   return rows;
 }
 
-export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit, focusScan, onPickWanted, onWithoutBarcode, note, onNoteClose }) {
+export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit, focusScan, onPickWanted, onWithoutBarcode, note, onNoteClose, old = [], late, waived, reissued, manager, flashOld, onRow, onHead, strips, narrow, stale }) {
   const { s, totals, days } = d;
   const { persons, active, start, end, reservation, discount, catDiscount } = s;
   const rows = draftRows(persons);
@@ -36,7 +39,13 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
   const [menu, setMenu] = useState(null); // key der Zeile mit offenem Menü
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
-  const count = { neu: rows.filter((r) => r.kind === 'neu').length, res: rows.filter((r) => r.kind === 'res').length };
+  const count = { neu: rows.filter((r) => r.kind === 'neu').length, res: rows.filter((r) => r.kind === 'res').length, out: old.filter((r) => r.kind === 'out').length, back: old.filter((r) => r.kind === 'back').length };
+  // Altverträge als Gruppen: [{ head, rows }]
+  const groups = [];
+  for (const r of old) {
+    if (r.kind === 'head') groups.push({ head: r, rows: [] });
+    else groups.at(-1)?.rows.push(r);
+  }
   const sums = persons.map((p, i) => [pName(p, i), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
 
   // gescannte/getroffene Zeile in Sicht rollen (rein optisch)
@@ -44,8 +53,15 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
   useEffect(() => {
     if (flash) wrapRef.current?.querySelector(`[data-row="n${flash.id}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [flash]);
+  useEffect(() => {
+    if (flashOld) wrapRef.current?.querySelector(`[data-row="o${flashOld.id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [flashOld]);
+  // gewählte Zeile (z. B. Vertragskopf nach R2) in Sicht
+  useEffect(() => {
+    if (sel && sel[0] === 'h') wrapRef.current?.querySelector(`[data-row="${sel}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [sel]);
 
-  const rowEls = () => [...(wrapRef.current?.querySelectorAll('.dk-row') || [])];
+  const rowEls = () => [...(wrapRef.current?.querySelectorAll('[data-row]') || [])];
   const focusRow = (el) => {
     if (!el) return;
     setSel(el.dataset.row);
@@ -74,7 +90,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
       e.preventDefault();
       if (r.kind === 'res') onPickWanted(r.pi, r.w.category_id);
       else setMenu(r.key);
-    } else if (e.key === 'Delete') {
+    } else if (e.key === 'Delete' && (r.kind === 'neu' || r.kind === 'res')) {
       e.preventDefault();
       const n = els[i + 1] || els[i - 1];
       remove(r);
@@ -90,13 +106,14 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
         <span className="dk-sp" />
         <span className="dk-legend" aria-label="Legende">
           <span className="dk-lg" data-st="neu" data-zero={count.neu ? undefined : '1'}>neu {count.neu}</span>
-          <span className="dk-lg" data-st="out" data-zero="1">verliehen 0</span>
-          <span className="dk-lg" data-st="back" data-zero="1">zurück 0</span>
+          <span className="dk-lg" data-st="out" data-zero={count.out ? undefined : '1'}>verliehen {count.out}</span>
+          <span className="dk-lg" data-st="back" data-zero={count.back ? undefined : '1'}>zurück {count.back}</span>
           <span className="dk-lg" data-st="res" data-zero={count.res ? undefined : '1'}>reserviert {count.res}</span>
         </span>
       </div>
+      {strips}
       <div className="dk-gwrap scroll-fade fade-b" ref={wrapRef}>
-        <div className="dk-grid" role="grid" aria-label="Positionen" aria-rowcount={rows.length + 1}>
+        <div className="dk-grid" role="grid" aria-label="Positionen" aria-rowcount={rows.length + old.length + 1}>
           <div className="dk-ghead" role="row">
             <span className="dk-th" role="columnheader">C</span>
             <span className="dk-th" role="columnheader">Person</span>
@@ -114,10 +131,41 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
             <span className="dk-th dk-c-vtr" role="columnheader">Vertrag</span>
             <span className="dk-th" role="columnheader"><span className="sr-only">Aktionen</span></span>
           </div>
+          {groups.map(({ head, rows: rs }) => (
+            <div key={head.key} className="dk-rg" role="rowgroup" aria-label={head.r.contract_no}>
+              <HeadRow
+                row={head}
+                sel={sel === head.key}
+                onSelect={() => setSel(head.key)}
+                onKey={onKey(head)}
+                menuOpen={menu === head.key}
+                setMenu={(v) => setMenu(v ? head.key : null)}
+                late={late?.get(head.r.id)}
+                waived={!!waived?.has(head.r.id)}
+                onHead={(k, r) => { setMenu(null); onHead(k, r); }}
+                narrow={narrow}
+              />
+              {rs.map((r) => (
+                <OldRow
+                  key={r.key}
+                  row={r}
+                  sel={sel === r.key}
+                  onSelect={() => setSel(r.key)}
+                  onKey={onKey(r)}
+                  menuOpen={menu === r.key}
+                  setMenu={(v) => setMenu(v ? r.key : null)}
+                  flash={flashOld?.id === r.it.id ? flashOld.n : null}
+                  manager={manager}
+                  reissued={reissued}
+                  onRow={(k, row) => { setMenu(null); onRow(k, row); }}
+                />
+              ))}
+            </div>
+          ))}
           {rows.length > 0 && (
             <div className="dk-rg" role="rowgroup" aria-label="Neuer Verleih">
               <div className="dk-sec dk-sec-new" role="row">
-                <div className="dk-sec-in" role="gridcell">
+                <div className="dk-sec-in" role="rowheader">
                   <b>Neuer Verleih</b>
                   <i className="dk-dot" />
                   <span>{when(start)} → {when(end)}</span>
@@ -150,6 +198,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   remove={() => remove(r)}
                   onPickWanted={onPickWanted}
                   focusScan={focusScan}
+                  stale={r.kind === 'neu' ? stale?.get(r.id) : null}
                 />
               ))}
             </div>
@@ -178,7 +227,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
   );
 }
 
-function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan }) {
+function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan, stale }) {
   const { p, pi } = r;
   const persons = d.s.persons;
   const name = pName(p, pi);
@@ -219,8 +268,8 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
   const price = d.totals.priceOf(it);
   const setPrice = (v) => d.updatePerson(pi, { items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) });
   return (
-    <div className="dk-row" data-st="neu" data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
-      onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={`${it.barcode} · ${model || it.category_name} · neu`}>
+    <div className="dk-row" data-st="neu" data-stale={stale ? '1' : undefined} data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
+      onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={stale ? `${it.barcode} – ${stale}` : `${it.barcode} · ${model || it.category_name} · neu`}>
       <span className="dk-td" role="gridcell"><span className="dk-st" data-st="neu">neu</span></span>
       <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini">{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
       <span className="dk-td dk-code" role="gridcell">{it.barcode}</span>
@@ -238,7 +287,7 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
       <span className="dk-td r" role="gridcell">
         <PriceEdit value={price} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />
       </span>
-      <span className="dk-td dk-c-anm dk-mut dk-ell" role="gridcell">{overridden ? 'Preis von Hand' : ''}</span>
+      <span className={`dk-td dk-c-anm dk-ell ${stale ? 'dk-over' : 'dk-mut'}`} role="gridcell">{stale || (overridden ? 'Preis von Hand' : '')}</span>
       <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
       <span className="dk-td dk-act" role="gridcell">
         <span className="pop-anchor">
