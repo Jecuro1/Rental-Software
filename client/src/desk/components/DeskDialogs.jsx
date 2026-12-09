@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Field, Input, Modal, MoneyInput, useScanGuard } from '../../components/ui.jsx';
 import { fmtMoney, fmtDin, parseNum } from '../../lib/format.js';
-import { dinOf } from '../../lib/rental/model.js';
+import { dinOf, readPrice } from '../../lib/rental/model.js';
 import { itemLabel } from '../contracts.js';
 
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
@@ -61,14 +61,18 @@ export function DamageDialog({ item, busy, onClose, onSave, onScan }) {
   );
 }
 
-/** Preis einer Altposition (§5.5, nur Leitung – der Aufrufer öffnet den Dialog nur mit Recht) */
+/**
+ * Preis einer Altposition (§5.5, nur Leitung – der Aufrufer öffnet den Dialog nur mit Recht). Streng gelesen mit readPrice
+ * wie die neue Zeile: „45,-“ → 45, „0“ bleibt bewusst möglich, Unlesbares („abc“) sperrt den Knopf und wird nie still € 0.
+ */
 export function PriceDialog({ item, busy, onClose, onSave, onScan }) {
   const [v, setV] = useState('');
   useEffect(() => {
     if (item) setV(String(item.price ?? '').replace('.', ','));
   }, [item]);
-  const n = parseNum(v);
-  const bad = v.trim() === '' || !Number.isFinite(n) || n < 0;
+  const n = readPrice(v);
+  const bad = n === undefined;
+  const unreadable = bad && v.trim() !== '';
   return (
     <Modal
       open={!!item}
@@ -78,13 +82,13 @@ export function PriceDialog({ item, busy, onClose, onSave, onScan }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" loading={busy} disabled={bad} onClick={() => onSave(n)}>Preis speichern</Button>
+          <Button variant="primary" loading={busy} disabled={bad} onClick={() => n !== undefined && onSave(n)}>Preis speichern</Button>
         </>
       }
     >
       <p className="muted">{what(item)} · bisher {fmtMoney(item?.price || 0)}</p>
-      <Field label="Preis" hint="Verlängern setzt den Preis auf den Listenpreis zurück.">
-        <MoneyInput autoFocus ariaLabel="Preis" value={v} onChange={setV} onScan={(code, before) => { setV(before); onScan?.(code); }} />
+      <Field label="Preis" hint={unreadable ? 'Betrag nicht lesbar – z. B. 25 oder 25,50' : 'Verlängern setzt den Preis auf den Listenpreis zurück.'}>
+        <MoneyInput autoFocus ariaLabel="Preis" value={v} onChange={setV} read={readPrice} invalid={unreadable} onScan={(code, before) => { setV(before); onScan?.(code); }} />
       </Field>
     </Modal>
   );

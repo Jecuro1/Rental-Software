@@ -107,7 +107,7 @@ export function ReservationListDialog({ open, onClose, customer, onTake, onScan 
                 <tr key={r.id} className={`clickable ${i === cur ? 'sel' : ''}`} onClick={() => setSel(i)} onDoubleClick={() => onTake(r)} title={`${r.reservation_no} übernehmen (Doppelklick)`}>
                   <td className="nowrap"><b>{r.reservation_no}</b></td>
                   <td><div className="dk-ell dk-list-ell">{customerName(r)}{r.phone ? <span className="dk-list-sub"> · {r.phone}</span> : null}</div></td>
-                  <td className={`nowrap ${late ? 'dk-list-late' : ''}`}>{when(r.start_at)}{late ? ' · verspätet' : ''}</td>
+                  <td className={`nowrap dk-list-when ${late ? 'dk-list-late' : ''}`}>{when(r.start_at)}{late ? ' · verspätet' : ''}</td>
                   <td><div className="dk-ell dk-list-ell">{r.summary || `${r.qty} Artikel`}</div></td>
                   <td className="num nowrap">{Number(r.prepaid) > 0 ? fmtMoney(r.prepaid) : '–'}</td>
                 </tr>
@@ -191,7 +191,7 @@ export function ReturnListDialog({ open, onClose, onLoad, onScan }) {
                 <tr key={r.id} className={`clickable ${i === cur ? 'sel' : ''}`} onClick={() => setSel(i)} onDoubleClick={() => onLoad(r)} title={`${r.contract_no} – Kunde laden (Doppelklick)`}>
                   <td className="nowrap"><b>{r.contract_no}</b></td>
                   <td><div className="dk-ell dk-list-ell">{customerName(r)}{r.hotel || r.phone ? <span className="dk-list-sub"> · {r.hotel || r.phone}</span> : null}</div></td>
-                  <td className={`nowrap ${late ? 'dk-list-over' : ''}`}>{when(r.end_at)}{late ? ' · überfällig' : ''}</td>
+                  <td className={`nowrap dk-list-when ${late ? 'dk-list-over' : ''}`}>{when(r.end_at)}{late ? ' · überfällig' : ''}</td>
                   <td className="nowrap">{r.items_out < r.items ? `${r.items_out} von ${r.items} offen` : `${r.items_out} offen`}</td>
                   <td className="num nowrap">{bal > 0.009 ? fmtMoney(bal) : bal < -0.009 ? `Guthaben ${fmtMoney(-bal)}` : '–'}</td>
                 </tr>

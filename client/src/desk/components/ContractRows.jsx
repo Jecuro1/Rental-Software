@@ -5,6 +5,7 @@
  * Der Kopf ist eine Zeile ohne gridcell (role=rowheader), damit Tests nur Positionszeilen zählen.
  * Aktionen gehen als onRow(action, row) / onHead(action, rental) an den Bildschirm – hier wird nichts gebucht.
  */
+import { Fragment } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { fmtMoney, fmtTime, fmtDin, fmtPct } from '../../lib/format.js';
 import { shortDay, toDate, dayDiff, isoDay } from '../../lib/when.js';
@@ -126,6 +127,14 @@ export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, wa
   const dep = hasDeposit(r);
   const actions = headActions(r, { late, waived });
   const canAll = !actions[0].reason;
+  // Geld rechts (DESIGN 2.7): gebuchte Verspätung · kommende (≈ +, Bernstein) · Saldo · Kaution – mit Trennpunkten
+  const amounts = [
+    lateBooked > 0.009 && <span className="dk-amt dk-late">Verspätung {fmtMoney(lateBooked)}</span>,
+    late != null && late > 0.009 && !waived && <span className="dk-amt dk-late-soon" title="Verspätung bei Rückgabe jetzt (Schätzung, noch nicht gebucht)">≈ + {fmtMoney(late)} Verspätung</span>,
+    waived && <span className="dk-amt dk-mut">Verspätung erlassen</span>,
+    r.status !== 'cancelled' && (bal > 0.009 ? <span className="dk-amt sum dk-owe">{fmtMoney(bal)} offen</span> : bal < -0.009 ? <span className="dk-amt sum dk-credit-v">Guthaben {fmtMoney(-bal)}</span> : <span className="dk-amt dk-ok">bezahlt</span>),
+    dep && <span className={`dk-amt ${depositOpen(r) ? 'dk-dep' : 'dk-mut'}`}>{depositOpen(r) ? `${depositShort(r)} hinterlegt` : 'Kaution zurückgegeben'}</span>
+  ].filter(Boolean);
   return (
     <div className={`dk-sec dk-sec-old ${mode === 'head' ? 'dk-sec-only' : ''}`} data-row={row.key} data-over={over || undefined} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
       onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={`${r.contract_no} · ${r.status === 'cancelled' ? 'storniert' : open ? 'offen' : 'abgeschlossen'}`}>
@@ -142,11 +151,7 @@ export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, wa
           </span>
         )}
         <span className="dk-sp" />
-        {lateBooked > 0.009 && <span className="dk-amt dk-late">Verspätung {fmtMoney(lateBooked)}</span>}
-        {late != null && late > 0.009 && !waived && <span className="dk-amt dk-late" title="Verspätung bei Rückgabe jetzt (Schätzung)">≈ + {fmtMoney(late)}</span>}
-        {waived && <span className="dk-amt dk-mut">Verspätung erlassen</span>}
-        {r.status !== 'cancelled' && (bal > 0.009 ? <span className="dk-amt sum dk-owe">{fmtMoney(bal)} offen</span> : bal < -0.009 ? <span className="dk-amt sum dk-credit-v">Guthaben {fmtMoney(-bal)}</span> : <span className="dk-amt dk-ok">bezahlt</span>)}
-        {dep && <span className={`dk-amt ${depositOpen(r) ? 'dk-dep' : 'dk-mut'}`}>{depositOpen(r) ? `${depositShort(r)} hinterlegt` : 'Kaution zurückgegeben'}</span>}
+        {amounts.map((a, i) => <Fragment key={i}>{i > 0 && <i className="dk-dot" aria-hidden="true" />}{a}</Fragment>)}
         {canAll && (
           <button type="button" tabIndex={-1} className="dk-sec-btn" onClick={(e) => { e.stopPropagation(); onHead('all', r); }}>Alle zurück</button>
         )}
@@ -186,7 +191,7 @@ export function OldRow({ row, sel, onSelect, onKey, menuOpen, setMenu, flash, ma
       <span className={`dk-td r ${it.din == null ? 'dk-mut' : ''}`} role="gridcell">{it.needs_din ? fmtDin(it.din) : '–'}</span>
       <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
       <span className="dk-td dk-c-beg" role="gridcell">{when(it.issued_at || r.start_at)}</span>
-      <span className={`dk-td ${over ? 'dk-over' : ''}`} role="gridcell">{out ? when(r.end_at) : when(it.returned_at)}{over ? <b className="dk-over-n">+{overDays} T</b> : null}</span>
+      <span className={`dk-td dk-c-end ${over ? 'dk-over' : ''}`} role="gridcell">{out ? when(r.end_at) : when(it.returned_at)}{over ? <b className="dk-over-n">+{overDays} T</b> : null}</span>
       <span className="dk-td r" role="gridcell">{r.days}</span>
       <span className="dk-td r dk-mut" role="gridcell">{Number(r.discount_percent) ? fmtPct(r.discount_percent) : '–'}</span>
       <span className="dk-td r dk-amtc" role="gridcell">{fmtMoney(it.price)}</span>

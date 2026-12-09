@@ -66,6 +66,19 @@ export function parseNum(v) {
   const n = Number(s);
   return Number.isFinite(n) ? n : 0;
 }
+/**
+ * Text eines Betragsfelds beim Verlassen: sauber formatiert („45“ → „45,00“) oder null (nichts ändern: leer, schon sauber).
+ * read: strenger Leser (z. B. readPrice) – liefert er undefined, bleibt das Getippte stehen („abc“ wird nie still „0,00“).
+ * Ohne read wie bisher mit parseNum (unlesbar → „0,00“).
+ */
+export function moneyBlurText(text, read) {
+  const t = String(text ?? '').trim();
+  if (!t) return null;
+  const n = read ? read(t) : parseNum(t);
+  if (n === undefined || n === null) return null;
+  const f = fmtNum(n);
+  return f !== t ? f : null;
+}
 /** Maß aus einem Textfeld („72,5“) → Zahl; leer → '' (Server speichert dann nichts), unlesbar → '' */
 export const numOrEmpty = (v) => (String(v ?? '').trim() === '' ? '' : parseNum(v) || '');
 /** gespeicherte Zahl im Textfeld deutsch zeigen (72.5 → „72,5“); Getipptes bleibt, wie es ist */

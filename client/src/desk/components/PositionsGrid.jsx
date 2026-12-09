@@ -48,14 +48,21 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
   }
   const sums = persons.map((p, i) => [pName(p, i), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
 
-  // gescannte/getroffene Zeile in Sicht rollen (rein optisch)
+  // gescannte/getroffene Zeile in Sicht rollen (rein optisch). Abstand zu Fade und Hinweisband regelt scroll-padding von
+  // .dk-gwrap (styles.css). Erscheint das Band erst danach (z. B. Reservierungshinweis), wird die Zeile erneut gerollt.
   const flash = d.flash;
+  const lastHit = useRef(null);
+  const toView = (key) => wrapRef.current?.querySelector(`[data-row="${key}"]`)?.scrollIntoView({ block: 'nearest' });
   useEffect(() => {
-    if (flash) wrapRef.current?.querySelector(`[data-row="n${flash.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (flash) toView((lastHit.current = `n${flash.id}`));
   }, [flash]);
   useEffect(() => {
-    if (flashOld) wrapRef.current?.querySelector(`[data-row="o${flashOld.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (flashOld) toView((lastHit.current = `o${flashOld.id}`));
   }, [flashOld]);
+  const hasNote = !!note;
+  useEffect(() => {
+    if (hasNote && lastHit.current) toView(lastHit.current);
+  }, [hasNote]);
   // gewählte Zeile (z. B. Vertragskopf nach R2) in Sicht
   useEffect(() => {
     if (sel && sel[0] === 'h') wrapRef.current?.querySelector(`[data-row="${sel}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -247,7 +254,7 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
         <span className="dk-td r" role="gridcell" />
         <span className="dk-td dk-c-kat dk-mut" role="gridcell">{w.category_name}</span>
         <span className="dk-td dk-c-beg dk-mut" role="gridcell">{when(start)}</span>
-        <span className="dk-td dk-mut" role="gridcell">{when(end)}</span>
+        <span className="dk-td dk-c-end dk-mut" role="gridcell">{when(end)}</span>
         <span className="dk-td r dk-mut" role="gridcell">{days}</span>
         <span className="dk-td r" role="gridcell" />
         <span className="dk-td r" role="gridcell" />
@@ -282,7 +289,7 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
       <span className={`dk-td r ${z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : ''}`} role="gridcell" title={it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig'}>{z}</span>
       <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
       <span className="dk-td dk-c-beg" role="gridcell">{when(start)}</span>
-      <span className="dk-td" role="gridcell">{when(end)}</span>
+      <span className="dk-td dk-c-end" role="gridcell">{when(end)}</span>
       <span className="dk-td r" role="gridcell">{days}</span>
       <span className="dk-td r dk-mut" role="gridcell">{Number(pct) ? fmtPct(pct) : '–'}</span>
       <span className="dk-td r" role="gridcell">

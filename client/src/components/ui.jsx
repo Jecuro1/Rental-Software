@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
-import { STATUS, fmtNum, parseNum, numText } from '../lib/format.js';
+import { STATUS, moneyBlurText, numText } from '../lib/format.js';
 import CatIcon from './CatIcon.jsx';
 
 /**
@@ -488,8 +488,9 @@ function useNumberScanKey(onChange, onScan, onKeyDown) {
  * Betragsfeld mit Komma („361,00“) – Textfeld statt type="number" (sonst verschluckt der Browser je nach Sprache das Komma).
  * Beim Verlassen sauber formatiert; gelesen wird mit parseNum. className: Zusatzklasse des Rahmens (z. B. 'money-big', 'dmg-fee').
  * onScan(code, before): Scan ins Feld (Scanner-Folge + Enter) → Feld behält seinen Wert, der Code geht an die Maske.
+ * read: strenger Leser (z. B. readPrice) – Unlesbares bleibt beim Verlassen stehen statt still „0,00“; invalid: Feld markieren.
  */
-export function MoneyInput({ value, onChange, placeholder, ariaLabel, className = '', inputClassName = '', autoFocus, disabled, onScan, onKeyDown }) {
+export function MoneyInput({ value, onChange, placeholder, ariaLabel, className = '', inputClassName = '', autoFocus, disabled, onScan, onKeyDown, read, invalid }) {
   const onKey = useNumberScanKey(onChange, onScan, onKeyDown);
   return (
     <span className={`money-in ${className}`}>
@@ -498,10 +499,11 @@ export function MoneyInput({ value, onChange, placeholder, ariaLabel, className 
         type="text"
         inputMode="decimal"
         autoComplete="off"
-        className={inputClassName}
+        className={`${inputClassName} ${invalid ? 'bad' : ''}`}
         value={value ?? ''}
         placeholder={placeholder}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         autoFocus={autoFocus}
         disabled={disabled}
         onFocus={(e) => e.target.select()}
@@ -509,8 +511,8 @@ export function MoneyInput({ value, onChange, placeholder, ariaLabel, className 
         onKeyDown={onKey}
         onBlur={(e) => {
           // nur echte Eingaben umformatieren – ein unverändert verlassenes Vorgabefeld folgt weiter dem Betrag
-          const t = e.target.value.trim();
-          if (t && fmtNum(parseNum(t)) !== t) onChange(fmtNum(parseNum(t)));
+          const f = moneyBlurText(e.target.value, read);
+          if (f != null) onChange(f);
         }}
       />
     </span>
