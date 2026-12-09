@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useLive, useLiveStatus } from '../lib/live.jsx';
@@ -61,6 +61,8 @@ import PositionsGrid, { draftRows } from '../desk/components/PositionsGrid.jsx';
 import TodayPanel from '../desk/components/TodayPanel.jsx';
 import BottomStrip, { ScanBox, StatusLine } from '../desk/components/BottomStrip.jsx';
 import CheckoutPanel from '../desk/components/CheckoutPanel.jsx';
+import { ReservationListDialog, ReturnListDialog, AnalyseDialog } from '../desk/components/DeskLists.jsx';
+import DiscountPopover from '../desk/components/DiscountPopover.jsx';
 
 const DAY_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14];
 const RES_OPEN = ['open', 'confirmed'];
@@ -100,7 +102,8 @@ export default function Desk() {
   const [priceEdit, setPriceEdit] = useState(null); // Artikel-ID mit offenem Preisfeld
   const [picker, setPicker] = useState(null); // Ohne Barcode: { idx, cat }
   const [dup, setDup] = useState(null); // Rückfrage „Kunde vielleicht schon vorhanden“: { hits, resolve }
-  const [menu, setMenu] = useState(null); // 'period'
+  const [menu, setMenu] = useState(null); // 'period' | 'disc' (Rabatt) | 'poles' (Stöcke) | 'print:<q>' (Verleih wählen)
+  const [lists, setLists] = useState(null); // Listen-Dialog der Kacheln: 'res' | 'ret' | 'an'
   const [lastSaved, setLastSaved] = useState(lastSavedRental);
   // Schritt 6: Altverträge
   const [flashOld, setFlashOld] = useState(null); // { id: Positions-Id, n } – Zeile nach Buchung hervorheben
@@ -1346,6 +1349,89 @@ export default function Desk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.key]);
 
+  /*
+   * Deep-Links (§7.4): ?customer=<id>, ?reservation=<id>, ?vertrag=<id>, ?artikel=<code> (aus einer Liste gewählt),
+   * ?scan=<code> (wie ein Scan im Scanfeld). Laufen über die Warteschlange (nach dem Laden bzw. vorherigen Scans) mit den
+   * Wechselregeln §4.4; die Parameter werden danach mit replace entfernt (Zurück im Browser lädt nicht erneut).
+   */
+  const [params, setParams] = useSearchParams();
+  const linkKey = ['customer', 'reservation', 'vertrag', 'artikel', 'scan'].some((k) => params.has(k)) ? params.toString() : '';
+  useEffect(() => {
+    if (!linkKey) return;
+    const p = new URLSearchParams(linkKey);
+    setParams({}, { replace: true });
+    const notFound = (e, text) => {
+      beep(220, 200);
+      if (e?.status === 404) {
+        toast.error(text);
+        say('bad', text);
+      } else toast.error(e);
+    };
+    enqueueJob(async () => {
+      const cid = p.get('customer');
+      if (cid) {
+        let c = null;
+        try {
+          c = await freshCustomer(cid);
+        } catch (e) {
+          notFound(e, 'Kunde nicht gefunden');
+        }
+        if (c) await switchCustomer(c);
+      }
+      const rid = p.get('reservation');
+      if (rid) {
+        let r = null;
+        try {
+          r = await api.get(`/reservations/${encodeURIComponent(rid)}`);
+        } catch (e) {
+          notFound(e, 'Reservierung nicht gefunden');
+        }
+        if (r && RES_OPEN.includes(r.status)) await takeOverReservation(r.id, r);
+        else if (r) bad(r.status === 'picked_up' ? `Reservierung ${r.reservation_no} wurde bereits abgeholt` : `Reservierung ${r.reservation_no} ist ${RES_STATE[r.status] || r.status}`);
+      }
+      const vid = p.get('vertrag');
+      if (vid) {
+        let r = null;
+        try {
+          r = await api.get(`/rentals/${encodeURIComponent(vid)}`);
+        } catch (e) {
+          notFound(e, 'Verleih nicht gefunden');
+        }
+        if (r) {
+          const same = await openContract(r);
+          if (same != null) {
+            if (r.status === 'cancelled') dRef.current.setNote({ tone: 'warn', text: <>Verleih <b>{r.contract_no}</b> ist storniert.</> });
+            say('ok', same ? `${r.contract_no} · Kunde ist schon geladen` : `${r.contract_no} · ${customerName(r.customer || r)} geladen`);
+          }
+        }
+      }
+      const art = p.get('artikel');
+      if (art) {
+        const a = await lookupBarcode(art);
+        if (!a) bad(`Kein Artikel mit Barcode „${art}“`);
+        else if (a.current?.rental_id) {
+          // verliehen: Besitzer laden, Zeile wählen – nichts buchen
+          const same = await openContract(await api.get(`/rentals/${a.current.rental_id}`));
+          if (same != null) {
+            setSel(`o${a.current.item_id}`);
+            setFlashOld((f) => ({ id: a.current.item_id, n: (f?.n || 0) + 1 }));
+            say('ok', `${a.barcode} ${labelOf(a)} · verliehen (${a.current.contract_no}) – nichts gebucht`);
+          }
+        } else await routeArticle(a);
+      }
+      const code = p.get('scan');
+      if (code) {
+        const k = classify(code);
+        if (k.kind === 'text') {
+          setTerm(k.code);
+          focusScan();
+        } else if (k.kind !== 'empty') await route(k);
+      }
+      focusScan();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkKey]);
+
   /** Werkzeug „Verwerfen“: Rückfrage „Verleih verwerfen?“ (Verwerfen / Abbrechen), Kundendaten-Änderungen inklusive */
   const discardFlow = async () => {
     const ok = await confirm({ title: 'Verleih verwerfen?', message: `${dirtyReasons(dRef.current.sRef.current, custInfo()).map((r) => r.text).join(' · ') || 'Der Vorgang'} – geht beim Verwerfen verloren.`, ok: 'Verwerfen', danger: true });
@@ -1381,17 +1467,49 @@ export default function Desk() {
       : { on: false, reason: 'Zeile wählen' };
   const poleCats = (categories || []).filter((c) => c.active !== 0 && /st(ö|oe|o)ck/i.test(c.name));
   const pole = target ? poleLength(target.height_cm) : null;
-  const printLast = (q, title) =>
-    selOld
-      ? { on: true, fn: () => openPrint(`/print/contract/${selOld.r.id}${q}`), title: `${title} ${selOld.r.contract_no}` }
-      : lastSaved
-        ? { on: true, fn: () => openPrint(`/print/contract/${lastSaved.id}${q}`), title: `${title} ${lastSaved.no}` }
-        : { on: false, reason: idle ? 'Noch kein Verleih an diesem Platz gespeichert' : 'Wird beim Kassieren gedruckt' };
+  /**
+   * Ziel von Verleihschein/Duplikat/Rechnung (§6.4 printTarget): gewählter Verleih (Kopf oder Zeile); sonst beim geladenen
+   * Kunden sein einziger angezeigter Verleih (mehrere → Auswahlliste); nur im Leerzustand der zuletzt hier gespeicherte.
+   */
+  const shownList = dev.shown.map((x) => x.rental);
+  const printTarget = selOld ? selOld.r : dev.customer ? (shownList.length === 1 ? shownList[0] : null) : idle && !dev.foreignTouched.size && lastSaved ? { id: lastSaved.id, contract_no: lastSaved.no } : null;
+  const printTool = (q, title) => {
+    if (printTarget) return { on: true, fn: () => openPrint(`/print/contract/${printTarget.id}${q}`), title: `${title} ${printTarget.contract_no}` };
+    const many = dev.customer && shownList.length > 1;
+    return {
+      on: false,
+      reason: 'Verleih wählen',
+      ...(many && { fn: () => (menu === `print:${q}` ? closeMenu() : setMenu(`print:${q}`)), popup: 'menu', expanded: menu === `print:${q}`, clickable: true })
+    };
+  };
+  const printQ = menu?.startsWith('print:') ? menu.slice(6) : null;
+  const printPop = (
+    <Popover open={printQ != null} onClose={closeMenu} align="left" width={340} className="dk-menu">
+      <div className="pop-sub">{printQ === '?doc=rechnung' ? 'Rechnung' : printQ === '?copy=1' ? 'Duplikat' : 'Verleihschein'} – Verleih wählen</div>
+      {shownList.map((r) => (
+        <button key={r.id} type="button" className="menu-row" onClick={() => { closeMenu(); openPrint(`/print/contract/${r.id}${printQ}`); }}>
+          <b>{r.contract_no}</b>
+          <span className="dk-why">{isOpen(r) ? `${openItems(r).length} offen` : r.status === 'cancelled' ? 'storniert' : 'zurück'}</span>
+        </button>
+      ))}
+    </Popover>
+  );
+  /** Kundenakte (Werkzeug, Analyse): andere Maske – Verlassen-Sperre fragt bei offenem Geld, ein offener Entwurf bleibt „In Arbeit“ */
+  const openAkte = async () => {
+    const c = dRef.current.sRef.current.customer;
+    if (!c || !(await canLeave())) return;
+    nav(`/kunden/${c.id}`);
+  };
+  /** Liste der Kachel schließen und eine Aktion dahinter einreihen (Scans warten wie bei Rückfragen) */
+  const fromList = (fn) => {
+    setLists(null);
+    enqueueJob(fn);
+  };
   const periodTool = { on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), title: 'Ausgabe und Rückgabe ändern', popup: 'dialog', expanded: menu === 'period' };
   const tools = {
-    Verleihschein: printLast('', 'Verleihschein'),
-    Duplikat: printLast('?copy=1', 'Duplikat'),
-    Rechnung: printLast('?doc=rechnung', 'Rechnung'),
+    Verleihschein: printTool('', 'Verleihschein'),
+    Duplikat: printTool('?copy=1', 'Duplikat'),
+    Rechnung: printTool('?doc=rechnung', 'Rechnung'),
     Zeitraum: periodTool,
     Rückgabezeit: { ...periodTool, title: 'Rückgabezeit – Zeitraum ändern' },
     'Kunde suchen': {
@@ -1410,7 +1528,7 @@ export default function Desk() {
         : !cust.loaded && cust.isNew
           ? { on: true, fn: saveBand, title: 'Neuen Kunden anlegen (Strg+S)' }
           : { on: false, reason: 'Keine Änderungen' },
-    'Kundenakte öffnen': customer ? { on: true, fn: () => nav(`/kunden/${customer.id}`) } : { on: false, reason: 'Zuerst einen Kunden laden' },
+    'Kundenakte öffnen': customer ? { on: true, fn: openAkte, title: `Kundenakte öffnen – ${customerName(customer)}` } : { on: false, reason: 'Zuerst einen Kunden laden' },
     'Ohne Barcode': { on: true, fn: () => openPicker('') },
     Tauschen: tauschen,
     Schaden: schaden,
@@ -1421,28 +1539,32 @@ export default function Desk() {
   const tiles = {
     Reservierungen: {
       on: true,
-      fn: () => nav('/reservierungen'),
+      fn: () => setLists('res'),
       sub: resToday.n ? <>{resToday.n} heute{resToday.late ? <> · <em className="warn">{resToday.late} verspätet</em></> : null}</> : 'keine heute',
       badges: [resToday.n && [resToday.n, 'neutral'], resToday.late && [resToday.late, 'warn']].filter(Boolean),
       title: `– ${resToday.n} heute fällig${resToday.late ? `, ${resToday.late} verspätet` : ''}`
     },
     'Rückgaben heute': {
       on: true,
-      fn: () => nav('/rueckgabe'),
+      fn: () => setLists('ret'),
       sub: retToday.due || retToday.over ? <>{retToday.due} fällig{retToday.over ? <> · <em className="danger">{retToday.over} überfällig</em></> : null}</> : 'keine fällig',
       badges: [retToday.due && [retToday.due, 'neutral'], retToday.over && [retToday.over, 'danger']].filter(Boolean),
       title: `– ${retToday.due} heute fällig${retToday.over ? `, ${retToday.over} überfällig` : ''}`
     },
     'Alle zurück': devOpen ? { on: true, fn: allBackMany, sub: `${devOpen} offen`, title: `– ${devOpen} Geräte zurückbuchen` } : { on: false, reason: 'Keine offenen Geräte' },
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
-    Stöcke: poleCats.length ? { on: true, fn: () => openPicker(poleCats[0].id), sub: pole ? `Länge ≈ ${pole} cm` : undefined } : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Stammdaten › Kategorien)' },
+    Stöcke: poleCats.length
+      ? { on: true, fn: () => (poleCats.length === 1 ? openPicker(poleCats[0].id) : menu === 'poles' ? closeMenu() : setMenu('poles')), sub: pole ? `Länge ≈ ${pole} cm` : undefined, title: `– ${poleCats.map((c) => c.name).join(', ')} ohne Barcode${pole ? ` · Länge ≈ ${pole} cm` : ''}`, expanded: poleCats.length > 1 ? menu === 'poles' : undefined }
+      : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Stammdaten › Kategorien)' },
     'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Tauschen: tauschen,
     Verlängern: verlaengern,
     Schaden: schaden,
-    Rabatt: d.renting ? { on: true, fn: () => { const el = document.querySelector('.dk [aria-label="Rabatt"]'); el?.focus(); el?.select?.(); } } : { on: false, reason: 'Zuerst einen Kunden laden' },
+    Rabatt: items.length
+      ? { on: true, fn: () => (menu === 'disc' ? closeMenu() : setMenu('disc')), title: '– Gesamtrabatt und Rabatt pro Umsatzart', expanded: menu === 'disc' }
+      : { on: false, reason: 'Noch keine Artikel im neuen Verleih' },
     'Manuelle Preisvergabe': preis,
-    Analyse: customer ? { on: true, fn: () => nav(`/kunden/${customer.id}`), title: '– Kundenverlauf in der Kundenakte' } : { on: false, reason: 'Zuerst einen Kunden laden' },
+    Analyse: customer ? { on: true, fn: () => setLists('an'), title: '– Kundenverlauf' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Schließen: !idle || dev.customer || dev.foreignTouched.size ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' }
   };
 
@@ -1542,7 +1664,7 @@ export default function Desk() {
   return (
     <div className="dk" data-state={idle ? 'idle' : 'open'}>
       <h1 className="sr-only">Theke</h1>
-      <DeskToolbar tools={tools} period={period} returnTime={fmtTime(end)} periodPop={periodPop} />
+      <DeskToolbar tools={tools} period={period} returnTime={fmtTime(end)} periodPop={periodPop} printPop={printPop} />
 
       <div className="dk-band">
         <div className="dk-card dk-formcard">
@@ -1565,7 +1687,7 @@ export default function Desk() {
             onCloseCustomer={closeFlow}
             onWalkin={walkinNo ? () => startWalkin() : null}
             onTakeOver={(rid) => takeOverReservation(rid)}
-            onResList={() => nav('/reservierungen')}
+            onResList={() => setLists('res')}
             onDays={onDays}
             onDiscount={onDiscount}
             backToScan={backToScan}
@@ -1578,7 +1700,15 @@ export default function Desk() {
             }}
           />
         </div>
-        <QuickTiles tiles={tiles} />
+        <QuickTiles tiles={tiles}>
+          <DiscountPopover open={menu === 'disc'} onClose={closeMenu} d={d} onDiscount={onDiscount} onScan={(code) => { closeMenu(); routeCode(code); }} />
+          <Popover open={menu === 'poles'} onClose={closeMenu} align="right" width={300} className="dk-menu dk-tile-pop">
+            <div className="pop-sub">Stöcke – Kategorie wählen</div>
+            {poleCats.map((c) => (
+              <button key={c.id} type="button" className="menu-row" onClick={() => { setMenu(null); openPicker(c.id); }}>{c.name}</button>
+            ))}
+          </Popover>
+        </QuickTiles>
       </div>
 
       {showToday ? (
@@ -1804,6 +1934,31 @@ export default function Desk() {
         />
       )}
       {heldEl && createPortal(<p className="dk-held" role="status">{heldLine(buf.held.length)}</p>, heldEl)}
+      <ReservationListDialog
+        open={lists === 'res'}
+        onClose={() => { setLists(null); focusScan(); }}
+        customer={customer}
+        onScan={buf.hold}
+        onTake={(r) => fromList(() => takeOverReservation(r.id, r))}
+      />
+      <ReturnListDialog
+        open={lists === 'ret'}
+        onClose={() => { setLists(null); focusScan(); }}
+        onScan={buf.hold}
+        onLoad={(r) => fromList(async () => { if ((await openContract(r)) != null) focusScan(); })}
+      />
+      <AnalyseDialog
+        open={lists === 'an' && !!customer}
+        onClose={() => { setLists(null); focusScan(); }}
+        customer={customer}
+        onAkte={() => { setLists(null); openAkte(); }}
+        onOpen={(h) => {
+          if (h.kind === 'rental') return fromList(async () => { if ((await openContract(await api.get(`/rentals/${h.id}`))) != null) focusScan(); });
+          if (RES_OPEN.includes(h.status)) return fromList(() => takeOverReservation(h.id));
+          setLists(null);
+          canLeave().then((ok) => ok && nav(h.go));
+        }}
+      />
       <DuplicateDialog
         hits={dup?.hits}
         onDone={(v) => {

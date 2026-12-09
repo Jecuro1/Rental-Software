@@ -143,8 +143,8 @@ export function StatusLine({ connected, items, keys }) {
     <div className="dk-statusline">
       <span className="dk-sl-l">
         <span className="dk-conn" data-on={connected ? '1' : undefined}><i aria-hidden="true" />{connected ? 'Verbunden' : 'Getrennt – verbinde …'}</span>
-        {items.filter(([, v]) => v).map(([k, v]) => (
-          <span key={k} className="dk-sl-i"><i className="dk-sl-dot" aria-hidden="true">·</i>{k ? <span className="dk-sl-k">{k}</span> : null}<b>{v}</b></span>
+        {items.filter(([, v]) => v).map(([k, v], i) => (
+          <span key={i} className="dk-sl-i"><i className="dk-sl-dot" aria-hidden="true">·</i>{k ? <span className="dk-sl-k">{k}</span> : null}<b>{v}</b></span>
         ))}
       </span>
       <span className="dk-sp" />

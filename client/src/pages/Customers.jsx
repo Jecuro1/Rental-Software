@@ -10,7 +10,7 @@ import { toDate, useNow } from '../lib/when.js';
 import { Badge, SearchBox, Tabs, Segmented, TBMenu, Kbd, Avatar, EmptyState, useToast, useConfirm } from '../components/ui.jsx';
 import { CustomerFields, EMPTY_CUSTOMER, customerBody, discountProblem } from '../components/CustomerModal.jsx';
 import { Who, DATE_HINT } from '../components/ListKit.jsx';
-import HistoryList from '../components/rental/HistoryList.jsx';
+import HistoryList, { historyRows } from '../components/rental/HistoryList.jsx';
 
 const LIMIT = 300;
 /** Teile der Kundenakte, die nicht ins Formular gehören (Verlauf, Statistik) */
@@ -223,13 +223,7 @@ export default function Customers() {
 
   const st = detail?.stats;
   // Verlauf: Verträge und Reservierungen zusammen, neueste zuerst
-  const hist = useMemo(() => {
-    if (!detail) return [];
-    return [
-      ...detail.rentals.map((r) => ({ key: `v${r.id}`, kind: 'rental', go: `/vertraege/${r.id}`, no: r.contract_no, start: r.start_at, end: r.end_at, status: r.status, total: r.total, open: r.status === 'cancelled' ? 0 : r.total - r.paid, items: r.items })),
-      ...detail.reservations.map((r) => ({ key: `r${r.id}`, kind: 'res', go: `/reservierungen?id=${r.id}`, no: r.reservation_no, start: r.start_at, end: r.end_at, status: r.status, total: r.estimated_total }))
-    ].sort((a, b) => String(b.start).localeCompare(String(a.start)));
-  }, [detail]);
+  const hist = useMemo(() => historyRows(detail), [detail]);
   const running = detail?.rentals.filter((r) => ['active', 'partial'].includes(r.status)).length || 0;
   const overdue = detail?.rentals.filter((r) => ['active', 'partial'].includes(r.status) && toDate(r.end_at) < now).length || 0;
   const openRes = detail?.reservations.filter((r) => ['open', 'confirmed'].includes(r.status)).length || 0;

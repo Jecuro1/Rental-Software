@@ -96,7 +96,8 @@ function Shell() {
   const k = dash?.kpi || {};
   // F1-Hilfe: Abschnitt der aktuellen Maske markieren (Theke/Rückgabe haben einen eigenen, Listen den gemeinsamen)
   const path = loc.pathname;
-  const helpHere = path === '/' ? 'verleih' : path.startsWith('/rueckgabe') ? 'rueckgabe'
+  // /theke-neu (Hauptbildschirm im EasyRent-Aufbau, Testroute bis Schritt 9): eigener Abschnitt „Theke“
+  const helpHere = path === '/' ? 'verleih' : path === '/theke-neu' ? 'theke' : path.startsWith('/rueckgabe') ? 'rueckgabe'
     : ['/vertraege', '/kunden', '/reservierungen', '/inventar'].includes(path) || path.startsWith('/kunden/') ? 'listen' : null;
   const isActive = (to) => (to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(to));
   const extra = [...(can('manager') ? [['/auswertungen', 'Statistik']] : []), ['/einstellungen', 'Stammdaten']];

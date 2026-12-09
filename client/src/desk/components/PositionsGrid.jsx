@@ -8,7 +8,7 @@
  * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile); Vertragsköpfe sind wählbar.
  */
 import { useEffect, useRef, useState } from 'react';
-import { MoreHorizontal, ScanBarcode, X, TriangleAlert, Info, ChevronRight } from 'lucide-react';
+import { MoreHorizontal, ScanBarcode, X, TriangleAlert, Info, ChevronRight, PenLine } from 'lucide-react';
 import { fmtMoney, fmtTime, fmtDin, fmtPct, customerName } from '../../lib/format.js';
 import { shortDay, toDate } from '../../lib/when.js';
 import { dinOf, oddOf, readPrice, moveItem } from '../../lib/rental/model.js';
@@ -188,7 +188,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   end={end}
                   days={days}
                   pct={catDiscount?.[r.it?.category_id] || discount}
-                  flash={flash?.id === r.id ? flash.n : null}
+                  flash={flash && r.kind === 'neu' && flash.id === r.id ? flash.n : null}
                   editing={priceEdit === r.id}
                   setEditing={(v) => setPriceEdit(v ? r.id : null)}
                   menuOpen={menu === r.key}
@@ -364,7 +364,7 @@ function PriceEdit({ value, overridden, editing, setEditing, onChange }) {
   }
   return (
     <button type="button" tabIndex={-1} className="dk-price" data-manual={overridden || undefined} title={overridden ? 'Preis von Hand geändert – klicken zum Ändern' : 'Preis ändern'} onClick={(e) => { e.stopPropagation(); setEditing(true); }}>
-      {overridden && <span className="dk-tag">manuell</span>}
+      {overridden && <PenLine size={13} className="dk-price-man" aria-label="Preis von Hand" />}
       {fmtMoney(value)}
     </button>
   );

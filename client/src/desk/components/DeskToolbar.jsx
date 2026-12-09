@@ -2,7 +2,9 @@
  * Werkzeugleiste (DESIGN §1.3/§2.5, SPEC §8.2): role=toolbar „Werkzeuge“. Jeder Knopf trägt den vollen SPEC-Namen als
  * aria-label und im title Name + Taste bzw. den Sperrgrund. Gesperrt = aria-disabled (flach, gestrichelt), nie ausgeblendet.
  * Bei S (≤ 1600 px) zeigen einige Knöpfe nur das Symbol (Klasse ico-s) – rein per CSS, der Name bleibt.
- * tools: { [Name]: { on, reason, fn, title, kbd, pressed, danger } }
+ * tools: { [Name]: { on, reason, fn, title, kbd, pressed, danger, popup, expanded, clickable } } – clickable: gesperrt, aber ein
+ * Klick öffnet trotzdem etwas (Verleihschein bei mehreren Verleihen: Auswahlliste, SPEC §6.4).
+ * printPop: Auswahlliste „Verleih wählen“ unter den drei Druck-Knöpfen.
  */
 import { Printer, Copy, Receipt, CalendarDays, Clock, UserSearch, UserPlus, Save, FolderOpen, PackageSearch, ArrowLeftRight, TriangleAlert, PauseCircle, Trash2, CircleHelp } from 'lucide-react';
 import { useToast } from '../../components/ui.jsx';
@@ -21,7 +23,7 @@ function Tool({ name, icon: Icon, t = {}, label, short, ico, kbd, children }) {
       aria-haspopup={t.popup || undefined}
       aria-expanded={t.popup ? !!t.expanded : undefined}
       title={title}
-      onClick={() => (t.on ? t.fn?.() : t.reason && toast.info(t.reason))}
+      onClick={() => (t.on || t.clickable ? t.fn?.() : t.reason && toast.info(t.reason))}
     >
       <Icon size={16} strokeWidth={2} aria-hidden="true" />
       {children || (
@@ -36,12 +38,15 @@ function Tool({ name, icon: Icon, t = {}, label, short, ico, kbd, children }) {
 
 const Sep = () => <span className="dk-tb-sep" aria-hidden="true" />;
 
-export default function DeskToolbar({ tools, period, returnTime, periodPop }) {
+export default function DeskToolbar({ tools, period, returnTime, periodPop, printPop }) {
   return (
     <div className="dk-tb" role="toolbar" aria-label="Werkzeuge">
-      <Tool name="Verleihschein" icon={Printer} t={tools['Verleihschein']} />
-      <Tool name="Duplikat" icon={Copy} t={tools['Duplikat']} ico />
-      <Tool name="Rechnung" icon={Receipt} t={tools['Rechnung']} ico />
+      <div className="pop-anchor dk-tb-grp">
+        <Tool name="Verleihschein" icon={Printer} t={tools['Verleihschein']} />
+        <Tool name="Duplikat" icon={Copy} t={tools['Duplikat']} ico />
+        <Tool name="Rechnung" icon={Receipt} t={tools['Rechnung']} ico />
+        {printPop}
+      </div>
       <Sep />
       <div className="pop-anchor dk-period">
         <Tool name="Zeitraum" icon={CalendarDays} t={tools['Zeitraum']}>

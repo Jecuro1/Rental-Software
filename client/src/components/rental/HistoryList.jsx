@@ -3,6 +3,15 @@ import { fmtMoney, fmtDate } from '../../lib/format.js';
 import { toDate } from '../../lib/when.js';
 import { Badge, StatusBadge, EmptyState } from '../ui.jsx';
 
+/** Zeilen des Verlaufs aus GET /customers/:id (detail): Verleihe und Reservierungen zusammen, neueste zuerst */
+export function historyRows(detail) {
+  if (!detail) return [];
+  return [
+    ...(detail.rentals || []).map((r) => ({ key: `v${r.id}`, kind: 'rental', id: r.id, go: `/vertraege/${r.id}`, no: r.contract_no, start: r.start_at, end: r.end_at, status: r.status, total: r.total, open: r.status === 'cancelled' ? 0 : r.total - r.paid, items: r.items })),
+    ...(detail.reservations || []).map((r) => ({ key: `r${r.id}`, kind: 'res', id: r.id, go: `/reservierungen?id=${r.id}`, no: r.reservation_no, start: r.start_at, end: r.end_at, status: r.status, total: r.estimated_total }))
+  ].sort((a, b) => String(b.start).localeCompare(String(a.start)));
+}
+
 /** Verlauf eines Kunden: Verträge und Reservierungen, offene Beträge rot, Erledigtes gedämpft */
 export default function HistoryList({ rows, now, onOpen }) {
   const span = (h) => `${fmtDate(h.start).slice(0, 6)} – ${fmtDate(h.end)}`;

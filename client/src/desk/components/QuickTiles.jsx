@@ -2,7 +2,8 @@
  * Schnellknöpfe rechts im Band (DESIGN §1.5/§2.4, SPEC §8.1): 3 × 4 Kacheln + „Schließen“ über die volle Breite.
  * Sichtbarer Text = Name aus SPEC §8.1 (bzw. „Stöcke“); Zusatzzeile, Zähler und Tasten sind aria-hidden, ihre Bedeutung
  * steht im title. Gesperrt = aria-disabled + title mit Grund (G11, nie ausgeblendet); ein Klick zeigt den Grund als Toast.
- * tiles: { [Name]: { on, reason, fn, sub, badges: [[n, tone, title]], kbd, pressed } }
+ * tiles: { [Name]: { on, reason, fn, sub, badges: [[n, tone, title]], kbd, pressed, expanded } } – expanded: Kachel öffnet ein
+ * Popover (Rabatt, Stöcke mit mehreren Kategorien); children: diese Popover (links neben den Kacheln angedockt).
  */
 import { CalendarCheck, Undo2, CheckCheck, PackageSearch, Ruler, UserPlus, ArrowLeftRight, CalendarPlus, TriangleAlert, Percent, PenLine, LineChart, CircleX } from 'lucide-react';
 import { useToast } from '../../components/ui.jsx';
@@ -26,7 +27,7 @@ const ORDER = [
 /** Trennstellen für schmale Kacheln (S): Name bleibt über aria-label unverändert */
 const SHY = { Reservierungen: 'Reser\u00ADvierungen', 'Manuelle Preisvergabe': 'Manuelle Preis\u00ADvergabe' };
 
-export default function QuickTiles({ tiles }) {
+export default function QuickTiles({ tiles, children }) {
   const toast = useToast();
   const click = (t) => () => {
     if (!t?.on) {
@@ -42,7 +43,8 @@ export default function QuickTiles({ tiles }) {
         const t = tiles[name] || {};
         const title = t.on ? [name, t.kbd && `(${t.kbd})`, t.title].filter(Boolean).join(' ') : t.reason || name;
         return (
-          <button key={name} type="button" className="dk-tile" aria-label={name} data-tone={tone} aria-disabled={!t.on || undefined} aria-pressed={t.pressed ?? undefined} title={title} onClick={click(t)}>
+          <button key={name} type="button" className="dk-tile" aria-label={name} data-tone={tone} aria-disabled={!t.on || undefined} aria-pressed={t.pressed ?? undefined}
+            aria-haspopup={t.expanded !== undefined ? 'dialog' : undefined} aria-expanded={t.expanded} title={title} onClick={click(t)}>
             <span className="dk-tile-ico" aria-hidden="true"><Icon size={16} strokeWidth={2.2} /></span>
             <span className="dk-tile-tx">
               <span className="dk-tile-l">{SHY[name] || name}</span>
@@ -62,6 +64,7 @@ export default function QuickTiles({ tiles }) {
         <span className="dk-tile-tx"><span className="dk-tile-l">Schließen</span></span>
         <span className="dk-tile-k2" aria-hidden="true">F12 · Esc</span>
       </button>
+      {children}
     </div>
   );
 }
