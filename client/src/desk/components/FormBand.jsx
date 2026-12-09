@@ -227,7 +227,7 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
         <span className="dk-sp" />
         {sugg && (
           <button type="button" className="dk-mini" onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }} title="Summe der Kautionen der gewählten Kategorien – Art „Bar“ wird vorbelegt">
-            Vorschlag {fmtMoney(depositSuggestion)}
+            <span className="dk-long">Vorschlag </span>{fmtMoney(depositSuggestion)}
           </button>
         )}
       </header>

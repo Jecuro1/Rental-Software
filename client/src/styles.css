@@ -2529,6 +2529,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-tool { padding: 0 9px; gap: 6px; }
   .dk-form { padding: 8px 0 10px; }
   .dk-gh { height: 18px; margin-bottom: 5px; }
+  .dk-gh .dk-long { display: none; } /* Kaution-Vorschlag: nur der Betrag, Text im title */
   .dk-in { padding: 0 7px; }
   .dk-r { gap: 6px; }
   .dk-fx { gap: 5px; }
@@ -2589,6 +2590,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-co-total b { font-size: 32px; }
   .dk-co-pay .pay-method { height: 40px; }
   .dk-sheet .dk-co-go { height: 46px; }
+  .dk-co-sec { gap: 6px; }
+  .dk-co-line { padding: 7px 10px; gap: 10px; }
+  .dk-co-note .input { height: 34px; }
+  .dk-co-total { padding: 8px 4px 2px; }
+  .dk-co-change { padding: 7px 12px; }
+  .dk-co-change b { font-size: 20px; }
 }
 /* Breite: Band-Spalten, Kachelbreite, Werkzeug-Kürzel */
 @media (max-width: 1600px) {
