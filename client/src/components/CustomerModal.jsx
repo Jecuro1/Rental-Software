@@ -4,6 +4,7 @@ import { SKIER_TYPES, fmtDin, numOrEmpty, numText, parsePct, badPct } from '../l
 import { calculateDin, ageFrom, oddMeasures, DEFAULT_SKIER_TYPE } from '../lib/din.js';
 import { Button, Field, Input, Kbd, Modal, Select, useToast, PercentInput } from './ui.jsx';
 import { DateField, DATE_HINT } from './ListKit.jsx';
+import { isSaveKey } from '../lib/fkeys.jsx';
 
 export const COUNTRIES = [['AT', 'Österreich'], ['DE', 'Deutschland'], ['CH', 'Schweiz'], ['IT', 'Italien'], ['NL', 'Niederlande'], ['BE', 'Belgien'], ['GB', 'Großbritannien'], ['FR', 'Frankreich'], ['DK', 'Dänemark'], ['SE', 'Schweden'], ['PL', 'Polen'], ['CZ', 'Tschechien'], ['US', 'USA'], ['XX', 'Sonstiges']];
 export const LANGS = [['de', 'Deutsch'], ['en', 'Englisch'], ['nl', 'Niederländisch'], ['fr', 'Französisch'], ['it', 'Italienisch']];
@@ -130,14 +131,16 @@ export default function CustomerModal({ open, customer, onClose, onSaved }) {
     setBadDate(false);
   }, [open, customer]);
 
-  // F9 speichert auch im Dialog (die Masken-F-Tasten ruhen bei offenem Dialog, lib/fkeys.jsx – dort ist die Taste schon
-  // preventDefault) – immer mit dem neuesten Stand; nicht, wenn darüber noch ein Dialog liegt
+  // F9 und Strg+S speichern auch im Dialog (die Masken-Tasten ruhen bei offenem Dialog, lib/fkeys.jsx – dort ist die Taste
+  // schon preventDefault) – immer mit dem neuesten Stand; nicht, wenn darüber noch ein Dialog liegt
   const saveRef = useRef(null);
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => {
-      if (e.key !== 'F9' || e.repeat || e.ctrlKey || e.altKey || e.metaKey || document.querySelectorAll('.modal-backdrop').length > 1) return;
+      const f9 = e.key === 'F9' && !e.ctrlKey && !e.altKey && !e.metaKey;
+      if (!(f9 || isSaveKey(e))) return;
       e.preventDefault();
+      if (e.repeat || document.querySelectorAll('.modal-backdrop').length > 1) return;
       saveRef.current?.();
     };
     window.addEventListener('keydown', onKey);

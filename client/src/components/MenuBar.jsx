@@ -26,7 +26,7 @@ function TitleText({ label, mn }) {
 
 export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {} }) {
   const toast = useToast();
-  const { state, run, fire } = useMenuRunner();
+  const { state, run, fire, peek } = useMenuRunner();
   const pathRef = useRef(path);
   pathRef.current = path;
   const [open, setOpen] = useState(null); // offenes Menü (id)
@@ -57,6 +57,22 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
     if (el && el.isConnected && el !== document.body) el.focus?.();
     else document.activeElement?.blur?.();
   }, [fire]);
+
+  /**
+   * Fokus SOFORT (vor dem Start einer Aktion) aus dem Menü an das gemerkte Element bzw. auf der Theke ins Scanfeld: ein
+   * Dialog merkt sich so dieses Element als Rückkehrziel – nicht den Menütitel, auf dem Enter/Leertaste nach Esc sonst
+   * ungewollt das Menü öffnen. Die Theke meldet dafür bei 'fokus.scan' zusätzlich now() (ohne Verzögerung).
+   */
+  const focusBackNow = () => {
+    const scanNow = pathRef.current === '/' ? peek('fokus.scan')?.now : null;
+    if (scanNow) scanNow();
+    else {
+      const el = before.current;
+      if (el && el.isConnected && el !== document.body) el.focus?.({ preventScroll: true });
+    }
+    const a = document.activeElement;
+    if (a && root.current?.contains(a)) a.blur();
+  };
 
   const closeAll = useCallback((back) => {
     clearTimeout(subTimer.current);
@@ -103,7 +119,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
     if (p && p.getBoundingClientRect().right > window.innerWidth - 8) setFlip(true);
   }, [open]);
 
-  /** Eintrag ausführen: Menü schließt sofort, dann die Aktion; danach Fokus zurück, wenn die Aktion ihn nicht selbst setzt */
+  /** Eintrag ausführen: Menü schließt sofort, Fokus zurück (focusBackNow), dann die Aktion; danach nochmals, falls er leer blieb */
   const activate = (item, st, idx) => {
     if (!st.on) {
       toast.info(st.reason);
@@ -115,6 +131,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
       return;
     }
     closeAll(false);
+    focusBackNow();
     run(item, ctx);
     setTimeout(() => {
       const a = document.activeElement;
@@ -126,6 +143,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
   /** Eintrag des Untermenüs wählen: alles schließt, dann die Aktion (z. B. Kunde laden über den Deep-Link) */
   const pickSub = (parent, entry) => {
     closeAll(false);
+    focusBackNow();
     subs[parent.submenu]?.pick?.(entry);
     setTimeout(() => {
       const a = document.activeElement;
@@ -147,9 +165,11 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
         return;
       }
       altTap.current = null;
-      // Alt+Buchstabe öffnet das Menü (Strg+Alt = AltGr bei deutscher Tastatur – nie)
-      if (e.altKey && !e.ctrlKey && !e.metaKey && /^Key[A-Z]$/.test(e.code)) {
-        const id = MNEMONICS[e.code.slice(3).toLowerCase()];
+      // Alt+Buchstabe öffnet das Menü (Strg+Alt = AltGr bei deutscher Tastatur – nie). Der Buchstabe kommt aus e.key
+      // (QWERTZ: die Y-Taste liefert e.code KeyZ); e.code nur als Rückfall, z. B. Sonderzeichen der Wahltaste am Mac.
+      const ch = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : null;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && ch) {
+        const id = MNEMONICS[ch];
         if (!id || !s.menus.some((m) => m.id === id) || blocked() || document.querySelector('.popover')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -313,7 +333,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
         key={it.id}
         type="button"
         role="menuitem"
-        className={`mi ${it.danger ? 'danger' : ''}`}
+        className={`mi ${(st.danger ?? it.danger) ? 'danger' : ''}`}
         data-mi={idx}
         data-hi={hi === idx || undefined}
         tabIndex={hi === idx ? 0 : -1}
@@ -404,7 +424,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
   };
 
   return (
-    <div ref={root} className="mb" role="menubar" aria-label="Hauptmenü" data-alt={alt || (bar && !viaMouse.current) || undefined}>
+    <div ref={root} className="mbar" role="menubar" aria-label="Hauptmenü" data-alt={alt || (bar && !viaMouse.current) || undefined}>
       {menus.map((m, i) => {
         const isOpen = open === m.id;
         const badge = badges[m.id];

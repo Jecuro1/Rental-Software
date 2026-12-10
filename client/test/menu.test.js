@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as lucide from 'lucide-react';
 import {
   MENUS, DRUCKEN, WERKZEUGE, KACHELN, MNEMONICS, THEKE_REASON, textOf, visibleMenus, itemsOf, isTwoCol, flatItems, findItem, menuForPath,
-  shortcutList, pageKeyItems, keyParts
+  shortcutList, pageKeyItems, keyParts, menuPath
 } from '../src/lib/menu.js';
 import { ICONS } from '../src/components/menuIcons.js';
 
@@ -186,4 +186,12 @@ test('Texte, die vom Zustand abhängen', () => {
   assert.equal(textOf(theme.label, { theme: 'light' }), 'Dunkle Ansicht');
   assert.equal(textOf(theme.icon, { theme: 'dark' }), 'Sun');
   assert.equal(findItem('gibtsnicht'), null);
+});
+
+test('Hinweis-Wege kommen aus dem Modell (menuPath)', () => {
+  assert.equal(menuPath('texte'), 'System › Texte auf Ausdrucken');
+  assert.equal(menuPath('kategorien'), 'Artikel & Lager › Kategorien');
+  assert.equal(menuPath('leistungen'), 'Artikel & Lager › Leistungen');
+  assert.equal(menuPath('konto'), 'System › Mein Konto');
+  assert.equal(menuPath('gibtsnicht'), '');
 });

@@ -23,9 +23,9 @@ import { useLive, useLiveStatus } from '../lib/live.jsx';
 import { useApi, useMedia } from '../lib/hooks.js';
 import { getDraft, dropDraft, findDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
-import { useFKeys } from '../lib/fkeys.jsx';
+import { useFKeys, useSaveKey } from '../lib/fkeys.jsx';
 import { useMenuActions, useMenuRunner } from '../lib/menuActions.jsx';
-import { WERKZEUGE, KACHELN, druckenFor } from '../lib/menu.js';
+import { WERKZEUGE, KACHELN, druckenFor, menuPath } from '../lib/menu.js';
 import { getProfile, getView, withSeps, getRecent, pushRecent, saveRecent, opt, missingRequired, nameCase, birthdayToday, secs } from '../lib/station.js';
 import { useLocalVersion } from '../lib/useLocal.js';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
@@ -130,7 +130,7 @@ function ServicePanel() {
     <div className="dk-svc-in" role="region" aria-label="Leistungen und Preise">
       <div className="pop-sub">Leistungen &amp; Preise – Buchen kommt mit dem Werkstatt-Auftrag</div>
       {!data ? <div className="dk-svc-empty muted">Wird geladen …</div> : null}
-      {data && !list.length ? <div className="dk-svc-empty muted">Noch keine Leistungen angelegt (Artikel &amp; Lager › Leistungen)</div> : null}
+      {data && !list.length ? <div className="dk-svc-empty muted">Noch keine Leistungen angelegt ({menuPath('leistungen')})</div> : null}
       {groups.map(([g, xs]) => (
         <div key={g} className="dk-svc-g">
           <div className="dk-svc-h">{g}</div>
@@ -1634,18 +1634,7 @@ export default function Desk() {
   }, [backToScan]);
 
   // Strg+S: Kunde speichern/anlegen – überall auf dem Schirm (Browser-„Speichern unter“ nie), nicht in Dialogen
-  const saveRef = useRef(saveBand);
-  saveRef.current = saveBand;
-  useEffect(() => {
-    const h = (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== 's' && e.key !== 'S')) return;
-      e.preventDefault();
-      if (e.repeat || document.querySelector(OVERLAY)) return;
-      saveRef.current();
-    };
-    window.addEventListener('keydown', h, true);
-    return () => window.removeEventListener('keydown', h, true);
-  }, []);
+  useSaveKey(() => saveBand());
 
   useFKeys({
     F9: { label: 'Kassieren', fn: openCheckout, go: true },
@@ -1855,7 +1844,7 @@ export default function Desk() {
   };
   const periodTool = { on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), title: 'Ausgabe und Rückgabe ändern', popup: 'dialog', expanded: menu === 'period' };
   /* ---------------- Erweiterungen Schritt 5 (MENUE-SPEC §10) ---------------- */
-  // Drucken ▾ (§7.1): dieselben Ziele wie das Menü „Datei“; Bindungs-Text nur, wenn er unter System › Texte steht
+  // Drucken ▾ (§7.1): dieselben Ziele wie das Menü „Datei“; Bindungs-Text nur, wenn er unter System › Texte auf Ausdrucken steht
   const bindText = String(opt(settings, 'print_binding_text') || '').trim();
   const signTool = printTarget
     ? { on: true, fn: () => setSignFor(printTarget), title: `Verleihschein ${printTarget.contract_no} unterschreiben` }
@@ -1867,12 +1856,16 @@ export default function Desk() {
     'druck.bon': printTool('?doc=rechnung&nurBelege=1&format=bon', 'Rechnung Bon'),
     'druck.duplikat': printTool('?copy=1', 'Duplikat'),
     'druck.unterschreiben': signTool,
-    'druck.bindung': bindText ? printTool('?zusatz=bindung', 'Verleihschein mit Bindungs-Text') : { on: false, reason: 'Bindungs-Text fehlt (System › Texte)' }
+    'druck.bindung': bindText ? printTool('?zusatz=bindung', 'Verleihschein mit Bindungs-Text') : { on: false, reason: `Bindungs-Text fehlt (${menuPath('texte')})` }
   };
-  // Storno (§10 B4): gewählte Zeile „neu“/„reserviert“ entfernen – wie Entf im Raster
+  // Storno (§10 B4): gewählte Zeile „neu“/„reserviert“ entfernen – wie Entf im Raster. Auf der Theke wird dabei kein
+  // Verleih storniert: Menü und Suche zeigen deshalb „Position entfernen“ (Entf) ohne Gefahr-Rot (danger: false)
   const storno = selRow
     ? {
       on: true,
+      sub: selRow.kind === 'neu' ? 'Position entfernen' : 'Reservierten Platz entfernen',
+      keys: 'Entf',
+      danger: false,
       title: `– ${selRow.kind === 'neu' ? selRow.it.barcode || 'Position' : 'reservierten Platz'} entfernen`,
       fn: () => {
         if (selRow.kind === 'neu') d.removeItem(selRow.pi, selRow.id);
@@ -1881,7 +1874,7 @@ export default function Desk() {
         focusScan();
       }
     }
-    : { on: false, reason: 'Neue Position wählen' };
+    : { on: false, reason: 'Position in der Liste wählen', danger: false };
   // Verlauf ◀ ▶ (§7.2, §10 B11): Stelle des geladenen Kunden im Verlauf; ▶ nur nach ◀
   const histAt = customer ? recent.findIndex((x) => x.id === customer.id) : -1;
   const histGo = (i) => {
@@ -1985,7 +1978,7 @@ export default function Desk() {
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
     Stöcke: poleCats.length
       ? { on: true, fn: () => (poleCats.length === 1 ? openPicker(poleCats[0].id) : menu === 'poles' ? closeMenu() : setMenu('poles')), sub: pole ? `Länge ≈ ${pole} cm` : undefined, title: `– ${poleCats.map((c) => c.name).join(', ')} ohne Barcode${pole ? ` · Länge ≈ ${pole} cm` : ''}`, expanded: poleCats.length > 1 ? menu === 'poles' : undefined }
-      : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Artikel & Lager › Kategorien)' },
+      : { on: false, reason: `Keine Kategorie ‚Stöcke‘ angelegt (${menuPath('kategorien')})` },
     'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Tauschen: tauschen,
     Verlängern: verlaengern,
@@ -2081,7 +2074,8 @@ export default function Desk() {
       ? { on: true, sub: customerName(customer), fn: async () => { if (await canLeave()) nav(`/reservierungen?neu=1&customer=${customer.id}`); } }
       : { on: false, reason: 'Zuerst einen Kunden laden' },
     'reservierung.uebernehmen': tiles.Reservierungen,
-    'fokus.scan': { on: true, fn: focusScan }
+    // now: ohne Verzögerung (Menüleiste vor einem Dialog – der merkt sich so das Scanfeld als Rückkehrziel)
+    'fokus.scan': { on: true, fn: focusScan, now: () => !document.querySelector(OVERLAY) && scanRef.current?.focus({ preventScroll: true }) }
   });
 
   /* ---------------- Arbeitsplatz und Theke & Warnungen (MENUE-SPEC §8.2/§8.3) ---------------- */

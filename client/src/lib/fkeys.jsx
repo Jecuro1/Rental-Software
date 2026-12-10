@@ -63,6 +63,29 @@ export function useFKeys(actions) {
   useEffect(() => () => ctx?.register({}), [ctx]);
 }
 
+/** Strg+S bzw. Cmd+S ohne Alt/Umschalt? (AltGr = Strg+Alt zählt nicht) */
+export const isSaveKey = (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 's' || e.key === 'S');
+
+/**
+ * Strg+S speichert in der Maske (Theke: Kunde; Kundenmaske: Kunde). Der Browser-Dialog „Seite speichern unter“ kommt
+ * nie; gehaltene Taste und offene Dialoge (die fangen Strg+S bei Bedarf selbst) lösen nichts aus.
+ * fn entscheidet selbst, ob gerade etwas zu speichern ist – immer der neueste Stand (Ref).
+ */
+export function useSaveKey(fn) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    const h = (e) => {
+      if (!isSaveKey(e)) return;
+      e.preventDefault();
+      if (e.repeat || document.querySelector('.modal-backdrop, .palette')) return;
+      ref.current?.();
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, []);
+}
+
 /**
  * Tastenbelegung als ruhige Liste (z.B. in der F1-Hilfe): zeigt die aktuell belegten Tasten der Maske
  * mit Beschriftung. Unbelegte Tasten erscheinen nicht; gerade nicht verfügbare sind gedämpft.

@@ -4,7 +4,7 @@ import { UserPlus, Download, PlusCircle, Users, Save, CalendarPlus } from 'lucid
 import { api } from '../lib/api.js';
 import { useApi, useDebounced, useMedia } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
+import { useFKeys, useRowNav, useSaveKey } from '../lib/fkeys.jsx';
 import { useMenuActions } from '../lib/menuActions.jsx';
 import { customerName, fmtMoney, fmtDate, fmtPct, parsePct } from '../lib/format.js';
 import { toDate, useNow } from '../lib/when.js';
@@ -207,10 +207,14 @@ export default function Customers() {
     F11: { label: 'Verleih starten', fn: startRental, disabled: !cid || blocked || editing },
     F12: { label: isNew ? 'Abbrechen' : 'Änderungen verwerfen', fn: undo, disabled: !editing && !isNew }
   });
-  // Menüleiste (MENUE-SPEC §5.3): Neuer Kunde, Speichern (hier F9), Reservierung für den gewählten Kunden
+  // Strg+S speichert wie F9 und wie auf der Theke (einheitlich im Menü angezeigt); nie der Browser-Dialog
+  useSaveKey(() => {
+    if (form && (editing || isNew) && !busy) save();
+  });
+  // Menüleiste (MENUE-SPEC §5.3): Neuer Kunde, Speichern (Strg+S, F9 in der Tastenleiste), Reservierung für den Kunden
   useMenuActions({
     'kunde.neu': { on: true, fn: newCustomer },
-    'kunde.speichern': busy ? { on: false, reason: 'Wird gespeichert …', keys: 'F9' } : form && (editing || isNew) ? { on: true, fn: save, keys: 'F9' } : { on: false, reason: 'Keine Änderungen', keys: 'F9' },
+    'kunde.speichern': busy ? { on: false, reason: 'Wird gespeichert …' } : form && (editing || isNew) ? { on: true, fn: save } : { on: false, reason: 'Keine Änderungen' },
     'kunde.reservierung': cid ? { on: true, fn: reserve, sub: [form?.first_name, form?.last_name].filter(Boolean).join(' ') || undefined } : { on: false, reason: 'Zuerst einen Kunden wählen' }
   });
 

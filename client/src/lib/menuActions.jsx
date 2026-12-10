@@ -21,7 +21,9 @@ const viewOf = (actions) => {
       on: !!a.on || !!(a.clickable && a.fn),
       reason: typeof a.reason === 'string' ? a.reason : '',
       sub: typeof a.sub === 'string' ? a.sub : undefined,
-      keys: a.keys
+      keys: a.keys,
+      // „danger“ der Seite überstimmt das Modell (Theke: Storno entfernt nur eine Position – kein Gefahr-Rot)
+      danger: typeof a.danger === 'boolean' ? a.danger : undefined
     };
   }
   return v;
@@ -113,7 +115,7 @@ export function useMenuActions(actions) {
 }
 
 /**
- * Für Menüleiste und Befehlssuche: state(item, path) → { on, reason, sub, keys, here }, run(item, ctx), fire(id).
+ * Für Menüleiste und Befehlssuche: state(item, path) → { on, reason, sub, keys, danger, here }, run(item, ctx), fire(id).
  * here = die aktuelle Seite meldet die Aktion selbst (dann zeigt das Menü auch Seiten-Tasten wie F9–F12).
  */
 export function useMenuRunner() {
@@ -123,7 +125,7 @@ export function useMenuRunner() {
     const globalKeys = item.scope === 'global' ? item.keys : undefined;
     if (!item.run) return { on: true, keys: globalKeys };
     const a = view[item.run];
-    if (a) return { on: a.on, reason: a.on ? '' : a.reason || 'Gerade nicht möglich', sub: a.sub, keys: a.keys !== undefined ? a.keys : item.keys, here: true };
+    if (a) return { on: a.on, reason: a.on ? '' : a.reason || 'Gerade nicht möglich', sub: a.sub, keys: a.keys !== undefined ? a.keys : item.keys, danger: a.danger, here: true };
     if (item.else) return { on: true, keys: globalKeys };
     return { on: false, reason: item.offReason || (path === '/' ? 'Hier nicht verfügbar' : THEKE_REASON), keys: globalKeys };
   }, [view]);

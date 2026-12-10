@@ -6,6 +6,7 @@ import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { useMenuActions } from '../lib/menuActions.jsx';
+import { menuPath } from '../lib/menu.js';
 import { fmtMoney, fmtDin, numText, customerName, round2, SKIER_TYPES } from '../lib/format.js';
 import { toDate, dayTime, dueText, dayDiff, useNow } from '../lib/when.js';
 import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
@@ -85,7 +86,7 @@ export default function RentalDetail() {
     'druck.beides': doc('?doc=rechnung'),
     'druck.rechnung': doc('?doc=rechnung&nurBelege=1'),
     'druck.bon': doc('?doc=rechnung&nurBelege=1&format=bon'),
-    'druck.bindung': String(settings.print_binding_text || '').trim() ? doc('?zusatz=bindung') : { on: false, reason: 'Bindungs-Text fehlt (System › Texte)' },
+    'druck.bindung': String(settings.print_binding_text || '').trim() ? doc('?zusatz=bindung') : { on: false, reason: `Bindungs-Text fehlt (${menuPath('texte')})` },
     'druck.unterschreiben': { on: true, fn: () => setModal('sign') },
     'verleih.storno': r.status === 'cancelled' ? { on: false, reason: 'Schon storniert' } : can('manager') ? { on: true, fn: () => cancelRef.current?.() } : { on: false, reason: 'Nur Leitung' },
     'verleih.verlaengern': isOpen ? { on: true, fn: extend } : { on: false, reason: 'Keine offenen Geräte' },

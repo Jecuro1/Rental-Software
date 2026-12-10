@@ -4,6 +4,7 @@ import { Plus, Undo2, Printer, RefreshCw, ChevronRight, FileText } from 'lucide-
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { useMenuActions } from '../lib/menuActions.jsx';
+import { menuPath } from '../lib/menu.js';
 import { fmtMoney, customerName } from '../lib/format.js';
 import { toDate, dayDiff, since, useNow } from '../lib/when.js';
 import { Badge, StatusBadge, SearchBox, Segmented, TBMenu, EmptyState, Kbd } from '../components/ui.jsx';
@@ -83,7 +84,7 @@ export default function Rentals() {
     'druck.beides': pick('?doc=rechnung'),
     'druck.rechnung': pick('?doc=rechnung&nurBelege=1'),
     'druck.bon': pick('?doc=rechnung&nurBelege=1&format=bon'),
-    'druck.bindung': String(settings.print_binding_text || '').trim() ? pick('?zusatz=bindung') : { on: false, reason: 'Bindungs-Text fehlt (System › Texte)' }
+    'druck.bindung': String(settings.print_binding_text || '').trim() ? pick('?zusatz=bindung') : { on: false, reason: `Bindungs-Text fehlt (${menuPath('texte')})` }
   });
 
   const sum = rows.reduce((s, r) => ({ total: s.total + (r.status === 'cancelled' ? 0 : r.total), open: s.open + Math.max(0, r.total - r.paid), items: s.items + r.items }), { total: 0, open: 0, items: 0 });

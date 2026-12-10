@@ -133,7 +133,7 @@ export const MENUS = [
       },
       {
         group: 'Rückgabe & Tausch', col: 2, items: [
-          { id: 'rueckgabe', label: 'Rückgabe', short: 'Rückgabe', sub: 'eigene Maske', icon: 'Undo2', to: '/rueckgabe', keys: 'F3', scope: 'global', help: true, start: true, words: 'rücknahme zurück retour rückgabemodus', kat: 'a' },
+          { id: 'rueckgabe', label: 'Rückgabe', short: 'Rückgabe', sub: 'Geräte zurücknehmen', icon: 'Undo2', to: '/rueckgabe', keys: 'F3', scope: 'global', help: true, start: true, words: 'rücknahme zurück retour rückgabemodus', kat: 'a' },
           { id: 'alleZurueck', label: 'Alle zurück', icon: 'CheckCheck', run: 'rueckgabe.alle', words: 'alles zurücknehmen retour', kat: 'a' },
           { id: 'tauschen', label: 'Tauschen', icon: 'ArrowLeftRight', run: 'verleih.tauschen', words: 'gerätetausch tausch', kat: 'a' },
           { id: 'schaden', label: 'Schaden erfassen', icon: 'TriangleAlert', run: 'verleih.schaden', words: 'verlustanzeige defekt bruch', kat: 'a' },
@@ -188,7 +188,7 @@ export const MENUS = [
           { id: 'artikelliste', label: 'Artikelliste', short: 'Artikel', icon: 'Package', to: '/inventar', keys: 'F7', scope: 'global', help: true, start: true, words: 'inventar lager verleihartikel artikelsuche', kat: 'a' },
           { id: 'artikelNeu', label: 'Neuer Artikel', icon: 'PackagePlus', run: 'artikel.neu', else: { to: '/inventar', then: 'artikel.neu' }, role: 'manager', words: 'artikel anlegen verleihartikel', kat: 'a' },
           { id: 'serie', label: 'Serienanlage …', sub: 'viele gleiche Artikel', icon: 'Layers', run: 'artikel.serie', else: { to: '/inventar', then: 'artikel.serie' }, role: 'manager', words: 'serie import mehrere', kat: 'a' },
-          { id: 'etiketten', label: 'Etiketten drucken', icon: 'Tags', run: 'artikel.etiketten', else: { to: '/inventar', then: 'artikel.etiketten' }, words: 'barcode etikett aufkleber', kat: 'a' },
+          { id: 'etiketten', label: 'Etiketten drucken …', sub: 'Artikel in der Liste wählen', icon: 'Tags', run: 'artikel.etiketten', else: { to: '/inventar' }, words: 'barcode etikett aufkleber', kat: 'a' },
           { id: 'lagerscan', label: 'Lager-Scan', sub: 'Status setzen, Inventur', icon: 'ScanLine', run: 'artikel.lagerscan', else: { to: '/inventar', then: 'artikel.lagerscan' }, words: 'inventur status sperrstatus', kat: 'a' },
           { id: 'defekte', label: 'Defekte Artikel', icon: 'CircleAlert', run: 'artikel.defekte', else: { to: '/inventar', then: 'artikel.defekte' }, words: 'defekt kaputt status', kat: 'a' },
           { id: 'imService', label: 'Artikel im Service', icon: 'Wrench', run: 'artikel.service', else: { to: '/inventar', then: 'artikel.service' }, words: 'service werkstatt sperrstatus', kat: 'a' }
@@ -287,6 +287,15 @@ export const MENUS = [
 
 /** Zugriffsbuchstaben in Menü-Reihenfolge, z. B. { t: 'datei', v: 'verleih', … } */
 export const MNEMONICS = Object.fromEntries(MENUS.map((m) => [m.mn, m.id]));
+
+/**
+ * Weg zu einem Menüeintrag für Hinweise, z. B. menuPath('texte') → „System › Texte auf Ausdrucken“ – aus dem Modell
+ * gebildet, damit Hinweise und Menütitel nie auseinanderlaufen. Unbekannte Kennung: leer.
+ */
+export function menuPath(id) {
+  for (const m of MENUS) for (const g of m.groups) for (const it of g.items) if (it.id === id) return `${m.label} › ${textOf(it.label)}`;
+  return '';
+}
 
 /** Text eines Feldes, das Zeichenkette oder Funktion (ctx) sein kann */
 export const textOf = (v, ctx) => (typeof v === 'function' ? v(ctx) : v);

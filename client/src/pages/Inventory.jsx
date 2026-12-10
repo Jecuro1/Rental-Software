@@ -84,7 +84,7 @@ export default function Inventory() {
   useMenuActions({
     'artikel.neu': can('manager') ? { on: true, fn: newArticle } : { on: false, reason: 'Nur Leitung' },
     'artikel.serie': can('manager') ? { on: true, fn: () => setBulk(true) } : { on: false, reason: 'Nur Leitung' },
-    'artikel.etiketten': labelIds.length ? { on: true, fn: printLabels } : { on: false, reason: 'Artikel in der Liste wählen' },
+    'artikel.etiketten': labelIds.length ? { on: true, fn: printLabels, sub: labelIds.length === 1 ? '1 Artikel gewählt' : `${labelIds.length} Artikel gewählt` } : { on: false, reason: 'Artikel in der Liste wählen' },
     'artikel.lagerscan': { on: true, fn: () => setScanMode(true) },
     'artikel.defekte': { on: true, fn: () => setStatus('defect') },
     'artikel.service': { on: true, fn: () => setStatus('service') }

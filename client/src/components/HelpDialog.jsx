@@ -119,7 +119,7 @@ export default function HelpDialog({ open, onClose, here = null }) {
         <div className="help-col">
           <DeskHelp on={here === 'verleih'} />
 
-          <Sec title="Rückgabe" sub="Maske F3 – nur Rückgaben" on={here === 'rueckgabe'}>
+          <Sec title="Rückgabe" sub="F3 – nur Rückgaben" on={here === 'rueckgabe'}>
             <div className="hk-mods">
               <span><Kbd>F9</Kbd> Kassieren / Guthaben erstatten</span>
               <span><Kbd>F10</Kbd> Alle zurück (Rückfrage)</span>
