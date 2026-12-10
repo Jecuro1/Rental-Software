@@ -9,7 +9,7 @@ import { Fragment } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { fmtMoney, fmtTime, fmtDin, fmtPct } from '../../lib/format.js';
 import { shortDay, toDate, dayDiff, isoDay } from '../../lib/when.js';
-import { rowFlags } from '../../lib/rental/model.js';
+import { rowFlags, personInitials } from '../../lib/rental/model.js';
 import { Popover } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { openItems, balanceOf, depositOpen, depositShort, isOpen, itemLabel } from '../contracts.js';
@@ -166,7 +166,8 @@ export function OldRow({ row, sel, onSelect, onKey, menuOpen, setMenu, flash, ma
   const { r, it } = row;
   const p = personOf(r, it);
   const name = p?.name || 'Weitere Artikel';
-  const ini = name.trim().charAt(0).toUpperCase();
+  // Kürzel wie die Personen-Chips (personInitials): gleiche Anfangsbuchstaben im selben Verleih → zwei Buchstaben
+  const ini = (p && personInitials(r.persons)[r.persons.indexOf(p)]) || name.trim().charAt(0).toUpperCase();
   const flags = rowFlags(it, r, reissued);
   const out = row.kind === 'out';
   const over = out && isOpen(r) && toDate(r.end_at) < now;

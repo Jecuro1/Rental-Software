@@ -135,6 +135,16 @@ test('Texte: Ergebniszeile, Rennen, Fall d, fremde Verträge eines Kunden', asyn
   assert.equal(mismatchText('1005', r, undefined), 'ACHTUNG: 1005 wurde bei V-2026-000003 (Max Müller) zurückgebucht, nicht bei dem erwarteten Verleih – bitte prüfen');
   assert.equal(foreignReturnText('1001', r), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: 1 Artikel · €\u00a018,00');
   assert.equal(foreignReturnText('1001', { ...r, items: [it(1, { returned_at: 'x' })] }), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: € 18,00');
+  // Kaution erst zurückgeben/aushändigen, wenn dort alles zurück ist – solange Artikel draußen sind, nur nennen
+  const fam = { ...r, balance: 0, deposit: 200, deposit_type: 'bar', deposit_returned: 0, items: [it(1, { returned_at: 'x' }), it(2), it(3)] };
+  const withOpen = foreignReturnText('1025', fam);
+  assert.equal(withOpen, '1025 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: 2 Artikel · Kaution €\u00a0200,00 bar');
+  assert.doesNotMatch(withOpen, /zurückgeben|aushändigen/);
+  assert.doesNotMatch(foreignReturnText('1025', { ...fam, deposit: 0, deposit_type: 'ausweis' }), /aushändigen/);
+  assert.match(foreignReturnText('1025', { ...fam, deposit: 0, deposit_type: 'ausweis' }), /Dort offen: 2 Artikel · Ausweis hinterlegt$/);
+  const allBack = { ...fam, items: [it(1, { returned_at: 'x' })] };
+  assert.equal(foreignReturnText('1025', allBack), '1025 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: Kaution €\u00a0200,00 bar zurückgeben');
+  assert.equal(foreignReturnText('1025', { ...allBack, balance: 18 }), '1025 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: €\u00a018,00 · Kaution €\u00a0200,00 bar zurückgeben');
   assert.deepEqual(foreignOf(new Map([[3, r], [4, { id: 4, customer_id: 5 }]]), 9), [3]);
 });
 

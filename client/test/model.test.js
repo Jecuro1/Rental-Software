@@ -116,6 +116,13 @@ test('dinOf: automatisch, von Hand (mit Komma), ohne Gewicht/Sohle null', () => 
   assert.deepEqual(oddOf({ birth_year: 1033, weight_kg: '8,4', height_cm: 182 }).map((o) => o.field), ['birth_year', 'weight_kg']);
 });
 
+test('oddOf sperrt den Z-Wert-Dialog bei Scans in Sohle oder Jahrgang (§4.10/§4.12)', () => {
+  const base = { birth_year: '2015', height_cm: '140', weight_kg: '35', sole_length_mm: '250', skier_type: '1' };
+  assert.deepEqual(oddOf(base), []);
+  assert.deepEqual(oddOf({ ...base, sole_length_mm: '1056' }).map((o) => o.field), ['sole_length_mm']);
+  assert.deepEqual(oddOf({ ...base, birth_year: '20151056' }).map((o) => o.field), ['birth_year']);
+});
+
 test('ageOf / poleLength', () => {
   assert.equal(ageOf(1984, new Date(2026, 11, 9)), 42);
   assert.equal(ageOf('2016', new Date(2026, 0, 1)), 10);

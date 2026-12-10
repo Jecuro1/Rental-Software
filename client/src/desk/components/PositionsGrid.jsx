@@ -12,7 +12,7 @@ import { MoreHorizontal, ScanBarcode, ChevronRight, PenLine } from 'lucide-react
 import NoteBand from './NoteBand.jsx';
 import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, customerName } from '../../lib/format.js';
 import { shortDay, toDate } from '../../lib/when.js';
-import { dinOf, oddOf, readPrice, moveItem } from '../../lib/rental/model.js';
+import { dinOf, oddOf, readPrice, moveItem, personInitials } from '../../lib/rental/model.js';
 import { Popover, useToast } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { firstName } from './FormBand.jsx';
@@ -240,7 +240,8 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
   const persons = d.s.persons;
   const name = pName(p, pi);
   const short = firstName(name);
-  const ini = name.trim().charAt(0).toUpperCase();
+  // Kürzel wie die Personen-Chips (DESIGN §2.15): „Mi“/„Ma“ bei gleichem Anfangsbuchstaben, Namenlose „P“ bzw. „P2“
+  const ini = personInitials(persons)[pi] || name.trim().charAt(0).toUpperCase();
   if (r.kind === 'res') {
     const w = r.w;
     return (
@@ -257,12 +258,13 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
         <span className="dk-td dk-c-end dk-mut" role="gridcell">{when(end)}</span>
         <span className="dk-td r dk-mut" role="gridcell">{days}</span>
         <span className="dk-td r" role="gridcell" />
-        <span className="dk-td r" role="gridcell" />
-        <span className="dk-td dk-c-anm" role="gridcell" />
-        <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
-        <span className="dk-td dk-act" role="gridcell">
+        {/* „Wählen“ in der (bei Plätzen leeren) Betrag-Spalte: 100/88 px statt der 36/32 px schmalen Aktionsspalte */}
+        <span className="dk-td r" role="gridcell">
           <button type="button" tabIndex={-1} className="dk-pick" onClick={(e) => { e.stopPropagation(); onPickWanted(pi, w.category_id); }}>Wählen</button>
         </span>
+        <span className="dk-td dk-c-anm" role="gridcell" />
+        <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
+        <span className="dk-td dk-act" role="gridcell" />
       </div>
     );
   }

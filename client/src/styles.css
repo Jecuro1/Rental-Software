@@ -2237,10 +2237,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-gwrap { flex: 1; min-height: 0; overflow: auto; }
 /* In Sicht rollen (flash, Auswahl, ↑/↓): oben unter den klebenden Spaltenkopf (Datenzeilen zusätzlich unter den klebenden
    Vertragskopf), unten über den 40-px-Fade – die gescannte Zeile steht nie halb im Verlauf, darunter bleibt die
-   Geisterzeile sichtbar. Mit Hinweisband: über dem Band (bottom 10 px + Karte 40/34 px) + Luft. */
+   Geisterzeile sichtbar. Mit Hinweisband: über dem deckenden Fuß (10 px + Karte 40/34 px + 12 px Verlauf) + Luft. */
 .dk-gwrap { scroll-padding: var(--dk-th) 0 40px; }
 .dk-gwrap .dk-row { scroll-margin-top: var(--dk-sec); }
-.dk-gridcard:has(.dk-alerts) .dk-gwrap { scroll-padding-bottom: 64px; }
+.dk-gridcard:has(.dk-alerts) .dk-gwrap { scroll-padding-bottom: 76px; }
 .dk-grid { min-width: 100%; font-size: var(--dk-fs); padding-bottom: 6px; }
 .dk-ghead, .dk-row { display: grid; grid-template-columns: var(--dk-cols); align-items: center; }
 .dk-ghead {
@@ -2278,7 +2278,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-warn { color: var(--warn); font-weight: 600; }
 .dk-code { color: var(--text-2); letter-spacing: 0.01em; }
 .dk-per { gap: 7px; }
-.dk-per .dk-ini { width: 20px; height: 20px; }
+.dk-per .dk-ini { width: 20px; height: 20px; letter-spacing: -0.02em; }
 .dk-per[data-target] .dk-ini { background: var(--accent-fill); color: var(--on-accent); }
 .dk-per[data-target] { color: var(--accent-ink); font-weight: 600; }
 .dk-bez svg { flex: none; color: var(--muted); }
@@ -2304,7 +2304,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-rowact { display: grid; place-items: center; width: 28px; height: 24px; border-radius: 6px; color: var(--faint); }
 .dk-row:hover .dk-rowact, .dk-row[aria-selected='true'] .dk-rowact { color: var(--muted); }
 .dk-rowact:hover, .dk-rowact[aria-expanded='true'] { background: var(--field); color: var(--text); }
-.dk-pick { height: 24px; padding: 0 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font-size: var(--dk-fs-xs); font-weight: 650; }
+.dk-pick { flex: none; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font-size: var(--dk-fs-xs); font-weight: 650; }
 .dk-price { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; height: 26px; padding: 0 4px; margin-right: -4px; border-radius: 6px; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dk-price:hover { background: var(--field); }
 .dk-price { gap: 4px; }
@@ -2327,7 +2327,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-ghost-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--dk-fs-s); }
 .dk-ghost-btn:hover { color: var(--text); }
 /* Hinweisband: schwebt unten im Raster */
-.dk-alerts { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 4; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+/* Der Behälter ist ein deckender Fuß über die volle Kartenbreite: unter dem Band volle Kartenfläche, darüber 12 px Verlauf –
+   keine halben Rasterzeilen schauen unter oder über dem Band hervor. Die Karten selbst bleiben 12 px seitlich / 10 px unten. */
+.dk-alerts {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  padding: 12px 12px 10px; background: linear-gradient(to bottom, transparent, var(--surface) 12px);
+}
 .dk-alert {
   pointer-events: auto; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 14px; border-radius: 10px;
   background: var(--accent-wash); color: var(--text); box-shadow: var(--shadow), inset 4px 0 0 var(--accent); font-size: var(--dk-fs-s);
@@ -2344,10 +2349,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 [data-theme='dark'] .dk-alert[data-tone='danger'] { background: color-mix(in srgb, var(--surface) 80%, #ff6b72); }
 .dk-alert-act { flex: none; height: 28px; padding: 0 11px; border-radius: 7px; background: var(--surface); box-shadow: var(--dk-raise); font-size: var(--dk-fs-xs); font-weight: 650; color: var(--text); white-space: nowrap; }
 .dk-alert-act:hover { box-shadow: var(--dk-raise-h); }
-.dk-gridcard:has(.dk-alerts) .dk-grid { padding-bottom: 56px; }
+.dk-gridcard:has(.dk-alerts) .dk-grid { padding-bottom: 64px; }
 
 @container dkgrid (max-width: 1500px) {
-  .dk-grid { --dk-cols: 114px 96px 64px minmax(200px, 1fr) 80px 54px 172px 44px 48px 88px 32px; }
+  /* Person 116 px (statt 96): „Person 2“, „Valentina“ bleiben lesbar – 10 px aus „Ende“ (172 → 162), der Rest aus „Bezeichnung“ */
+  .dk-grid { --dk-cols: 114px 116px 64px minmax(200px, 1fr) 80px 54px 162px 44px 48px 88px 32px; }
   .dk-c-kat, .dk-c-beg, .dk-c-anm, .dk-c-vtr { display: none !important; }
   .dk-bez-suffix { display: inline; }
 }
@@ -2408,6 +2414,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-din-own { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; }
 .dk-din-v b { font-size: 22px; font-variant-numeric: tabular-nums; }
 .dk-din-shoe { color: var(--warn); font-weight: 600; }
+.dk-din-odd b { color: var(--warn); }
+.dk-din-grid .field-hint { color: var(--warn); }
 .dk-credit { font-variant-numeric: tabular-nums; }
 
 /* Leerzustand „Heute an der Theke“ */
@@ -2459,7 +2467,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-to-warn { color: var(--warn); }
 .dk-trow[data-owed] { --dk-today-cols: 120px 150px 220px 150px minmax(120px, 1fr) 120px 0 minmax(300px, max-content) 150px; }
 .dk-trow[data-owed] .dk-tph { padding: 0; }
-.dk-gridcard:has(.dk-alerts) .dk-today-list { padding-bottom: 56px; }
+.dk-gridcard:has(.dk-alerts) .dk-today-list { padding-bottom: 64px; }
 @container dkgrid (max-width: 1500px) {
   .dk-today-list { --dk-today-cols: 112px 136px 156px 152px minmax(120px, 1fr) 0 0 136px 124px; }
   .dk-trow[data-owed] { --dk-today-cols: 112px 136px 156px 152px minmax(100px, 1fr) 0 0 minmax(136px, max-content) 124px; }

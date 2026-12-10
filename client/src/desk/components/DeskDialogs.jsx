@@ -1,13 +1,13 @@
 /**
  * Dialoge der Altvertrags-Zeilen auf dem Hauptbildschirm (SPEC §4.7, §4.12, §5.5):
  * „Zurück mit Schaden“, „Preis ändern“ (nur Leitung), „Gutschrift vorzeitige Rückgabe“, „Z-Wert korrigieren – <Person>“.
- * Nur Oberfläche: gebucht wird über desk/useOpenDevices (Aufrufer). Zahlenfelder erkennen Scans (onScan → Warteschlange
+ * Nur Oberfläche: gebucht wird über desk/useOpenDevices (Aufrufer). Alle Eingabefelder erkennen Scans (onScan → Warteschlange
  * der Rückfrage, §4.10) und behalten ihren Wert.
  */
 import { useEffect, useState } from 'react';
 import { Button, Field, Input, Modal, MoneyInput, useScanGuard } from '../../components/ui.jsx';
 import { fmtMoney, fmtDin, parseNum } from '../../lib/format.js';
-import { dinOf, readPrice } from '../../lib/rental/model.js';
+import { dinOf, oddOf, readPrice } from '../../lib/rental/model.js';
 import { itemLabel } from '../contracts.js';
 
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
@@ -134,21 +134,37 @@ const FIELDS = [
 /**
  * Z-Wert korrigieren (§4.12): Maße aus rental.persons vorbelegt, Z-Wert wie im Entwurf (dinOf) oder „Selbst eingeben“.
  * shoe: nach einem Schuhtausch – Sohle leer und Pflicht („Sohlenlänge des neuen Schuhs“), kein „Später“.
+ * Alle Felder erkennen Scans (§4.10): das Feld behält seinen Wert, der Code wartet über onScan bis nach dem Dialog.
+ * Unplausible Maße (oddOf, gleiche Grenzen wie im Band) markieren das Feld, die Anzeige zeigt „Z-Wert prüfen“ und
+ * „Z-Wert speichern“ bleibt gesperrt – außer der Z-Wert wird selbst eingegeben. Speichern nur per Klick (kein Enter).
  */
-export function DinDialog({ open, person, shoe, busy, onClose, onSave }) {
+export function DinDialog({ open, person, shoe, busy, onClose, onSave, onScan }) {
   const [f, setF] = useState({});
   const [manual, setManual] = useState(false);
   const [own, setOwn] = useState('');
+  const guard = useScanGuard();
   useEffect(() => {
     if (!open || !person) return;
     setF(Object.fromEntries(FIELDS.map(([k]) => [k, person[k] == null ? '' : String(person[k])]).map(([k, v]) => [k, shoe && k === 'sole_length_mm' ? '' : v])));
     setManual(false);
     setOwn(person.din != null ? String(person.din).replace('.', ',') : '');
   }, [open, person, shoe]);
+  /** onKeyDown eines Feldes: Scan erkannt → Wert davor zurück, Code in die Warteschlange der Rückfrage */
+  const scanKey = (put) => (e) => {
+    const hit = guard(e);
+    if (hit) {
+      e.preventDefault();
+      put(hit.before);
+      onScan?.(hit.code);
+    }
+  };
   const calc = dinOf({ ...f, din_manual: false }).din;
+  const odd = oddOf(f);
+  const oddText = (k) => odd.find((o) => o.field === k)?.text;
   const din = manual ? (own.trim() ? parseNum(own) : null) : calc;
-  const soleMissing = !!shoe && !String(f.sole_length_mm || '').trim();
-  const bad = soleMissing || din == null || !Number.isFinite(din) || din <= 0;
+  // Sohle fehlt: nach einem Schuhtausch immer Pflicht, sonst nur für die Berechnung nötig
+  const soleMissing = (!!shoe || !manual) && !String(f.sole_length_mm || '').trim();
+  const bad = soleMissing || (!manual && odd.length > 0) || din == null || !Number.isFinite(din) || din <= 0;
   const name = person?.name || 'Person';
   return (
     <Modal
@@ -159,30 +175,39 @@ export function DinDialog({ open, person, shoe, busy, onClose, onSave }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Abbrechen</Button>
-          <Button variant="primary" loading={busy} disabled={bad} onClick={() => onSave(din)}>Z-Wert speichern</Button>
+          <Button variant="primary" loading={busy} disabled={bad} onClick={() => !bad && onSave(din)}>Z-Wert speichern</Button>
         </>
       }
     >
       {shoe && <p className="dk-din-shoe">Schuh getauscht – Sohlenlänge des neuen Schuhs eingeben, dann Bindung neu einstellen.</p>}
       <div className="dk-din-grid">
-        {FIELDS.map(([k, label]) => (
-          <Field key={k} label={label}>
-            <Input
-              aria-label={label}
-              inputMode={k === 'skier_type' ? 'text' : 'decimal'}
-              autoFocus={shoe ? k === 'sole_length_mm' : k === 'birth_year'}
-              aria-invalid={(k === 'sole_length_mm' && soleMissing) || undefined}
-              value={f[k] ?? ''}
-              onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
-            />
-          </Field>
-        ))}
+        {FIELDS.map(([k, label]) => {
+          const warn = oddText(k) || (k === 'sole_length_mm' && soleMissing ? 'Sohle fehlt' : null);
+          return (
+            <Field key={k} label={label} hint={warn ? (oddText(k) ? 'prüfen' : 'fehlt') : null}>
+              <Input
+                aria-label={label}
+                inputMode={k === 'skier_type' ? 'text' : 'decimal'}
+                autoComplete="off"
+                autoFocus={shoe ? k === 'sole_length_mm' : k === 'birth_year'}
+                className={warn ? 'bad' : ''}
+                aria-invalid={!!warn || undefined}
+                title={warn ? `${warn} – bitte prüfen` : undefined}
+                value={f[k] ?? ''}
+                onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
+                onKeyDown={scanKey((v) => setF((x) => ({ ...x, [k]: v })))}
+              />
+            </Field>
+          );
+        })}
       </div>
       <label className="dk-din-own">
         <input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> Selbst eingeben
       </label>
       {manual ? (
-        <Field label="Z-Wert"><Input aria-label="Z-Wert" inputMode="decimal" value={own} onChange={(e) => setOwn(e.target.value)} /></Field>
+        <Field label="Z-Wert"><Input aria-label="Z-Wert" inputMode="decimal" autoComplete="off" value={own} onChange={(e) => setOwn(e.target.value)} onKeyDown={scanKey(setOwn)} /></Field>
+      ) : odd.length ? (
+        <p className="dk-din-v dk-din-odd" role="status">Z-Wert <b>prüfen</b><span className="muted"> · unplausibel: {odd.map((o) => o.text).join(', ')}</span></p>
       ) : (
         <p className="dk-din-v">Z-Wert <b>{calc != null ? fmtDin(calc) : '–'}</b>{person?.din != null ? <span className="muted"> · bisher {fmtDin(person.din)}</span> : null}</p>
       )}

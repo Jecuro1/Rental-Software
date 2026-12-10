@@ -2104,6 +2104,7 @@ export default function Desk() {
         person={dinFor?.person}
         shoe={!!dinFor?.shoe}
         busy={busy}
+        onScan={buf.hold}
         onClose={() => {
           if (dinFor?.shoe) dRef.current.setNote({ tone: 'danger', text: `Z-Wert prüfen – Schuh getauscht (${dinFor.person?.name || 'Person'})`, action: ['Z-Wert korrigieren', () => setDinFor({ ...dinFor })] });
           setDinFor(null);

@@ -217,11 +217,17 @@ export const returnLine = (it, r, late) => partsText(returnParts(it, r, late));
 export const mismatchText = (barcode, r, expectedNo) =>
   `ACHTUNG: ${barcode} wurde bei ${r.contract_no} (${ownerName(r)}) zurückgebucht, nicht bei ${expectedNo || 'dem erwarteten Verleih'} – bitte prüfen`;
 
-/** Hinweis nach Fall d (§4.3): „1001 gehörte zu Max Müller (V-…) – zurückgebucht. Dort offen: …“ */
+/**
+ * Hinweis nach Fall d (§4.3): „1001 gehörte zu Max Müller (V-…) – zurückgebucht. Dort offen: …“.
+ * Sind dort noch Artikel draußen, wird die Kaution nur genannt („Kaution € 200,00 bar“ / „Ausweis hinterlegt“ wie in der
+ * gelben Leiste) – „… bar zurückgeben“ / „… aushändigen“ erst, wenn alles zurück ist.
+ */
 export function foreignReturnText(barcode, r) {
   const n = openItems(r).length;
   // „Noch € x offen“ → „€ x“: das „offen“ steht schon im Vorsatz „Dort offen:“
-  const left = [...(n ? [`${n} Artikel`] : []), ...leaveParts(r).map((t) => t.replace(/^Noch (.+) offen$/, '$1'))];
+  const money = leaveParts({ ...r, deposit_returned: true }).map((t) => t.replace(/^Noch (.+) offen$/, '$1'));
+  const deposit = !depositOpen(r) ? [] : n ? [depositShort(r)] : leaveParts({ ...r, balance: 0 });
+  const left = [...(n ? [`${n} Artikel`] : []), ...money, ...deposit];
   return `${barcode} gehörte zu ${ownerName(r)} (${r.contract_no}) – zurückgebucht.${left.length ? ` Dort offen: ${left.join(' · ')}` : ''}`;
 }
 
