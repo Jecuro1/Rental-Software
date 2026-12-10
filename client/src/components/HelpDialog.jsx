@@ -74,7 +74,7 @@ function DeskHelp({ on }) {
         <K keys={['Enter']}>Rasterzeile: Aktionen · Feld: übernehmen</K>
         <K keys={['Leertaste', '/', 'Alt', '↓']}>Auswahlliste öffnen (Enter: zurück ins Scanfeld)</K>
         <K keys={['Entf']}>Neue oder reservierte Zeile entfernen</K>
-        <K keys={['Esc']}>Schließt Popover/Modus · leer: wie F12</K>
+        <K keys={['Esc']}>Schließt Auswahlfenster oder Eingabe · leer: wie F12</K>
       </Sec>
       <div className="help-scan">
         <b>Ein Scanfeld für alles</b>
