@@ -1,6 +1,6 @@
 /**
  * Leerzustand „Heute an der Theke“ (SPEC §9, DESIGN §2.16): statt des Rasters eine ruhige Liste role=list „Heute“ –
- * In Arbeit (geparkte Entwürfe, „Fortsetzen“) → Abholungen („Ausgeben“) → Rückgaben (Überfällige zuerst, „Rücknahme“).
+ * In Arbeit (geparkte Entwürfe, „Fortsetzen“) → Abholungen („Ausgeben“) → Rückgaben (Überfällige zuerst, „Rücknehmen“).
  * Kopfleiste mit Filter und „Jetzt frei“ (Availability – aus der früheren Startseite CounterHome übernommen, DESIGN K12).
  * ↓ aus dem leeren Scanfeld springt auf die Knöpfe dieser Liste (intoRows/rowKeys aus TodayRow – Klasse td-act).
  */
@@ -85,8 +85,8 @@ export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarc
 }
 
 function TodayItem({ r, now, onResume, onPickup, onReturn }) {
-  const pill = r.type === 'draft' ? ['In Arbeit', 'draft'] : r.type === 'pickup' ? (r.late ? ['verspätet', 'late'] : ['Abholung', 'pick']) : r.late ? ['Überfällig', 'overdue'] : ['Rückgabe', 'due'];
-  const act = r.type === 'draft' ? ['Fortsetzen', ArrowRight, () => onResume(r.id)] : r.type === 'pickup' ? ['Ausgeben', PackageCheck, () => onPickup(r.id)] : ['Rücknahme', Undo2, () => onReturn(r.id)];
+  const pill = r.type === 'draft' ? ['In Arbeit', 'draft'] : r.type === 'pickup' ? (r.late ? ['Verspätet', 'late'] : ['Abholung', 'pick']) : r.late ? ['Überfällig', 'overdue'] : ['Rückgabe', 'due'];
+  const act = r.type === 'draft' ? ['Fortsetzen', ArrowRight, () => onResume(r.id)] : r.type === 'pickup' ? ['Ausgeben', PackageCheck, () => onPickup(r.id)] : ['Rücknehmen', Undo2, () => onReturn(r.id)];
   const [label, Icon, go] = act;
   const day = isoDay(r.at) !== isoDay(now);
   const time = r.type === 'draft' ? fmtTime(r.at) : `${day ? `${shortDay(r.at)} ` : ''}${fmtTime(r.at)}`;

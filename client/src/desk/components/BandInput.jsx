@@ -79,7 +79,7 @@ export function BandInput({ id, label, value, onChange, onScan, focusScan, chang
 }
 
 /** Etikett offene/überfällige Verleihe in der Kundenliste: überfällig rot, offen ruhig */
-const OpenTag = ({ t }) => (t ? <span className={`dk-tag ${t.over ? 'danger' : 'warn'}`} title={t.title}>{t.text}</span> : null);
+const OpenTag = ({ t }) => (t ? <span className={`dk-tag${t.over ? ' danger' : ''}`} title={t.title}>{t.text}</span> : null);
 
 /** eindeutiger Treffer (wie UniSearch/CustomerPicker): genau einer, oder genau ein Name/eine Kundennummer passt exakt */
 function sureOf(list, term) {

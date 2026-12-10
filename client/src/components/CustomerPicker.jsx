@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { UserPlus, Search, X, Pencil } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useDebounced } from '../lib/hooks.js';
-import { customerName, fmtPct } from '../lib/format.js';
+import { customerName, fmtPct, openRentalsTag } from '../lib/format.js';
+import { overdueByCustomer } from '../lib/overdue.js';
 import { Button, Badge, useToast, useScanGuard } from './ui.jsx';
 import CustomerModal from './CustomerModal.jsx';
+
+/** Etikett offene/überfällige Verleihe wie in Strg+K: überfällig rot mit Punkt, offen grau */
+const OpenTag = ({ t }) => (t ? <span title={t.title}>{t.over ? <Badge color="red" dot>{t.text}</Badge> : <Badge color="gray">{t.text}</Badge>}</span> : null);
 
 /** Treffer eindeutig genug, um ohne Liste übernommen zu werden: genau einer, oder genau ein Name/eine Kundennummer passt exakt */
 function sure(list, term) {
@@ -32,6 +36,7 @@ export default function CustomerPicker({ value, onChange, autoFocus, onScan }) {
   const list = found.list;
   const [sel, setSel] = useState(0);
   const [modal, setModal] = useState(null);
+  const [over, setOver] = useState({}); // überfällige Verleihe je Kunde (Etikett wie in Strg+K und im Band)
   const moved = useRef(false); // mit ↑/↓ bewusst eine gezeigte Zeile gewählt
   const busy = useRef(false);
 
@@ -43,6 +48,7 @@ export default function CustomerPicker({ value, onChange, autoFocus, onScan }) {
       if (!alive) return;
       setFound((f) => (f.q === t ? f : { q: t, list: l }));
       if (!moved.current) setSel(0);
+      if (l.some((c) => c.open_rentals > 0)) overdueByCustomer().then((m) => alive && setOver(m));
     }, () => {});
     return () => {
       alive = false;
@@ -134,7 +140,7 @@ export default function CustomerPicker({ value, onChange, autoFocus, onScan }) {
                 <div className="strong">{customerName(c)} {c.blocked ? <Badge color="red">gesperrt</Badge> : null}</div>
                 <div className="muted small">{[c.customer_no, c.phone, c.hotel, c.city].filter(Boolean).join(' · ')}</div>
               </div>
-              {c.open_rentals > 0 && <Badge color="blue">{c.open_rentals} offen</Badge>}
+              <OpenTag t={openRentalsTag(c.open_rentals, over[c.id])} />
             </div>
           ))}
         </div>
