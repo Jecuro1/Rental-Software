@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
+import { setLeaveGuard } from '../lib/leaveGuard.js';
 import { useSearchParams } from 'react-router-dom';
 import { Save, Plus, Download, Copy, DatabaseBackup, ArrowUp, ArrowDown, Volume2, RotateCcw, Wrench, Check, Minus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { fmtMoney, fmtPct, parseNum, parsePct, badPct, numText, round2, ROLE_LABEL, STATUS } from '../lib/format.js';
+import { fmtMoney, fmtPct, parseNum, parsePct, badPct, numText, round2, ROLE_LABEL, STATUS, customerName } from '../lib/format.js';
 import { useNow } from '../lib/when.js';
 import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, Avatar, EmptyState, Kbd, useToast, useConfirm, MoneyInput, PercentInput, Segmented, sound } from '../components/ui.jsx';
-import { WERKZEUGE, KACHELN } from '../lib/menu.js';
+import { WERKZEUGE, KACHELN, settingsSections } from '../lib/menu.js';
 import { ICONS } from '../components/menuIcons.js';
 import {
   ROLES, START_VIEWS, SOUNDS, getProfile, setProfile, secs, TOOLS_DEFAULT, TILES_DEFAULT, MAX_TILES, getView, setView, ACCENTS, getLook, setLook,
@@ -18,25 +19,12 @@ import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon from '../components/CatIcon.jsx';
 
 /*
- * Gliederung (MENUE-SPEC §8.1) – gleiche Bereiche wie das Menü „System“; ?bereich=<Schlüssel> öffnet einen Bereich direkt.
- * Firmendaten, Verleihregeln, Theke & Warnungen, Texte auf Ausdrucken und Zahlungsarten sind Teile derselben
- * Ladeneinstellungen (ein Speichern je Teil, PUT /settings). Persönliches und der Arbeitsplatz liegen nur auf diesem PC.
- * Eintrag: [Schlüssel, Name, Untertitel, Rolle?]
+ * Gliederung (MENUE-SPEC §8.1) – aus dem Menü „System“ erzeugt (lib/menu.js settingsSections: Laden, Sortiment,
+ * Arbeitsplatz, Benutzer, Daten); ?bereich=<Schlüssel> öffnet einen Bereich direkt. Firmendaten, Verleihregeln,
+ * Theke & Warnungen, Texte auf Ausdrucken und Zahlungsarten sind Teile derselben Ladeneinstellungen (ein Speichern je
+ * Teil, PUT /settings). Darstellung, Mein Konto und der Arbeitsplatz liegen nur auf diesem PC bzw. beim Benutzer.
  */
-const SECTIONS = [
-  { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['look', 'Darstellung', 'Hell/Dunkel, Akzentfarbe']] },
-  { group: 'Arbeitsplatz', items: [['station', 'Dieser Arbeitsplatz', 'Rolle, Start, Töne, Drucker'], ['view', 'Ansicht anpassen', 'Werkzeugleiste, Schnellknöpfe', 'manager']] },
-  {
-    group: 'Laden', role: 'admin', items: [
-      ['company', 'Firmendaten', 'Name, Adresse, UID'], ['rules', 'Verleihregeln', 'Rückgabezeit, Kulanz, Bruchschutz'],
-      ['desk', 'Theke & Warnungen', 'Pflichtfelder, Hinweise, Vorgaben'], ['texts', 'Texte auf Ausdrucken', 'Bedingungen, Fußtext, Bindung'],
-      ['payments', 'Zahlungsarten', 'aktiv und Reihenfolge']
-    ]
-  },
-  { group: 'Sortiment', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe …'], ['services', 'Leistungen', 'Service-Preise der Werkstatt']] },
-  { group: 'Team', role: 'manager', items: [['users', 'Benutzer & Rechte', 'Mitarbeiter, Rollen, PIN']] },
-  { group: 'Daten', role: 'admin', items: [['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Änderungsprotokoll', 'Wer hat was geändert']] }
-];
+const SECTIONS = settingsSections();
 /** Teile der Ladeneinstellungen und ihr Wortlaut in der Rückfrage „Änderungen verwerfen?“ */
 const SHOP_PARTS = { company: 'an den Firmendaten', rules: 'an den Verleihregeln', desk: 'an Theke & Warnungen', texts: 'an den Texten', payments: 'an den Zahlungsarten' };
 /** ruhige Auswahl an Kategoriefarben (dieselben Töne wie die vorhandenen Kategorien) */
@@ -55,21 +43,23 @@ export default function SettingsPage() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
-  const sections = SECTIONS.filter((s) => !s.role || can(s.role)).map((s) => ({ ...s, items: s.items.filter(([, , , r]) => !r || can(r)) }));
-  const keys = sections.flatMap((s) => s.items.map(([k]) => k));
+  const sections = SECTIONS.map((s) => ({ ...s, items: s.items.filter((it) => !it.role || can(it.role)) })).filter((s) => s.items.length);
+  const keys = sections.flatMap((s) => s.items.map((it) => it.key));
   const [tab, setTab] = useState(() => {
     const w = params.get('bereich');
     return w && keys.includes(w) ? w : can('manager') ? 'prices' : 'account';
   });
   // Preise und Ladeneinstellungen melden ungespeicherte Eingaben: Bereichswechsel fragt dann nach, Neuladen/Schließen ebenso
   const [dirty, setDirty] = useState(false);
-  const current = sections.flatMap((s) => s.items).find(([k]) => k === tab);
+  const current = sections.flatMap((s) => s.items).find((it) => it.key === tab);
   useEffect(() => {
     if (!dirty) return;
     const h = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
+  // dieselbe Rückfrage beim Wechsel in eine andere Maske (Menüleiste, F2–F8, Logo, Suche, Abmelden); aufgehoben beim Verlassen
+  useEffect(() => (dirty ? setLeaveGuard(() => confirm(discardAsk(SHOP_PARTS[tab] || 'an der Preisliste'))) : undefined), [dirty, tab, confirm]);
   const go = async (k) => {
     if (k === tab) return;
     if (dirty && !(await confirm(discardAsk(SHOP_PARTS[tab] || 'an der Preisliste')))) return;
@@ -88,17 +78,17 @@ export default function SettingsPage() {
     <div className="page fill">
       {/* Kopf wie bei den Listen: Titel mit dem gewählten Bereich – keine eigene Überschrift-Zeile darunter */}
       <div className="toolbar">
-        <span className="title">Einstellungen <span className="mono">· {current?.[1]}</span></span>
+        <span className="title">Einstellungen <span className="mono">· {current?.label}</span></span>
       </div>
       <div className="settings-layout">
         <nav className="settings-nav card scroll-fade" aria-label="Bereiche der Einstellungen">
           {sections.map((s) => (
             <div key={s.group} className="col">
               <div className="nav-group">{s.group}</div>
-              {s.items.map(([k, label, desc]) => (
-                <button type="button" key={k} className={tab === k ? 'active' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}>
+              {s.items.map(({ key: k, label, sub }) => (
+                <button type="button" key={k} className={tab === k ? 'active' : ''} aria-current={tab === k ? 'page' : undefined} title={sub || undefined} onClick={() => go(k)}>
                   <b>{label}</b>
-                  <span>{desc}</span>
+                  {sub && <span>{sub}</span>}
                 </button>
               ))}
             </div>
@@ -1010,19 +1000,65 @@ function auditDetails(raw) {
   }
 }
 
+/*
+ * Bezug im Protokoll mit der Nummer, die der Laden kennt (Verleih-Nr., Reservierungs-Nr., Kundennummer und Name) statt
+ * der internen ID: erst die Listen in einem Rutsch, was dort fehlt (ältere Vorgänge), einzeln nach – höchstens 60.
+ * Gelöschte oder nicht mehr ladbare Einträge zeigen die interne ID ausdrücklich als „ID 7“.
+ */
+const AUDIT_REF = {
+  rental: { one: '/rentals', list: ['/rentals', { limit: 2000 }], show: (x) => x.contract_no },
+  reservation: { one: '/reservations', list: ['/reservations', { all: 1 }], show: (x) => x.reservation_no },
+  customer: { one: '/customers', list: ['/customers', { limit: 500 }], show: (x) => [x.customer_no, customerName(x)].filter(Boolean).join(' ') }
+};
+function useAuditRefs(data) {
+  const [refs, setRefs] = useState(null);
+  useEffect(() => {
+    if (!data) return undefined;
+    let gone = false;
+    const want = {};
+    for (const l of data) if (AUDIT_REF[l.entity] && l.entity_id) (want[l.entity] ||= new Set()).add(l.entity_id);
+    const out = {};
+    const take = (e, x) => { if (x && want[e].has(x.id)) out[`${e}:${x.id}`] = AUDIT_REF[e].show(x) || null; };
+    (async () => {
+      await Promise.all(Object.keys(want).map(async (e) => {
+        try {
+          for (const x of await api.get(...AUDIT_REF[e].list)) take(e, x);
+        } catch { /* Rückfall: einzeln */ }
+      }));
+      const missing = Object.entries(want).flatMap(([e, ids]) => [...ids].filter((id) => !out[`${e}:${id}`]).map((id) => [e, id])).slice(0, 60);
+      await Promise.all(missing.map(async ([e, id]) => {
+        try { take(e, await api.get(`${AUDIT_REF[e].one}/${id}`)); } catch { /* gelöscht: interne ID */ }
+      }));
+      if (!gone) setRefs(out);
+    })();
+    return () => { gone = true; };
+  }, [data]);
+  return refs;
+}
+
 function Audit() {
   const now = useNow();
   const { data } = useApi('/audit', { limit: 300 });
+  const refs = useAuditRefs(data);
   if (!data) return <Spinner />;
+  // Bezug: „Verleih V-2026-000007“; solange die Nummern laden nur „Verleih“, unbekannt „Verleih (ID 7)“
+  const refOf = (l) => {
+    const name = AUDIT_ENTITY[l.entity] || l.entity;
+    if (!l.entity_id) return name || '';
+    if (!AUDIT_REF[l.entity]) return [name, l.entity_id].filter(Boolean).join(' ');
+    if (!refs) return name;
+    const no = refs[`${l.entity}:${l.entity_id}`];
+    return no ? `${name} ${no}` : `${name} (ID ${l.entity_id})`;
+  };
   return (
     <section className="card lst">
       <div className="lst-scroll">
-        {/* einzeilig: Bezug (z. B. „Vertrag 7“) und Details in einer Spalte, leere Teile fallen weg */}
+        {/* einzeilig: Bezug (z. B. „Verleih V-2026-000007“) und Details in einer Spalte, leere Teile fallen weg */}
         <table className="table lst-table">
           <thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th className="col-grow">Details</th></tr></thead>
           <tbody>
             {data.map((l) => {
-              const ref = [AUDIT_ENTITY[l.entity] || l.entity, l.entity_id].filter(Boolean).join(' ');
+              const ref = refOf(l);
               const det = [ref, auditDetails(l.details)].filter(Boolean).join(' · ');
               return (
                 <tr key={l.id}>

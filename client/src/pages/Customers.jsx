@@ -6,6 +6,7 @@ import { useApi, useDebounced, useMedia } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys, useRowNav, useSaveKey } from '../lib/fkeys.jsx';
 import { useMenuActions } from '../lib/menuActions.jsx';
+import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { customerName, fmtMoney, fmtDate, fmtPct, parsePct } from '../lib/format.js';
 import { toDate, useNow } from '../lib/when.js';
 import { Badge, SearchBox, Tabs, Segmented, TBMenu, Kbd, Avatar, EmptyState, useToast, useConfirm } from '../components/ui.jsx';
@@ -18,6 +19,8 @@ const LIMIT = 300;
 const HIST_KEYS = ['rentals', 'reservations', 'service_orders', 'depot', 'stats'];
 const formOf = (d) => Object.fromEntries(Object.entries(d).filter(([k]) => !HIST_KEYS.includes(k)));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** Rückfrage vor dem Verwerfen ungespeicherter Eingaben – gleicher Wortlaut wie in den Einstellungen */
+const DISCARD = { title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true };
 
 export default function Customers() {
   const nav = useNavigate();
@@ -85,7 +88,7 @@ export default function Customers() {
 
   const select = async (id) => {
     if (id === sel && !isNew) return;
-    if (editing && !(await confirm({ title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
+    if (editing && !(await confirm(DISCARD))) return;
     if (badDate) setFieldsKey((k) => k + 1);
     setIsNew(false);
     setSel(id);
@@ -93,7 +96,7 @@ export default function Customers() {
   };
 
   const newCustomer = async () => {
-    if (editing && !(await confirm({ title: 'Änderungen verwerfen?', message: 'Die Änderungen am Kunden sind noch nicht gespeichert.', ok: 'Verwerfen', danger: true }))) return;
+    if (editing && !(await confirm(DISCARD))) return;
     if (badDate) setFieldsKey((k) => k + 1);
     setIsNew(true);
     setTab('base');
@@ -193,6 +196,18 @@ export default function Customers() {
       setForm(null);
     } else setForm(JSON.parse(saved));
   };
+  /*
+   * Verlassen-Sperre: ungespeicherte Änderungen oder ein angefangener neuer Kunde – Menüleiste, F2–F8, Logo, Suche und
+   * Abmelden fragen erst nach. „Verwerfen“ setzt das Formular zurück (bleibt die Maske stehen, z. B. /kunden/5 → /kunden).
+   */
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  const guarded = editing || (isNew && !!form);
+  useEffect(() => (guarded ? setLeaveGuard(async () => {
+    const ok = await confirm(DISCARD);
+    if (ok) undoRef.current();
+    return ok;
+  }) : undefined), [guarded, confirm]);
   const cid = !isNew && form?.id;
   const blocked = !!form?.blocked;
   const startRental = () => nav(`/?customer=${cid}`);
@@ -253,7 +268,7 @@ export default function Customers() {
   const full = all.length < LIMIT; // Anzahlen nur, wenn die Liste vollständig geladen ist
 
   const histView = (
-    <HistoryList rows={hist} now={now} onOpen={(h) => nav(h.go)} />
+    <HistoryList rows={hist} now={now} onOpen={async (h) => { if (await canLeave()) nav(h.go); }} />
   );
   const facts = st && (
     <span className="cc-facts">{st.rentals} {st.rentals === 1 ? 'Verleih' : 'Verleihe'} · Umsatz <b>{fmtMoney(st.revenue)}</b> · Kunde seit {fmtDate(detail.created_at)}</span>
@@ -283,7 +298,7 @@ export default function Customers() {
               <thead><tr><th className="col-grow">Kunde</th><th className="num">Offen</th></tr></thead>
               <tbody>
                 {rows.map((c) => (
-                  <tr key={c.id} className={`clickable ${sel === c.id && !isNew ? 'sel' : ''} ${c.blocked ? 'is-over' : ''}`} onClick={() => select(c.id)} onDoubleClick={() => !c.blocked && nav(`/?customer=${c.id}`)}>
+                  <tr key={c.id} className={`clickable ${sel === c.id && !isNew ? 'sel' : ''} ${c.blocked ? 'is-over' : ''}`} onClick={() => select(c.id)} onDoubleClick={() => !c.blocked && !editing && nav(`/?customer=${c.id}`)}>
                     <td className="cl-flex">
                       <Who name={customerName(c)} sub={[c.blocked && 'gesperrt', c.phone, c.hotel || c.city].filter(Boolean).join(' · ')} />
                     </td>

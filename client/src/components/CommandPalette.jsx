@@ -72,7 +72,8 @@ export default function CommandPalette({ onClose, ctx }) {
   // beim Kundenwechsel über den Deep-Link (SPEC §4.4) – sonst käme dieselbe Rückfrage zweimal.
   const go = async (path, state) => {
     onClose();
-    const here = (path.startsWith('/rueckgabe') && loc.pathname === '/rueckgabe') || (/^\/(\?|$)/.test(path) && loc.pathname === '/');
+    const here = (path.startsWith('/rueckgabe') && loc.pathname === '/rueckgabe') || (/^\/(\?|$)/.test(path) && loc.pathname === '/')
+      || path.split('?')[0] === loc.pathname; // z. B. „System › …“ in den Einstellungen: dort fragt der Bereichswechsel selbst
     if (!here && !(await canLeave())) return;
     nav(path, state ? { state } : undefined);
   };

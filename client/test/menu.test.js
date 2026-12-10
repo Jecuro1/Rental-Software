@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as lucide from 'lucide-react';
 import {
   MENUS, DRUCKEN, WERKZEUGE, KACHELN, MNEMONICS, THEKE_REASON, textOf, visibleMenus, itemsOf, isTwoCol, flatItems, findItem, menuForPath,
-  shortcutList, pageKeyItems, keyParts, menuPath
+  shortcutList, pageKeyItems, keyParts, menuPath, settingsSections
 } from '../src/lib/menu.js';
 import { ICONS } from '../src/components/menuIcons.js';
 
@@ -194,4 +194,17 @@ test('Hinweis-Wege kommen aus dem Modell (menuPath)', () => {
   assert.equal(menuPath('leistungen'), 'Artikel & Lager › Leistungen');
   assert.equal(menuPath('konto'), 'System › Mein Konto');
   assert.equal(menuPath('gibtsnicht'), '');
+});
+
+test('Einstellungs-Leiste folgt dem Menü „System“; jedes ?bereich= im Menü hat einen Eintrag', () => {
+  const secs = settingsSections();
+  const sys = MENUS.find((m) => m.id === 'system');
+  assert.deepEqual(secs.filter((g) => g.group !== 'Sortiment').map((g) => g.group), sys.groups.map((g) => g.group));
+  const keys = secs.flatMap((g) => g.items.map((it) => it.key));
+  assert.equal(new Set(keys).size, keys.length, 'Bereich doppelt');
+  for (const it of MENUS.flatMap((m) => m.groups.flatMap((g) => g.items))) {
+    const b = /bereich=(\w+)/.exec(it.to || '')?.[1];
+    if (b) assert.ok(keys.includes(b), `Bereich ${b} fehlt in der Leiste`);
+  }
+  for (const it of secs.flatMap((g) => g.items)) assert.ok(it.label && it.sub && it.sub.length <= 27, `Untertitel zu lang oder leer: ${it.label}`);
 });

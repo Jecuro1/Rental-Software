@@ -1844,7 +1844,8 @@ button.il-check:hover:not(:disabled), button.il-check:focus-visible { color: var
 .settings-nav .nav-group { padding: 10px 10px 4px; font-size: var(--fs-xs); font-weight: 650; color: var(--muted); white-space: nowrap; }
 .settings-nav button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; width: 100%; min-height: 44px; padding: 4px 10px 4px 13px; border-radius: var(--r-sm); text-align: left; }
 .settings-nav button b { font-size: var(--fs); font-weight: 600; line-height: 1.3; }
-.settings-nav button span { font-size: var(--fs-s); line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* Untertitel kurz (lib/menu.js); passt einer bei schmaler Leiste doch nicht, bricht er auf höchstens zwei Zeilen um */
+.settings-nav button span { font-size: var(--fs-s); line-height: 1.3; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-width: 100%; }
 .settings-nav button:hover { background: var(--hover); }
 .settings-nav button.active { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
 .settings-nav button.active b { color: var(--accent-ink); }
@@ -1875,26 +1876,29 @@ p.set-note { margin-top: 16px; }
 @keyframes fade-right { from { --fade-r: 56px; } to { --fade-r: 0px; } }
 .price-table th, .price-table td { padding: 0 2px; height: 46px; }
 .price-table th { height: 38px; padding-top: 4px; padding-bottom: 4px; }
-.price-table th.num { text-align: center; }
+.price-table th.num { text-align: right; padding-right: 10px; }
 .price-table :is(th, td):first-child { position: sticky; left: 0; z-index: 3; padding-left: 22px; padding-right: 12px; background: var(--surface); }
 .price-table .cat-chip { gap: 8px; font-size: 14.5px; }
-.price-table td.pc .input { width: 100%; min-width: 50px; height: 36px; padding: 0 6px; border-radius: 9px; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.price-table td.pc .input { display: block; width: 100%; max-width: 120px; margin-left: auto; min-width: 50px; height: 36px; padding: 0 6px; border-radius: 9px; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
 .price-table td.pc .input::placeholder { color: var(--faint); text-align: center; }
-/* nur belegte Staffeltage, schmale Spalten; die Tabelle endet nach „Folgetag“ (keine durchlaufenden Zeilenlinien) */
-/* Preise so breit wie die Staffel (große Bildschirme: kein leerer Kartenstreifen rechts), höchstens volle Breite */
-.price-col { display: flex; flex-direction: column; gap: 16px; width: fit-content; min-width: min(100%, 820px); max-width: 100%; }
-/* Breite gibt nur die Staffel vor – Kopf und Listendaten passen sich an (Breite ändert sich nicht beim Tippen).
-   Bei wenigen Staffeltagen hält min-width Platz für den Kopf; wird es eng (Verwerfen/Speichern), kürzt der Untertitel mit „…“
+/* Preise über die ganze Glasfläche: Staffeltage teilen sich die Breite (Felder schmal und rechtsbündig, Kopf darüber
+   rechtsbündig), Zebra über die ganze Zeile inkl. Kategorie; viele Staffeltage → waagrecht scrollen, Kategorie bleibt stehen */
+.price-col { display: flex; flex-direction: column; gap: 16px; width: 100%; }
+/* Kopf und Listendaten folgen der Breite der Fläche; wird es eng (Verwerfen/Speichern), kürzt der Untertitel mit „…“
    (ganzer Text im Tooltip) – die Knöpfe rücken nie übereinander */
 .price-col > .card > .card-head, .price-col .price-meta { width: 0; min-width: 100%; }
 .price-col .card-acts { flex-shrink: 0; }
 .price-col .card-head .head-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .price-col .card-acts .foot-note { white-space: nowrap; }
-.price-wrap { width: fit-content; max-width: 100%; }
-.price-table { width: auto; }
+/* deckend wie die stehende Kategorie-Spalte – sonst wäre sie heller als die übrigen Zellen */
+.price-wrap { width: 100%; background: var(--surface); }
+.price-table { width: 100%; }
+.price-table tbody tr:nth-child(even) > td:first-child { background: linear-gradient(var(--row-zebra), var(--row-zebra)), var(--surface); }
 .price-table th:first-child { width: 220px; min-width: 220px; }
-.price-table th.num, .price-table td.pc { width: 92px; min-width: 92px; }
-.price-table :is(th, td):last-child { width: 114px; min-width: 114px; padding-right: 22px; }
+/* Kategorie fest, Staffeltage und Folgetag teilen sich den Rest */
+.price-table th.num, .price-table td.pc { min-width: 92px; }
+.price-table :is(th, td):last-child { min-width: 114px; padding-right: 22px; }
+.price-table th.num:last-child { padding-right: 30px; }
 /* leerer Tag: kein Kasten, grau der berechnete Preis (rechtsbündig wie die Zahlen) – Kasten erst beim Zeigen/Tippen */
 .price-table td.pc .input.is-calc:not(:focus):not(:hover) { background: transparent; box-shadow: none; }
 .price-table td.pc .input.is-calc::placeholder { text-align: right; }

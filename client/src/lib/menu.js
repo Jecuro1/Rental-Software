@@ -248,28 +248,28 @@ export const MENUS = [
       {
         group: 'Laden', col: 1, items: [
           SYS('firmendaten', 'Firmendaten', 'Name, Adresse, UID', 'Building2', 'company', 'admin', 'a', { words: 'firma mandant adresse' }),
-          SYS('verleihregeln', 'Verleihregeln', 'Rückgabezeit, Kulanz, Bruchschutz', 'Settings2', 'rules', 'admin', 'a', { words: 'rückgabe bis kulanz bruchschutz mwst ust laufkunde' }),
-          SYS('theke-einstellungen', 'Theke & Warnungen', 'Pflichtfelder, Hinweise, Vorgaben', 'SlidersHorizontal', 'desk', 'admin', 'a', { words: 'grundmaske verleihverhalten pflichtfelder warnung bruchschutz feststelltaste' }),
-          SYS('texte', 'Texte auf Ausdrucken', 'Bedingungen, Fußtext, Bindungs-Text', 'ScrollText', 'texts', 'admin', 'a', { words: 'verleihbedingungen agb zusatztext formular fußtext bindung' }),
+          SYS('verleihregeln', 'Verleihregeln', 'Rückgabe, Bruchschutz', 'Settings2', 'rules', 'admin', 'a', { words: 'rückgabe bis kulanz bruchschutz mwst ust laufkunde' }),
+          SYS('theke-einstellungen', 'Theke & Warnungen', 'Pflichtfelder, Hinweise', 'SlidersHorizontal', 'desk', 'admin', 'a', { words: 'grundmaske verleihverhalten pflichtfelder warnung bruchschutz feststelltaste' }),
+          SYS('texte', 'Texte auf Ausdrucken', 'Bedingungen, Fußtext', 'ScrollText', 'texts', 'admin', 'a', { words: 'verleihbedingungen agb zusatztext formular fußtext bindung' }),
           SYS('zahlungsarten', 'Zahlungsarten', 'aktiv und Reihenfolge', 'Coins', 'payments', 'admin', 'a', { words: 'bar karte rechnung gutschein online kreditverkauf' })
         ]
       },
       {
         group: 'Arbeitsplatz', col: 1, items: [
           SYS('arbeitsplatz', 'Dieser Arbeitsplatz', 'Rolle, Start, Töne, Drucker', 'Monitor', 'station', undefined, 'a', { words: 'arbeitsplatz pc kasse name station rolle einstellplatz töne sound bondrucker timer abmelden' }),
-          SYS('ansicht', 'Ansicht anpassen', 'Werkzeugleiste, Schnellknöpfe', 'LayoutGrid', 'view', 'manager', 'a', { words: 'layout toolbar quickbar kacheln schnellknöpfe werkzeugleiste' }),
+          SYS('ansicht', 'Ansicht anpassen', 'Werkzeugleiste, Knöpfe', 'LayoutGrid', 'view', 'manager', 'a', { words: 'layout toolbar quickbar kacheln schnellknöpfe werkzeugleiste' }),
           SYS('darstellung', 'Darstellung', 'Hell/Dunkel, Akzentfarbe', 'Palette', 'look', undefined, 'a', { words: 'farbe farbeinstellungen akzent hell dunkel' })
         ]
       },
       {
         group: 'Benutzer', col: 2, items: [
           SYS('benutzer', 'Benutzer & Rechte', 'Mitarbeiter, Rollen, PIN', 'UserCog', 'users', 'manager', 'a', { words: 'benutzer mitarbeiter rollen pin rechte benutzergruppen' }),
-          SYS('konto', 'Mein Konto', 'Passwort', 'KeyRound', 'account', undefined, 'a', { words: 'passwort kennwort konto' })
+          SYS('konto', 'Mein Konto', 'Passwort ändern', 'KeyRound', 'account', undefined, 'a', { words: 'passwort kennwort konto' })
         ]
       },
       {
         group: 'Daten', col: 2, items: [
-          SYS('sicherung', 'Datensicherung', null, 'HardDriveDownload', 'backup', 'admin', 'a', { words: 'backup sicherung wartung' }),
+          SYS('sicherung', 'Datensicherung', 'Sicherungen & Download', 'HardDriveDownload', 'backup', 'admin', 'a', { words: 'backup sicherung wartung' }),
           SYS('protokoll', 'Änderungsprotokoll', 'Wer hat was geändert', 'Activity', 'audit', 'admin', 'a', { words: 'protokoll system-protokoll log wartung' })
         ]
       }
@@ -287,6 +287,27 @@ export const MENUS = [
     ]
   }
 ];
+
+/**
+ * Leiste der Einstellungen (pages/Settings.jsx): dieselbe Gliederung wie das Menü „System“ – Gruppen, Einträge, Untertitel
+ * und Rollen kommen aus MENUS, der Bereich aus `?bereich=` des Ziels. Nur in der Leiste kommt „Sortiment“ dazu (Preise,
+ * Kategorien, Leistungen – im Menü unter „Artikel & Lager › Stammdaten“). Eintrag: { key, label, sub, role }
+ */
+const SORTIMENT = {
+  group: 'Sortiment', items: [
+    { key: 'prices', label: 'Preise', sub: 'Preislisten & Saisonzeiten', role: 'manager' },
+    { key: 'categories', label: 'Kategorien', sub: 'Ski, Bikes, Schuhe …', role: 'manager' },
+    { key: 'services', label: 'Leistungen', sub: 'Preise der Werkstatt', role: 'manager' }
+  ]
+};
+export function settingsSections() {
+  const sys = MENUS.find((m) => m.id === 'system');
+  const groups = [...sys.groups.filter((g) => (g.col || 1) === 1), ...sys.groups.filter((g) => g.col === 2)].map((g) => ({
+    group: g.group,
+    items: g.items.map((it) => ({ key: new URLSearchParams(String(it.to).split('?')[1] || '').get('bereich'), label: textOf(it.label), sub: textOf(it.sub) || '', role: it.role }))
+  }));
+  return [groups[0], SORTIMENT, ...groups.slice(1)];
+}
 
 /** Zugriffsbuchstaben in Menü-Reihenfolge, z. B. { t: 'datei', v: 'verleih', … } */
 export const MNEMONICS = Object.fromEntries(MENUS.map((m) => [m.mn, m.id]));
