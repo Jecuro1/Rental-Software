@@ -4,23 +4,36 @@ import { Search } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { canLeave } from '../lib/leaveGuard.js';
 import { useAuth } from '../lib/auth.jsx';
-import { flatItems, textOf } from '../lib/menu.js';
+import { flatItems, rankItems, textOf } from '../lib/menu.js';
 import { useMenuRunner } from '../lib/menuActions.jsx';
 import { Keys, useToast, usePauseModalLock } from './ui.jsx';
 import { ICONS } from './menuIcons.js';
 import CustomerModal from './CustomerModal.jsx';
 import { useUniSearch, UniResults, Hi, newCustomerFrom, LIMITS_LOW } from './UniSearch.jsx';
 
-/** Suchtext eines Menüeintrags: Text, Stichwörter (auch Begriffe der Vorlage wie „kassa“, „vls“) und Menüname */
-const hay = ({ item, menu, path }, ctx) => `${textOf(item.label, ctx)} ${item.words || ''} ${menu.label} ${path}`.toLowerCase();
-
 /** Suche Strg+K: dieselben Treffer und Aktionen wie das große Feld der Theke, dazu die Funktionen */
-export default function CommandPalette({ onClose, ctx }) {
+export default function CommandPalette({ onClose: closeParent, ctx }) {
   const nav = useNavigate();
   const loc = useLocation();
   const toast = useToast();
   const { can } = useAuth();
-  const { state, run } = useMenuRunner();
+  const { state, run, fire } = useMenuRunner();
+  // Fokus vor dem Öffnen (Scanfeld, Feld einer Maske, Knopf „Suchen“) – beim Rendern gemerkt, also noch vor autoFocus
+  const [before] = useState(() => document.activeElement);
+  /**
+   * Suche schließen. acted = eine Aktion folgt (Maske öffnen, Kunde laden, Menübefehl) – die setzt den Fokus selbst.
+   * Ohne Aktion (Esc, Klick daneben, Neukunde abgebrochen): Fokus zurück wie bei der Menüleiste – auf der Theke ins
+   * Scanfeld, sonst an das gemerkte Element, falls es noch da und nicht gesperrt ist (sonst blieben ↑/↓ wirkungslos).
+   */
+  const onClose = (acted) => {
+    closeParent();
+    if (acted === true) return;
+    const here = loc.pathname;
+    setTimeout(() => {
+      if (here === '/' && fire('fokus.scan')) return;
+      if (before && before !== document.body && before.isConnected && !before.closest('[inert]')) before.focus?.({ preventScroll: true });
+    }, 0);
+  };
   const [q, setQ] = useState('');
   const term = q.trim();
   const [newCust, setNewCust] = useState(null);
@@ -41,13 +54,13 @@ export default function CommandPalette({ onClose, ctx }) {
 
   /*
    * Gruppe „Menü“: jeder sichtbare Menüeintrag (MENUE-SPEC §6.1) – ohne Suchtext die kurze Startliste (Masken, Neuer Kunde,
-   * Neue Reservierung). Gesperrte erscheinen gedämpft mit Grund; Enter zeigt den Grund, die Suche bleibt offen.
+   * Neue Reservierung). Mit Suchtext nach Passung sortiert (lib/menu.js rankItems: Name gleich > beginnt damit > Wortanfang >
+   * enthält > nur Stichwort; Masken vor Aktionen). Gesperrte erscheinen gedämpft mit Grund ganz unten; Enter auf einen
+   * gesperrten zeigt den Grund, die Suche bleibt offen.
    */
   const path = loc.pathname;
   const funcs = useMemo(() => {
-    const t = term.toLowerCase();
-    return flatItems(can, ctx)
-      .filter((f) => (t ? hay(f, ctx).includes(t) : f.item.start))
+    return rankItems(term, flatItems(can, ctx), { ctx, isOn: (f) => state(f.item, path).on })
       .map((f) => {
         const { item } = f;
         const st = state(item, path);
@@ -71,7 +84,7 @@ export default function CommandPalette({ onClose, ctx }) {
   // Ziele auf derselben Maske fragt die Maske selbst: die Rückgabe beim Öffnen des anderen Vertrags, die Theke ('/')
   // beim Kundenwechsel über den Deep-Link (SPEC §4.4) – sonst käme dieselbe Rückfrage zweimal.
   const go = async (path, state) => {
-    onClose();
+    onClose(true);
     const here = (path.startsWith('/rueckgabe') && loc.pathname === '/rueckgabe') || (/^\/(\?|$)/.test(path) && loc.pathname === '/')
       || path.split('?')[0] === loc.pathname; // z. B. „System › …“ in den Einstellungen: dort fragt der Bereichswechsel selbst
     if (!here && !(await canLeave())) return;
@@ -93,7 +106,7 @@ export default function CommandPalette({ onClose, ctx }) {
       // Menüeintrag: gesperrt → Grund, Suche bleibt offen; „Neuer Kunde“ → Neukunde-Dialog wie bisher hier in der Suche
       if (!g.on) return toast.info(g.reason);
       if (g.menu.id === 'neuerKunde') return setNewCust(newCustomerFrom(''));
-      onClose();
+      onClose(true);
       return run(g.menu, ctx);
     }
     if (g.expand) return s.expand(g.expand);
@@ -125,7 +138,7 @@ export default function CommandPalette({ onClose, ctx }) {
   };
 
   // „… als neuen Kunden anlegen“: Suche schließt, der Dialog bleibt; gespeichert → Verleih auf der Theke
-  if (newCust) return <CustomerModal open customer={newCust} onClose={onClose} onSaved={(c) => go(`/?customer=${c.id}`)} />;
+  if (newCust) return <CustomerModal open customer={newCust} onClose={() => onClose()} onSaved={(c) => go(`/?customer=${c.id}`)} />;
 
   return (
     <div className="palette" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

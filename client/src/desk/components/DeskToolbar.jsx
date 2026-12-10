@@ -81,24 +81,35 @@ function DropMenu({ name, icon: BtnIcon, title, items, acts, className, flip, on
   useEffect(() => {
     if (open) listRef.current?.querySelectorAll('[role="menuitem"]')[hi]?.focus();
   }, [open, hi]);
-  // außerhalb klicken schließt; Esc schließt und gibt den Fokus dem Knopf zurück
+  // außerhalb klicken schließt; Esc schließt und gibt den Fokus dem Knopf zurück. Alt (Menüleiste: Alt antippen bzw.
+  // Alt+Buchstabe) schließt sofort, ebenso Fokus außerhalb (z. B. Strg+K) – nie zwei Menüs gleichzeitig offen, und Esc
+  // gehört danach eindeutig der Menüleiste
   useEffect(() => {
     if (!open) return;
+    const wrap = wrapRef.current;
     const down = (e) => {
-      if (!wrapRef.current?.contains(e.target)) setOpen(false);
+      if (!wrap?.contains(e.target)) setOpen(false);
     };
     const key = (e) => {
-      if (e.key === 'Escape' && !document.querySelector('.modal-backdrop')) {
+      if (e.altKey && !e.ctrlKey) {
+        setOpen(false);
+        btnRef.current?.focus({ preventScroll: true });
+      } else if (e.key === 'Escape' && !document.querySelector('.modal-backdrop')) {
         e.stopPropagation();
         setOpen(false);
         btnRef.current?.focus();
       }
     };
+    const out = (e) => {
+      if (e.relatedTarget && !wrap?.contains(e.relatedTarget)) setOpen(false);
+    };
     window.addEventListener('mousedown', down);
     window.addEventListener('keydown', key, true);
+    wrap?.addEventListener('focusout', out);
     return () => {
       window.removeEventListener('mousedown', down);
       window.removeEventListener('keydown', key, true);
+      wrap?.removeEventListener('focusout', out);
     };
   }, [open]);
   const close = (back = true) => {

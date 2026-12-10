@@ -93,7 +93,7 @@ export const KACHELN = [
 ];
 
 const SYS = (id, label, sub, icon, bereich, role, kat = 'a', more = {}) => ({
-  id, label, sub, icon, to: `/einstellungen?bereich=${bereich}`, role, kat, words: `einstellungen stammdaten system ${more.words || ''}`.trim(), ...more
+  id, label, sub, icon, to: `/einstellungen?bereich=${bereich}`, role, kat, ...more, words: `einstellungen stammdaten system ${more.words || ''}`.trim()
 });
 
 /**
@@ -345,6 +345,43 @@ export const isTwoCol = (menu) => menu.groups.some((g) => g.col === 2) && (items
 /** flache Liste für die Befehlssuche: { item, menu, path: 'Verleih › Tauschen' } */
 export function flatItems(can, ctx) {
   return visibleMenus(can).flatMap((m) => itemsOf(m).map((item) => ({ item, menu: m, path: `${m.label} › ${textOf(item.label, ctx)}` })));
+}
+
+/** Suchtext eines Eintrags der flachen Liste: Text, Stichwörter (auch Begriffe der Vorlage wie „kassa“, „vls“) und Menüname */
+export const menuHay = ({ item, menu, path }, ctx) => `${textOf(item.label, ctx)} ${item.words || ''} ${menu.label} ${path}`.toLowerCase();
+
+/** Name ohne Auslassungspunkte („Stöcke …“ → „stöcke“) für den Vergleich */
+const plainName = (s) => String(s || '').replace(/\s*…\s*$/, '').trim().toLowerCase();
+
+/**
+ * Passung eines Eintrags zum Suchwort t (klein geschrieben), kleiner = besser:
+ * 0 Name oder Kurzname gleich · 1 Name/Kurzname beginnt damit · 2 ein Wort im Namen beginnt damit · 3 Name enthält es ·
+ * 4 nur Stichwort, Menüname oder Weg · -1 kein Treffer
+ */
+export function matchRank(t, f, ctx) {
+  const name = plainName(textOf(f.item.label, ctx));
+  const short = plainName(f.item.short);
+  if (name === t || short === t) return 0;
+  if (name.startsWith(t) || (short && short.startsWith(t))) return 1;
+  if (name.split(/[^\p{L}\p{N}]+/u).some((w) => w && w.startsWith(t))) return 2;
+  if (name.includes(t)) return 3;
+  return menuHay(f, ctx).includes(t) ? 4 : -1;
+}
+
+/**
+ * Befehlssuche (Strg+K): Einträge der flachen Liste zum Suchwort, nach Passung sortiert (matchRank); bei Gleichstand
+ * Masken (item.to) vor Aktionen, sonst Menü-Reihenfolge. Gesperrte Einträge (isOn(f) falsch) ganz ans Ende – so trifft
+ * Enter auf den ersten Treffer nie einen gesperrten. Ohne Suchwort: die kurze Startliste (start: true) in Menü-Reihenfolge.
+ */
+export function rankItems(term, list, { ctx, isOn = () => true } = {}) {
+  const t = String(term || '').trim().toLowerCase();
+  if (!t) return list.filter((f) => f.item.start);
+  return list
+    .map((f, i) => ({ f, i, r: matchRank(t, f, ctx) }))
+    .filter((x) => x.r >= 0)
+    .map((x) => ({ ...x, off: isOn(x.f) ? 0 : 1, nav: x.f.item.to ? 0 : 1 }))
+    .sort((a, b) => a.off - b.off || a.r - b.r || a.nav - b.nav || a.i - b.i)
+    .map((x) => x.f);
 }
 
 /** Eintrag zu einer Kennung (über alle Menüs, auch ausgeblendete) */

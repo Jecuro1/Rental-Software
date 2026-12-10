@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as lucide from 'lucide-react';
 import {
   MENUS, DRUCKEN, WERKZEUGE, KACHELN, MNEMONICS, THEKE_REASON, textOf, visibleMenus, itemsOf, isTwoCol, flatItems, findItem, menuForPath,
-  shortcutList, pageKeyItems, keyParts, menuPath, settingsSections
+  shortcutList, pageKeyItems, keyParts, menuPath, settingsSections, rankItems, matchRank
 } from '../src/lib/menu.js';
 import { ICONS } from '../src/components/menuIcons.js';
 
@@ -207,4 +207,42 @@ test('Einstellungs-Leiste folgt dem Menü „System“; jedes ?bereich= im Menü
     if (b) assert.ok(keys.includes(b), `Bereich ${b} fehlt in der Leiste`);
   }
   for (const it of secs.flatMap((g) => g.items)) assert.ok(it.label && it.sub && it.sub.length <= 27, `Untertitel zu lang oder leer: ${it.label}`);
+});
+
+test('Befehlssuche: Treffer nach Passung, Masken vor Aktionen, Gesperrte ans Ende (rankItems)', () => {
+  const ctx = { theme: 'light', overdue: 0 };
+  const list = flatItems(canAs('admin'), ctx);
+  // leere Theke: ohne Kunde/Vorgang sind Druck- und Theke-Aktionen gesperrt, Masken und Befehle frei
+  const leer = (f) => !f.item.run;
+  const first = (q, isOn) => rankItems(q, list, { ctx, isOn })[0]?.item.id;
+  for (const isOn of [undefined, leer]) {
+    assert.equal(first('rückgabe', isOn), 'rueckgabe');
+    assert.equal(first('Rückgabe ', isOn), 'rueckgabe');
+    assert.equal(first('kasse', isOn), 'kasse');
+    assert.equal(first('verleih', isOn), 'verleihe');
+    assert.equal(first('artikel', isOn), 'artikelliste');
+    assert.equal(first('kunden', isOn), 'kundenliste');
+  }
+  // Gesperrte nie vor Freien – Enter auf den ersten Treffer trifft nie einen gesperrten
+  for (const q of ['verleih', 'kasse', 'rechnung', 'drucken', 'kunde', 'stöcke']) {
+    const r = rankItems(q, list, { ctx, isOn: leer });
+    const firstOff = r.findIndex((f) => !leer(f));
+    if (firstOff >= 0) assert.ok(r.slice(firstOff).every((f) => !leer(f)), `${q}: Freier nach Gesperrtem`);
+  }
+  // Rangstufen
+  const f = (id) => list.find((x) => x.item.id === id);
+  assert.equal(matchRank('rückgabe', f('rueckgabe'), ctx), 0);
+  assert.equal(matchRank('stöcke', f('stoecke'), ctx), 0); // „Stöcke …“ ohne Auslassungspunkte
+  assert.equal(matchRank('verleih', f('verleihe'), ctx), 1);
+  assert.equal(matchRank('barcode', f('ohneBarcode'), ctx), 2);
+  assert.equal(matchRank('abschluss', f('kasse'), ctx), 3);
+  assert.equal(matchRank('rückgabe', f('zeitraum'), ctx), 4);
+  assert.equal(matchRank('gibtsnicht', f('zeitraum'), ctx), -1);
+  // „einstellungen“ findet alle Einträge des Menüs System (Stichwort aus SYS), der erste ist eine Maske
+  const sys = MENUS.find((m) => m.id === 'system').groups.flatMap((g) => g.items.map((it) => it.id));
+  const ein = rankItems('einstellungen', list, { ctx }).map((x) => x.item.id);
+  for (const id of sys) assert.ok(ein.includes(id), `einstellungen findet ${id} nicht`);
+  assert.equal(ein[0], 'firmendaten');
+  // ohne Suchwort: die Startliste in Menü-Reihenfolge
+  assert.deepEqual(rankItems('', list, { ctx }).map((x) => x.item.id), list.filter((x) => x.item.start).map((x) => x.item.id));
 });

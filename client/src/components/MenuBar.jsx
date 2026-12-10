@@ -16,7 +16,9 @@ import { ICONS } from './menuIcons.js';
  * Ausgeblendet (statt grau): Einträge, die auf der Maske grundsätzlich nicht gehen oder ohne Kunde/Vorgang keinen Bezug haben
  * (state(…).hide, lib/menuActions.jsx); Gruppen ohne Einträge entfallen, die Menütitel bleiben. Tasten stehen als Kappen (Keys).
  */
-const OVERLAY = '.modal-backdrop, .palette';
+/* Sperre der Menüleiste: Dialog, Suche, offenes Popover (Zeitraum, Benutzermenü …) oder offene Aufklappliste der
+   Werkzeugleiste („Drucken ▾“, „Mehr ▾“) – dann öffnet kein Menü zusätzlich, Esc bleibt beim Offenen */
+const OVERLAY = '.modal-backdrop, .palette, .popover, .dk-tb .mp';
 const blocked = () => !!document.querySelector(OVERLAY);
 
 /** Menütitel mit Zugriffsbuchstaben (unterstrichen, solange Alt gedrückt bzw. die Leiste per Tastatur aktiv ist) */
@@ -177,7 +179,7 @@ export default function MenuBar({ menus: all, ctx, path, here, badges = {}, subs
       const ch = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : null;
       if (e.altKey && !e.ctrlKey && !e.metaKey && ch) {
         const id = MNEMONICS[ch];
-        if (!id || !s.menus.some((m) => m.id === id) || blocked() || document.querySelector('.popover')) return;
+        if (!id || !s.menus.some((m) => m.id === id) || blocked()) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         s.openMenu(id, 'first');
@@ -275,7 +277,7 @@ export default function MenuBar({ menus: all, ctx, path, here, badges = {}, subs
       setAlt(false);
       const t = altTap.current;
       altTap.current = null;
-      if (t == null || Date.now() - t > 600 || blocked() || document.querySelector('.popover')) return;
+      if (t == null || Date.now() - t > 600 || blocked()) return;
       e.preventDefault();
       const s = S.current;
       if (s.open || s.bar) return s.closeAll(true);
