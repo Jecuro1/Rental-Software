@@ -12,18 +12,21 @@ import { fmtMoney, fmtTime, customerName } from '../../lib/format.js';
 import { toDate, isoDay, shortDay, since, useNow } from '../../lib/when.js';
 import { Segmented, Popover } from '../../components/ui.jsx';
 import { rowKeys } from '../../components/TodayRow.jsx';
+import { pendingSummaryText } from '../contracts.js';
+import NoteBand from './NoteBand.jsx';
 
 const OPEN_RES = ['open', 'confirmed'];
 
 /**
  * Einträge der Heute-Liste (rein): drafts (useDrafts), resv (/reservations bis morgen), open (/rentals?filter=open).
- * Ergebnis [{ key, type: 'draft'|'pickup'|'return', late, at, … }] in SPEC-Reihenfolge.
+ * Ergebnis [{ key, type: 'draft'|'pickup'|'return', late, at, … }] in SPEC-Reihenfolge. Entwürfe mit offenem Geld aus
+ * Rückgaben (§7.2) tragen owed = „Rückgabe offen: € x · Kaution € y“.
  */
 export function todayEntries({ drafts = [], resv = [], open = [], now = new Date() }) {
   const today = isoDay(now);
   const out = [];
   for (const d of drafts) {
-    out.push({ key: `d${d.id}`, type: 'draft', at: new Date(d.at), name: d.name, ref: d.reservation_no || '', what: `${d.items} Artikel`, persons: d.persons, id: d.id });
+    out.push({ key: `d${d.id}`, type: 'draft', at: new Date(d.at), name: d.name, ref: d.reservation_no || '', what: `${d.items} Artikel`, persons: d.persons, id: d.id, owed: pendingSummaryText(d.pending) });
   }
   const picks = [];
   for (const r of resv) {
@@ -43,7 +46,7 @@ export function todayEntries({ drafts = [], resv = [], open = [], now = new Date
   return [...out, ...picks, ...rets];
 }
 
-export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarcode, backTo }) {
+export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarcode, backTo, note, onNoteClose }) {
   const now = useNow();
   const [filter, setFilter] = useState('all');
   const { list: allDrafts, active } = useDrafts();
@@ -84,6 +87,18 @@ export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarc
       <div className="dk-gwrap scroll-fade fade-b">
         <p className="dk-today-lead"><ScanBarcode size={16} aria-hidden="true" /> Kundenkarte, Artikel oder Verleih scannen – oder Nachnamen tippen</p>
         <div className="dk-today-list" role="list" aria-label="Heute" onKeyDown={(e) => rowKeys(e, backTo)}>
+          {/* Spaltenkopf nur zum Lesen (kein listitem, für Vorlesehilfen ausgeblendet) */}
+          <div className="dk-thead" aria-hidden="true">
+            <span>Status</span>
+            <span>Zeit</span>
+            <span>Kunde</span>
+            <span>Vorgang</span>
+            <span>Geräte / Positionen</span>
+            <span className="dk-tp">Personen</span>
+            <span className="dk-tph">Telefon</span>
+            <span className="dk-to">Offen</span>
+            <span />
+          </div>
           {shown.map((r) => <TodayItem key={r.key} r={r} now={now} onResume={onResume} onPickup={onPickup} onReturn={onReturn} />)}
           {loaded && !shown.length && (
             <div className="dk-today-empty" role="listitem">
@@ -93,6 +108,7 @@ export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarc
           )}
         </div>
       </div>
+      <NoteBand note={note} onClose={onNoteClose} />
     </div>
   );
 }
@@ -104,16 +120,18 @@ function TodayItem({ r, now, onResume, onPickup, onReturn }) {
   const day = isoDay(r.at) !== isoDay(now);
   const time = r.type === 'draft' ? fmtTime(r.at) : `${day ? `${shortDay(r.at)} ` : ''}${fmtTime(r.at)}`;
   const ini = (r.name || '?').trim().charAt(0).toUpperCase();
+  // Spalte „Offen“: Saldo der Rückgabe, Anzahlung der Abholung, beim Entwurf das offene Geld aus Rückgaben (§7.2) – sonst „—“
+  const owed = r.open > 0.009 ? `${fmtMoney(r.open)} offen` : r.type === 'pickup' && r.prepaid > 0 ? `${fmtMoney(r.prepaid)} angez.` : '';
   return (
-    <div className="dk-trow" role="listitem" data-type={r.type} onClick={go} title={r.late && r.type === 'return' ? `überfällig seit ${since(r.at, now)}` : undefined}>
-      <span className="dk-st" data-st={pill[1]}>{pill[0]}</span>
+    <div className="dk-trow" role="listitem" data-type={r.type} data-owed={r.owed ? '' : undefined} onClick={go} title={r.late && r.type === 'return' ? `überfällig seit ${since(r.at, now)}` : r.owed || undefined}>
+      <span className="dk-tst"><span className="dk-st" data-st={pill[1]}>{pill[0]}</span></span>
       <span className="dk-tt">{time}</span>
       <span className="dk-tc"><span className="dk-ini">{ini}</span><b className="dk-ell">{r.name || '–'}</b></span>
       <span className="dk-tv">{r.ref || '–'}</span>
       <span className="dk-tw dk-ell">{r.what}</span>
       <span className="dk-tp">{r.type === 'draft' && r.persons > 1 ? `${r.persons} Personen` : ''}</span>
       <span className="dk-tph dk-ell">{r.phone || ''}</span>
-      <span className="dk-to">{r.open > 0.009 ? `${fmtMoney(r.open)} offen` : r.type === 'pickup' && r.prepaid > 0 ? `${fmtMoney(r.prepaid)} angez.` : ''}</span>
+      {r.owed ? <span className="dk-to dk-to-warn">{r.owed}</span> : <span className="dk-to">{owed || <span className="dk-none">—</span>}</span>}
       <span className="dk-ta">
         <button type="button" className="td-act dk-ab" onClick={(e) => { e.stopPropagation(); go(); }} aria-label={label} title={`${label}${r.ref ? ` – ${r.ref}` : ''}`}><Icon size={15} aria-hidden="true" /> {label}</button>
       </span>

@@ -135,3 +135,22 @@ test('Texte: Ergebniszeile, Rennen, Fall d, fremde Verträge eines Kunden', asyn
   assert.equal(foreignReturnText('1001', { ...r, items: [it(1, { returned_at: 'x' })] }), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: € 18,00');
   assert.deepEqual(foreignOf(new Map([[3, r], [4, { id: 4, customer_id: 5 }]]), 9), [3]);
 });
+
+test('Geparkt mit offenem Geld (§7.2): Kurzfassung und Zusatz „Rückgabe offen: € x · Kaution € y“, Teile nur ungleich 0', async () => {
+  const { pendingSummary, pendingSummaryText } = await import('../src/desk/contracts.js');
+  const back = [it(1, { returned_at: 'x' })];
+  const dep = { id: 10, contract_no: 'V-2026-000010', status: 'closed', balance: 0, deposit: 50.5, deposit_type: 'bar', deposit_returned: 0, items: back };
+  const due = { id: 11, contract_no: 'V-2026-000011', status: 'closed', balance: 18, deposit: 0, deposit_returned: 0, items: back };
+  const idCard = { id: 12, contract_no: 'V-2026-000012', status: 'closed', balance: 0, deposit: 0, deposit_type: 'ausweis', deposit_returned: 0, items: back };
+  assert.equal(pendingSummary([]), null);
+  assert.equal(pendingSummary(null), null);
+  assert.deepEqual(pendingSummary([dep]), { due: 0, credit: 0, deposit: 50.5 });
+  assert.equal(pendingSummaryText(pendingSummary([dep])), 'Rückgabe offen: Kaution € 50,50');
+  assert.equal(pendingSummaryText(pendingSummary([dep, due])), 'Rückgabe offen: € 18,00 · Kaution € 50,50');
+  assert.equal(pendingSummaryText(pendingSummary([due])), 'Rückgabe offen: € 18,00');
+  assert.equal(pendingSummaryText(pendingSummary([{ ...due, balance: -12 }])), 'Rückgabe offen: Guthaben € 12,00');
+  assert.match(pendingSummaryText(pendingSummary([idCard])), /^Rückgabe offen: .+ hinterlegt$/);
+  assert.equal(pendingSummaryText(null), '');
+  // erledigt (Kaution zurück, Saldo 0) → nichts
+  assert.equal(pendingSummary([{ ...dep, deposit_returned: 1 }]), null);
+});

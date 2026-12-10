@@ -5,6 +5,7 @@ import { useAuth } from './lib/auth.jsx';
 import { LiveProvider, useLiveStatus } from './lib/live.jsx';
 import { useApi, useHotkey } from './lib/hooks.js';
 import { useDrafts } from './lib/drafts.js';
+import { pendingSummaryText } from './desk/contracts.js';
 import { FKeyProvider } from './lib/fkeys.jsx';
 import { canLeave, hasLeaveGuard } from './lib/leaveGuard.js';
 import { ROLE_LABEL } from './lib/format.js';
@@ -107,6 +108,9 @@ function Shell() {
   const parked = drafts.filter((d) => d.id !== active);
   const showDrafts = parked.length > 0 && !(loc.pathname === '/' && !active);
   const one = parked.length === 1 ? parked[0] : null;
+  // offenes Geld aus Rückgaben im Stand beim Parken (SPEC §7.2) – wie in der Zeile „In Arbeit“ der Theke
+  const owedOne = one ? pendingSummaryText(one.pending) : '';
+  const owedN = parked.filter((x) => x.pending).length;
 
   return (
     <FKeyProvider globals={globals}>
@@ -140,7 +144,7 @@ function Shell() {
                 className="tb-draft"
                 aria-label={one ? `In Arbeit: ${one.name} – fortsetzen` : `In Arbeit: ${parked.length} Verleihe`}
                 onClick={() => go('/', { state: one ? { resume: one.id } : HOME })}
-                title={one ? `Verleih in Arbeit: ${one.name} · ${one.items} Artikel – fortsetzen` : `${parked.length} Verleihe in Arbeit – auf der Theke fortsetzen`}
+                title={one ? `Verleih in Arbeit: ${one.name} · ${one.items} Artikel${owedOne ? ` · ${owedOne}` : ''} – fortsetzen` : `${parked.length} Verleihe in Arbeit${owedN ? ` · bei ${owedN} ist Geld aus Rückgaben offen` : ''} – auf der Theke fortsetzen`}
               >
                 <i /> <span className="tb-draft-l">In Arbeit</span> <b>{one ? one.name : `${parked.length} Verleihe`}</b>
                 {one && <span className="tb-draft-n">{one.items}</span>}

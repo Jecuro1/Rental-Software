@@ -39,7 +39,7 @@ import { useOpenDevices } from '../desk/useOpenDevices.js';
 import { useLateSoonMany } from '../desk/useLateSoonMany.js';
 import { useModalScanBuffer, heldLine, heldTarget } from '../desk/useModalScanBuffer.js';
 import {
-  isOpen, openItems, allBack, balanceOf, depositOpen, openIndex, pendingList, pendingConfirm, leftBehindText, foreignLine, foreignOf,
+  isOpen, openItems, allBack, balanceOf, depositOpen, openIndex, pendingList, pendingSummary, pendingConfirm, leftBehindText, foreignLine, foreignOf,
   returnLine, mismatchText, foreignReturnText, itemLabel, ownerName
 } from '../desk/contracts.js';
 import { hasDeposit, depositType } from '../components/rental/leftOpen.js';
@@ -277,17 +277,21 @@ export default function Desk() {
     V.load(c, { restore, walkin: !!dRef.current.sRef.current.walkin });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [devKey]);
-  // Vorgang → Entwurf (s.desk): geparkte Vorgänge behalten berührte/erlassene/angeheftete Verträge (§7.2)
+  // Vorgang → Entwurf (s.desk): geparkte Vorgänge behalten berührte/erlassene/angeheftete Verträge (§7.2) und – für die
+  // Zeile „In Arbeit“ – das offene Geld aus Rückgaben (pending) im Stand dieses Augenblicks; jeder Weg zum Parken
+  // (Werkzeug, F2/Theke, Schließen → Parken, andere Maske) nimmt so den aktuellen Betrag mit
   useEffect(() => {
     const V = devRef.current;
     const D = dRef.current;
     const cid = D.sRef.current.customer?.id ?? null;
     if (!cid || V.sRef.current.customer?.id !== cid || V.sRef.current.loading) return;
     const snap = V.snapshot();
+    const owed = pendingSummary(pendingList(V.sRef.current));
+    if (owed) snap.pending = owed;
     if (JSON.stringify(D.sRef.current.desk || null) === JSON.stringify(snap)) return;
     D.set({ desk: snap });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dev.touched, dev.foreignTouched, dev.waived, dev.pinned, dev.returnedNow, dev.reissued, dev.loading]);
+  }, [dev.touched, dev.foreignTouched, dev.waived, dev.pinned, dev.returnedNow, dev.reissued, dev.loading, dev.contracts]);
   /** warten, bis die Altverträge des Kunden geladen sind (Fall b/c: erst laden, dann buchen) */
   const waitDev = async (id) => {
     for (let i = 0; i < 500; i++) {
@@ -884,6 +888,39 @@ export default function Desk() {
     return same;
   };
 
+  /**
+   * Reservierung nicht mehr offen (§4.2 R3, auch ?reservation=): abgeholt → Hinweis mit Verleih-Nr. und Knopf „Verleih laden“
+   * (Verleih über rental_id der Reservierung; fehlt er, ohne Nummer), storniert/nicht erschienen → Hinweis mit Status
+   */
+  const resClosed = async (r) => {
+    const no = r.reservation_no;
+    if (r.status !== 'picked_up') return bad(`Reservierung ${no} ist ${RES_STATE[r.status] || r.status}`);
+    let rental = null;
+    if (r.rental_id) {
+      try {
+        rental = await api.get(`/rentals/${r.rental_id}`);
+      } catch {
+        rental = null;
+      }
+    }
+    const text = `Reservierung ${no} wurde bereits abgeholt${rental ? ` (${rental.contract_no})` : ''}`;
+    beep(220, 200);
+    dRef.current.setNote({
+      tone: 'warn',
+      text,
+      action: rental
+        ? ['Verleih laden', () => enqueueJob(async () => {
+          dRef.current.setNote(null);
+          const same = await openContract(rental);
+          if (same == null) return;
+          say('ok', same ? `${rental.contract_no} · Kunde ist schon geladen` : `${rental.contract_no} · ${customerName(rental.customer || rental)} geladen`);
+          focusScan();
+        })]
+        : undefined
+    });
+    say('bad', text);
+  };
+
   const route = async ({ kind: k, code }, idx) => {
     const D = dRef.current;
     const sug = takeSuggest(); // jeder Scan verbraucht den Vorschlag nach Rückgabe
@@ -920,10 +957,7 @@ export default function Desk() {
         return say('bad', `Reservierung ${code} nicht gefunden`);
       }
       if (RES_OPEN.includes(r.status)) return takeOverReservation(r.id, null);
-      beep(220, 200);
-      const text = r.status === 'picked_up' ? `Reservierung ${code} wurde bereits abgeholt` : `Reservierung ${code} ist ${RES_STATE[r.status] || r.status}`;
-      D.setNote({ tone: 'warn', text });
-      return say('bad', text);
+      return resClosed(r);
     }
     if (k === 'article') {
       const a = await lookupBarcode(code);
@@ -1478,7 +1512,7 @@ export default function Desk() {
           notFound(e, 'Reservierung nicht gefunden');
         }
         if (r && RES_OPEN.includes(r.status)) await takeOverReservation(r.id, r);
-        else if (r) bad(r.status === 'picked_up' ? `Reservierung ${r.reservation_no} wurde bereits abgeholt` : `Reservierung ${r.reservation_no} ist ${RES_STATE[r.status] || r.status}`);
+        else if (r) await resClosed(r);
       }
       const vid = p.get('vertrag');
       if (vid) {
@@ -1826,6 +1860,11 @@ export default function Desk() {
           }}
           onWithoutBarcode={(cat) => openPicker(cat || '')}
           backTo={() => scanRef.current?.focus()}
+          note={d.note}
+          onNoteClose={() => {
+            d.setNote(null);
+            focusScan();
+          }}
         />
       ) : (
         <PositionsGrid

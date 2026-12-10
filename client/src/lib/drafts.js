@@ -24,7 +24,9 @@ function summary(e) {
     name: customer ? customerName(customer) : (e.s.cust?.isNew && customerName(e.s.cust.form)) || persons[0]?.name || 'Ohne Kunde',
     items,
     persons: persons.length,
-    reservation_no: reservation?.reservation_no || null
+    reservation_no: reservation?.reservation_no || null,
+    // offenes Geld aus Rückgaben im Stand beim Parken (§7.2, Desk schreibt s.desk.pending): { due, credit, deposit, doc? }
+    pending: e.s.desk?.pending || null
   };
 }
 
@@ -71,5 +73,5 @@ const subscribe = (fn) => {
   return () => subs.delete(fn);
 };
 
-/** { list: [{ id, name, items, persons, reservation_no, at, customer_id }], active } */
+/** { list: [{ id, name, items, persons, reservation_no, at, customer_id, pending }], active } */
 export const useDrafts = () => useSyncExternalStore(subscribe, () => snap);

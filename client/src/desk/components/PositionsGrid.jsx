@@ -8,7 +8,8 @@
  * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile); Vertragsköpfe sind wählbar.
  */
 import { useEffect, useRef, useState } from 'react';
-import { MoreHorizontal, ScanBarcode, X, TriangleAlert, Info, ChevronRight, PenLine } from 'lucide-react';
+import { MoreHorizontal, ScanBarcode, ChevronRight, PenLine } from 'lucide-react';
+import NoteBand from './NoteBand.jsx';
 import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, customerName } from '../../lib/format.js';
 import { shortDay, toDate } from '../../lib/when.js';
 import { dinOf, oddOf, readPrice, moveItem } from '../../lib/rental/model.js';
@@ -221,16 +222,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
           </div>
         </div>
       </div>
-      {note && (
-        <div className="dk-alerts">
-          <div className="dk-alert" data-tone={note.tone || 'info'} role="alert">
-            {note.tone === 'info' ? <Info size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
-            <span className="dk-alert-t">{note.text}</span>
-            {note.action && <button type="button" className="dk-alert-act" onClick={note.action[1]}>{note.action[0]}</button>}
-            <button type="button" className="dk-ib sm" title="Hinweis schließen" aria-label="Hinweis schließen" onClick={onNoteClose}><X size={15} /></button>
-          </div>
-        </div>
-      )}
+      <NoteBand note={note} onClose={onNoteClose} />
     </div>
   );
 }

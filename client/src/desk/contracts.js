@@ -105,6 +105,41 @@ export function pendingList({ contracts, touched, foreignTouched, skipCustomerId
   return out;
 }
 
+/**
+ * Kurzfassung des offenen Geldes für den geparkten Entwurf (§7.2, „Betrag aus dem Stand beim Parken“): list = pendingList(…).
+ * { due: Summe offener Salden, credit: Guthaben, deposit: Bar-Kautionen, doc?: „Ausweis hinterlegt“ } – null, wenn nichts offen.
+ */
+export function pendingSummary(list) {
+  if (!list?.length) return null;
+  let due = 0;
+  let credit = 0;
+  let deposit = 0;
+  let doc = null;
+  for (const r of list) {
+    const b = balanceOf(r);
+    if (b > 0.009) due += b;
+    else if (b < -0.009 && r.status !== 'cancelled') credit -= b;
+    if (!depositOpen(r)) continue;
+    if (Number(r.deposit) > 0) deposit += Number(r.deposit);
+    else doc ??= depositShort(r);
+  }
+  const p = { due: round2(due), credit: round2(credit), deposit: round2(deposit) };
+  if (doc) p.doc = doc;
+  return p.due > 0 || p.credit > 0 || p.deposit > 0 || p.doc ? p : null;
+}
+
+/** Zusatz der Zeile „In Arbeit“: „Rückgabe offen: € 18,00 · Kaution € 50,50“ – jeder Teil nur, wenn er nicht 0 ist */
+export function pendingSummaryText(p) {
+  if (!p) return '';
+  const parts = [
+    p.due > 0.009 && fmtMoney(p.due),
+    p.credit > 0.009 && `Guthaben ${fmtMoney(p.credit)}`,
+    p.deposit > 0.009 && `Kaution ${fmtMoney(p.deposit)}`,
+    p.doc
+  ].filter(Boolean);
+  return parts.length ? `Rückgabe offen: ${parts.join(' · ')}` : '';
+}
+
 /** Name des Kunden eines Vertrags (aus loadRental: r.customer, sonst Listenfelder) */
 export const ownerName = (r) => customerName(r?.customer || r) || 'Kunde';
 

@@ -2384,7 +2384,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-gbar .av-v b { font-size: var(--dk-fs-s); }
 .dk-today-lead { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 var(--dk-pad); font-size: var(--dk-fs-s); color: var(--muted); }
 .dk-today-lead svg { color: var(--faint); }
-.dk-today-list { --dk-today-cols: 120px 150px 220px 150px minmax(160px, 1fr) 80px 160px 140px 150px; }
+.dk-today-list { --dk-today-cols: 120px 150px 220px 150px minmax(160px, 1fr) 120px 160px 140px 150px; }
 .dk-trow {
   display: grid; grid-template-columns: var(--dk-today-cols); align-items: center; height: var(--dk-row);
   box-shadow: inset 0 1px 0 var(--line); cursor: pointer;
@@ -2406,8 +2406,27 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk .td-act.dk-ab:focus-visible svg { color: var(--on-accent); }
 .dk-today-empty { display: flex; align-items: center; gap: 12px; padding: 16px var(--dk-pad); color: var(--muted); font-size: var(--dk-fs-s); box-shadow: inset 0 1px 0 var(--line); }
 .dk-today-empty b { color: var(--text); margin-right: 6px; }
+/* Spaltenkopf der Heute-Liste (wie der Rasterkopf, klebt beim Rollen oben) */
+.dk-thead {
+  position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: var(--dk-today-cols); align-items: center;
+  height: var(--dk-th); background: var(--surface); box-shadow: inset 0 -1px 0 var(--line);
+  font-size: var(--dk-fs-xs); font-weight: 600; color: var(--muted);
+}
+.dk-thead > span { min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-thead > span:first-child { padding-left: var(--dk-pad); }
+.dk-thead .dk-to { font-weight: 600; }
+.dk-thead + .dk-trow, .dk-thead + .dk-today-empty { box-shadow: none; }
+/* Status-Pill in eigener Zelle: der Einzug gilt der Zelle, die Pill bleibt so breit wie ihr Text */
+.dk-tst { display: flex; align-items: center; }
+.dk-none { color: var(--faint); font-weight: 400; }
+/* Entwurf mit offenem Geld aus Rückgaben (§7.2): „Offen“ übernimmt die (beim Entwurf leere) Telefonspalte */
+.dk-to-warn { color: var(--warn); }
+.dk-trow[data-owed] { --dk-today-cols: 120px 150px 220px 150px minmax(120px, 1fr) 120px 0 minmax(300px, max-content) 150px; }
+.dk-trow[data-owed] .dk-tph { padding: 0; }
+.dk-gridcard:has(.dk-alerts) .dk-today-list { padding-bottom: 56px; }
 @container dkgrid (max-width: 1500px) {
   .dk-today-list { --dk-today-cols: 112px 136px 156px 152px minmax(120px, 1fr) 0 0 136px 124px; }
+  .dk-trow[data-owed] { --dk-today-cols: 112px 136px 156px 152px minmax(100px, 1fr) 0 0 minmax(136px, max-content) 124px; }
   .dk-tp, .dk-tph { padding: 0 !important; }
 }
 
