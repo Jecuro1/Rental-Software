@@ -99,10 +99,13 @@ export const badPct = (v) => {
   const n = parsePct(v);
   return !Number.isFinite(n) || n < 0 || n > 100;
 };
-/** Prozentwert deutsch für Texte („Rabatt 7,5 %“) */
 /** einheitlicher Hinweis bei unlesbarem oder unmöglichem Datum (z. B. 31.02.) */
 export const DATE_HINT = 'Datum prüfen (TT.MM.JJJJ)';
-export const fmtPct = (v) => String(Number(v) || 0).replace('.', ',');
+/** Prozentwert deutsch für Texte („Rabatt 7,5 %“: 7.5 → „7,5“); liest wie parsePct auch Getipptes mit Komma („12,5“), Unlesbares → „0“ */
+export const fmtPct = (v) => {
+  const n = parsePct(v);
+  return String(Number.isFinite(n) ? n : 0).replace('.', ',');
+};
 
 export const customerName = (c) => (c ? [c.first_name, c.last_name].filter(Boolean).join(' ') : '');
 

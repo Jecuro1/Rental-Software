@@ -11,7 +11,8 @@
  *   lateRest      Map id → rest|null (useLateSoonMany) – Warnzeile „Verspätung kommt bei Rückgabe dazu“ und payEarly-Rückfrage
  *   walkin        Laufkunde (§1.7: nur Karte/Bar, kein Kundenstamm)
  *   focusScan     Fokus zurück ins Scanfeld
- *   onDone        ({ customer, walkin, rentalId, contractNo, text }) nach vollem Erfolg – Schirm geht in den Leerzustand (G9),
+ *   onDone        ({ customer, walkin, rentalId, contractNo, text, foreignLeft }) nach vollem Erfolg (foreignLeft: fremde Verleihe
+ *                 mit offenem Geld, die mit dem Leeren aus dem Blick gehen – die Oberfläche meldet sie) – Schirm geht in den Leerzustand (G9),
  *                 die Oberfläche bietet „Wieder öffnen“ an
  *   onPartial     (bericht) bei Teilfehler statt des eigenen Neuladens – die Oberfläche lädt Kunde + Verträge (Schirm bleibt beim
  *                 Kunden, auch wenn der Entwurf schon gespeichert und geleert ist)
@@ -30,6 +31,7 @@ import {
   printTarget, logLine, resultText, openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, METHOD_KEY, STORED_METHODS,
   NOTHING, changedRows, carrySelection
 } from './checkout.js';
+import { pendingList, leftBehindText } from './contracts.js';
 
 const EPS = 0.009;
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -224,6 +226,8 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
     };
     const cash = cashMath(plan, sel);
     const l0 = live.current;
+    // fremde Verleihe (Fall d) vor dem Buchen merken: sobald der neue Verleih gespeichert ist, leert der Schirm die Geräte
+    const foreign0 = l0.devices?.sRef?.current?.foreignTouched;
     let who = l0.draft.s.customer || l0.cust?.loaded || null;
     try {
       /* 1. Vorprüfungen ohne Buchung */
@@ -241,6 +245,11 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
           const v = await (askOpenWanted || askWanted)(openWantedList(d1.s.persons, (p, i) => d1.nameOf?.(p) || p.name || `Person ${i + 1}`));
           if (!v) return abort();
           keepRest = v === 'keep';
+        }
+        // Laufkunde zahlt sofort (§1.7): nie ein Teilbetrag (der Rest bliebe unsichtbar auf dem anonymen Konto)
+        if (plan.walkin && (cash.later || cash.payNew < plan.newRental.toPay - EPS)) {
+          toast.error('Laufkunde zahlt sofort – bitte den vollen Betrag mit Karte oder Bar kassieren');
+          return abort();
         }
         if (cash.over > EPS) {
           const asCredit = await confirm({
@@ -468,10 +477,16 @@ export function useCheckout({ draft, devices, cust, lateRest, walkin = false, fo
         }),
         ...extra
       ].join(' · ');
-      if (!onDone) toast(text, 6000); // sonst zeigt die Oberfläche den Text (mit „Wieder öffnen“)
+      // Fremde Verleihe mit offenem Geld (Fall d, Q15: dort wird kassiert) gehen mit dem Leeren aus dem Blick – die Oberfläche
+      // meldet sie wie beim Schließen je Verleih (leftBehind, mit „Zu <Name> wechseln“)
+      const foreignLeft = pendingList({ foreignTouched: foreign0 });
+      if (!onDone) {
+        toast(text, 6000); // sonst zeigt die Oberfläche den Text (mit „Wieder öffnen“)
+        foreignLeft.forEach((r) => toast.warn(leftBehindText(r)));
+      }
       devs()?.clear();
       live.current.cust?.reset();
-      const result = { ok: true, customer, walkin: l0.walkin, rentalId: newId, contractNo, paidIds, text };
+      const result = { ok: true, customer, walkin: l0.walkin, rentalId: newId, contractNo, paidIds, text, foreignLeft };
       onDone?.(result);
       return result;
     } catch (e) {

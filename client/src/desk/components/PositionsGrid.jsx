@@ -9,7 +9,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, ScanBarcode, X, TriangleAlert, Info, ChevronRight, PenLine } from 'lucide-react';
-import { fmtMoney, fmtTime, fmtDin, fmtPct, customerName } from '../../lib/format.js';
+import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, customerName } from '../../lib/format.js';
 import { shortDay, toDate } from '../../lib/when.js';
 import { dinOf, oddOf, readPrice, moveItem } from '../../lib/rental/model.js';
 import { Popover, useToast } from '../../components/ui.jsx';
@@ -291,7 +291,7 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
       <span className="dk-td dk-c-beg" role="gridcell">{when(start)}</span>
       <span className="dk-td dk-c-end" role="gridcell">{when(end)}</span>
       <span className="dk-td r" role="gridcell">{days}</span>
-      <span className="dk-td r dk-mut" role="gridcell">{Number(pct) ? fmtPct(pct) : '–'}</span>
+      <span className="dk-td r dk-mut" role="gridcell">{parsePct(pct) ? fmtPct(pct) : '–'}</span>
       <span className="dk-td r" role="gridcell">
         <PriceEdit value={price} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />
       </span>

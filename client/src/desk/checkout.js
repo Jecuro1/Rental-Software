@@ -8,8 +8,8 @@
  *   { method: 'karte'|'bar'|'rechnung'|'later', old: { [id]: bool }, deposits: { [id]: 'back'|'keep' },
  *     depTouched: { [id]: true }, payNew: null|string, given: string, printContract: bool, printInvoice: bool }
  */
-import { fmtMoney, parseNum, round2 } from '../lib/format.js';
-import { listOf, isOpen, openItems, allBack, depositOpen, balanceOf } from './contracts.js';
+import { fmtMoney, parseNum, round2, customerName } from '../lib/format.js';
+import { listOf, isOpen, openItems, allBack, depositOpen, balanceOf, depositShort } from './contracts.js';
 
 /** Zahlart „Später“ (nichts kassieren) – wird nie an den Server geschickt (dort → 500) */
 export const LATER = 'later';
@@ -229,7 +229,7 @@ export const withDeposit = (plan, sel, id, value) =>
 /**
  * Beträge im Dialog (§6.2):
  *   zuZahlen   = (neuer Verleih ? payNew : 0) + Σ gewählte Altsalden (signiert; Guthaben mindert) – bei „Später“ 0
- *   payNew     = editierbar nur ohne gewählte Altzeile („Jetzt bezahlt“, null = folgt toPay), sonst toPay
+ *   payNew     = editierbar nur ohne gewählte Altzeile und nicht beim Laufkunden („Jetzt bezahlt“, null = folgt toPay), sonst toPay
  *   bar        = (Zahlart bar ? zuZahlen : 0) + Kaution neu (bar) − Σ Kaution zurück (bar)
  *   change     = Gegeben − bar (nur bei bar > 0 und eingetragenem „Gegeben“), payout = auszuzahlen bei bar < 0
  *   over       = payNew − toPay (> 0 → Rückfrage „Als Guthaben buchen“)
@@ -241,7 +241,8 @@ export function cashMath(plan, sel) {
   const chosen = plan.old.filter((o) => sel.old?.[o.id]);
   const oldPaid = later ? [] : chosen;
   const oldSum = round2(oldPaid.reduce((t, o) => t + o.balance, 0));
-  const payNewEditable = !!nr && !later && !chosen.length;
+  // Laufkunde zahlt sofort (§1.7): Betrag fest = toPay – kein Teilbetrag, kein Guthaben auf dem anonymen Konto
+  const payNewEditable = !!nr && !later && !chosen.length && !plan.walkin;
   const payNew = !nr || later ? 0 : payNewEditable && sel.payNew != null ? parseNum(sel.payNew) : nr.toPay;
   const over = nr && !later ? round2(payNew - nr.toPay) : 0;
   const zuZahlen = round2((nr ? payNew : 0) + oldSum);
@@ -264,6 +265,40 @@ export function offsetText(cash, method) {
   if (method !== 'bar' || !(cash.depositOut > 0) || !(cash.zuZahlen > EPS)) return '';
   return cash.bar < -EPS ? `verrechnet mit Kaution – auszahlen ${fmtMoney(-cash.bar)}` : `verrechnet mit Kaution – noch zu zahlen ${fmtMoney(cash.bar)}`;
 }
+
+/**
+ * Bar-Summe mit neuer Bar-Kaution (Anzeige über „Gegeben“, wie früher „Bar gesamt € x mit Kaution“): Knopf und „Zu zahlen“
+ * nennen nur den Verleihbetrag (§6.2), in die Lade kommt aber Betrag + Kaution. Bar: „Bar gesamt € 411,00 (zu zahlen
+ * € 361,00 + Kaution € 50,00)“; andere Zahlart: „Bar zu erhalten: Kaution € 50,00“. Leer ohne neue Bar-Kaution.
+ */
+export function cashTotalText(cash, method) {
+  if (!(cash?.depositIn > EPS) || method === LATER) return '';
+  if (method !== 'bar') return `Bar zu erhalten: Kaution ${fmtMoney(cash.depositIn)}`;
+  const parts = [`zu zahlen ${fmtMoney(cash.zuZahlen)}`, `Kaution ${fmtMoney(cash.depositIn)}`];
+  const out = cash.depositOut > EPS ? ` − Kaution zurück ${fmtMoney(cash.depositOut)}` : '';
+  return `Bar gesamt ${fmtMoney(cash.bar)} (${parts.join(' + ')}${out})`;
+}
+
+/**
+ * Zeile unter „Gegeben“ (§6.2 Rückgeld = Gegeben − barBewegung): genug gegeben → { label: 'Rückgeld', amount }, zu wenig →
+ * { label: 'Fehlt', amount: fehlender Betrag, short: true } (nur Hinweis, keine Sperre – „Gegeben“ ist eine Rechenhilfe),
+ * nichts eingetragen → { label: 'Rückgeld', amount: null }.
+ */
+export function changeInfo(cash) {
+  if (cash?.change == null) return { label: 'Rückgeld', amount: null, short: false };
+  if (cash.change < -EPS) return { label: 'Fehlt', amount: round2(-cash.change), short: true };
+  return { label: 'Rückgeld', amount: cash.change, short: false };
+}
+
+/**
+ * Infozeile im Kassieren-Panel je fremdem Verleih mit offenem Geld (Fall d, §3.1/Q15): „Fremder Verleih V-… (Anna Huber)
+ * € 182,00 offen – wird hier nicht kassiert“. list: pendingList({ foreignTouched }).
+ */
+export const foreignInfoText = (r) => {
+  const b = balanceOf(r);
+  const what = [b > EPS && `${fmtMoney(b)} offen`, b < -EPS && `Guthaben ${fmtMoney(-b)}`, depositOpen(r) && depositShort(r)].filter(Boolean).join(' · ');
+  return `Fremder Verleih ${r.contract_no} (${customerName(r?.customer || r) || 'anderer Kunde'}) ${what || 'offen'} – wird hier nicht kassiert`;
+};
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* §6.3 Ausführung                                                                                                   */

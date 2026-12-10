@@ -6,6 +6,7 @@ import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, fmtPct, fmtDin, fmtDate, fmtDateTime, customerName, articleLabel, numText, round2, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { Barcode, Button, Spinner } from '../components/ui.jsx';
+import { prepaidOf } from '../desk/contracts.js';
 import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
 
 const right = { textAlign: 'right' };
@@ -41,6 +42,7 @@ function Invoice({ r, s, first }) {
   const c = r.customer;
   const tax = Number(s.tax_rate) || 0;
   const pays = (r.payments || []).filter((p) => p.ref_type === 'rental');
+  const pre = prepaidOf(r);
   const person = Object.fromEntries((r.persons || []).map((p) => [p.id, p.name]));
   return (
     <div className={`doc${first ? '' : ' doc-next'}`}>
@@ -78,6 +80,7 @@ function Invoice({ r, s, first }) {
           {r.damage_fee > 0 && <tr><td>Schäden</td><td style={right}>{fmtMoney(r.damage_fee)}</td></tr>}
           <tr><td><b>Summe</b></td><td style={right}><b>{fmtMoney(r.total)}</b></td></tr>
           <tr><td>darin enthalten {fmtPct(tax)} % MwSt.</td><td style={right}>{fmtMoney(round2(r.total - r.total / (1 + tax / 100)))}</td></tr>
+          {pre > 0.009 && <tr><td>Anzahlung Reservierung</td><td style={right}>{fmtMoney(-pre)}</td></tr>}
           {pays.map((p) => (
             <tr key={p.id}><td>{p.amount < 0 ? 'Erstattet' : 'Bezahlt'} {fmtDateTime(p.created_at)} · {METHOD[p.method] || p.method}</td><td style={right}>{fmtMoney(-p.amount)}</td></tr>
           ))}
@@ -97,6 +100,7 @@ function Receipt({ r, s, first }) {
   const c = r.customer || {};
   const tax = Number(s.tax_rate) || 0;
   const pays = (r.payments || []).filter((p) => p.ref_type === 'rental');
+  const pre = prepaidOf(r);
   const its = shownItems(r);
   return (
     <div className={`doc${first ? '' : ' doc-next'}`}>
@@ -124,6 +128,7 @@ function Receipt({ r, s, first }) {
           {r.damage_fee > 0 && <tr><td>Schäden</td><td style={right}>{fmtMoney(r.damage_fee)}</td></tr>}
           <tr><td><b>Summe</b></td><td style={right}><b>{fmtMoney(r.total)}</b></td></tr>
           <tr><td>darin enthalten {fmtPct(tax)} % MwSt.</td><td style={right}>{fmtMoney(round2(r.total - r.total / (1 + tax / 100)))}</td></tr>
+          {pre > 0.009 && <tr><td>Anzahlung Reservierung</td><td style={right}>{fmtMoney(-pre)}</td></tr>}
           {pays.map((p) => (
             <tr key={p.id}><td>{p.amount < 0 ? 'Erstattet' : 'Bezahlt'} {fmtDateTime(p.created_at)} · {METHOD[p.method] || p.method}</td><td style={right}>{fmtMoney(-p.amount)}</td></tr>
           ))}

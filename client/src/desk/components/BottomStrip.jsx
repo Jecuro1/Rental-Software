@@ -76,11 +76,12 @@ function Big({ label, value, tone }) {
 
 /**
  * devices: offene Geräte (Altverträge active/partial), devTotal: alle Positionen dieser Verträge, devWhere: Vertragsnummer
- * bzw. „n Verträge“; alt: Saldo der angezeigten Altverträge (signiert), amount = alt + neu (< 0 → „Guthaben“);
+ * bzw. „n Verträge“; hasCustomer: Kunde geladen (ohne Kunde bleibt der Untertext von „Geräte offen“ leer);
+ * alt: Saldo der angezeigten Altverträge (signiert), amount = alt + neu (< 0 → „Guthaben“);
  * lateSoon: Verspätung bei Rückgabe jetzt (nur Zusatzzeile „≈ + …“, G7); depBack: „Kaution zurück: € 100,00 bar · 1 Ausweis“.
  * children: Modusleiste (Schaden/Tausch) – dockt oben an der Unterleiste an.
  */
-export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta, children }) {
+export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', hasCustomer = false, newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta, children }) {
   const credit = amount < -0.009;
   return (
     <div className="dk-bar dk-card">
@@ -98,7 +99,10 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         <div className="dk-bl"><span>Z-Wert · Sohle · Stock</span>{z.name ? <b className="dk-bl-who" title={z.name}>{firstName(z.name)}</b> : null}</div>
         <output className="dk-z" aria-label="Z-Wert / Sohle / Stock">
           {z.none ? (
-            <span className="dk-znote">kein Z-Wert nötig{z.cat ? <> · {z.cat}</> : null}</span>
+            <span className="dk-znote" title={z.cat ? `kein Z-Wert nötig · ${z.cat}` : 'kein Z-Wert nötig'}>
+              <span>kein Z-Wert nötig</span>
+              {z.cat ? <span className="dk-znote-cat">{z.cat}</span> : null}
+            </span>
           ) : (
             <>
               <span className="dk-zc"><b data-warn={z.dinWarn || undefined}>{z.din}</b><small>Z-Wert</small></span>
@@ -110,7 +114,7 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Geräte offen</span></div>
-        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub">{devTotal ? <>von {devTotal}{devWhere ? <><br />{devWhere}</> : null}</> : 'keine früheren Verleihe'}</span></div>
+        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub" title={!devTotal && hasCustomer ? 'Keine offenen Verleihe' : undefined}>{devTotal ? <>von {devTotal}{devWhere ? <><br />{devWhere}</> : null}</> : hasCustomer ? 'keine offenen' : ''}</span></div>
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Neu</span></div>

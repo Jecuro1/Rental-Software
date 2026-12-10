@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, forwardRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown } from 'lucide-react';
+import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown, CreditCard, Banknote, FileText, Clock } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS, moneyBlurText, numText } from '../lib/format.js';
 import CatIcon from './CatIcon.jsx';
@@ -726,8 +726,17 @@ export function Avatar({ name = '', color, size = 40 }) {
   );
 }
 
-/** Zahlart als ruhiger Segment-Umschalter (nur Text); disabled: { [wert]: Grund } sperrt einzelne Zahlarten (Grund als title) */
-export function PayMethodPicker({ value, onChange, withLater, disabled }) {
+const PAY_ICONS = { karte: CreditCard, bar: Banknote, rechnung: FileText, later: Clock };
+function PayIcon({ v }) {
+  const I = PAY_ICONS[v];
+  return I ? <I size={18} aria-hidden="true" /> : null;
+}
+
+/**
+ * Zahlart als ruhiger Segment-Umschalter (nur Text); disabled: { [wert]: Grund } sperrt einzelne Zahlarten (Grund als title).
+ * icons: Symbol über dem Wort (Kachelknöpfe im Kassieren-Panel, DESIGN §2.12) – der Name bleibt das Wort.
+ */
+export function PayMethodPicker({ value, onChange, withLater, disabled, icons = false }) {
   const opts = [['karte', 'Karte'], ['bar', 'Bar'], ['rechnung', 'Rechnung'], ...(withLater ? [['later', 'Später']] : [])];
   return (
     <div className="pay-methods" role="radiogroup" aria-label="Zahlart">
@@ -742,7 +751,7 @@ export function PayMethodPicker({ value, onChange, withLater, disabled }) {
           title={disabled?.[v] || undefined}
           onClick={() => onChange(v)}
         >
-          {l}
+          {icons ? <><PayIcon v={v} /><span>{l}</span></> : l}
         </button>
       ))}
     </div>

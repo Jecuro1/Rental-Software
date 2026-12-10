@@ -1278,6 +1278,16 @@ export default function Desk() {
         </span>,
         8000
       );
+      // fremde Verleihe mit offenem Geld (Fall d) gehen mit dem Leeren aus dem Blick – melden wie beim Schließen (§4.4 Punkt 1),
+      // mit „Zu <Name> wechseln“: kassiert wird dort (Q15)
+      for (const f of r.foreignLeft || []) {
+        toast.warn(
+          <span className="toast-line">
+            {leftBehindText(f)}
+            <button type="button" className="toast-act" onClick={() => switchTo(f.customer_id)}>{switchLabel(f)}</button>
+          </span>
+        );
+      }
       focusScan();
     },
     // Teilfehler: Schirm bleibt beim Kunden – Kunde (falls der Entwurf schon gespeichert und geleert ist) und Verträge neu laden
@@ -1849,6 +1859,7 @@ export default function Desk() {
         devices={devOpen}
         devTotal={devTotal}
         devWhere={devWhere}
+        hasCustomer={!!s.customer}
         newCount={items.length}
         newAmount={totals.toPay}
         alt={alt}
@@ -1899,7 +1910,7 @@ export default function Desk() {
           focusScan();
         }}
       />
-      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} walkin={!!s.walkin} onWaive={waiveInPanel} />
+      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} walkin={!!s.walkin} onWaive={waiveInPanel} onScan={buf.hold} foreign={co.dialog ? pendingList({ foreignTouched: dev.foreignTouched }) : []} />
       <Modal
         open={!!co.report}
         onClose={co.closeReport}

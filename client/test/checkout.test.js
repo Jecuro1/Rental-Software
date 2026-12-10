@@ -7,8 +7,11 @@ import assert from 'node:assert/strict';
 import {
   deskMoney, depositSummary, buildCheckout, depositDefault, resolveSelection, defaultMethod, initialSelection, withMethod, withOld, withDeposit,
   cashMath, offsetText, needsPrint, stepsFor, staleChanged, staleIds, planMatches, printTarget, logLine, resultText, LATER, NOTHING,
-  openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, changedRows, carrySelection, printHint
+  openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, changedRows, carrySelection, printHint,
+  cashTotalText, changeInfo, foreignInfoText
 } from '../src/desk/checkout.js';
+import { prepaidOf } from '../src/desk/contracts.js';
+import { fmtPct } from '../src/lib/format.js';
 import { rentalTotals } from '../src/lib/rental/money.js';
 import { newPerson } from '../src/lib/rental/model.js';
 
@@ -356,4 +359,48 @@ test('Druckhinweis im Kassieren-Fuß', () => {
   assert.equal(printHint(plan, { ...withMethod(plan, sel, LATER), printContract: false }), 'Nichts wird kassiert – Beträge bleiben am Verleih offen');
   const only = buildCheckout({ draft: draftOf([SS]) });
   assert.equal(printHint(only, { ...initialSelection(only), printContract: false }), 'Kein Druck');
+});
+
+test('Laufkunde zahlt sofort: „Jetzt bezahlt“ fest = toPay, kein Teilbetrag (§1.7)', () => {
+  const plan = buildCheckout({ contracts: [], draft: draftOf([SS]), walkin: true });
+  const sel = { ...initialSelection(plan), payNew: '1' };
+  const c = cashMath(plan, sel);
+  assert.equal(c.payNewEditable, false);
+  assert.equal(c.payNew, 61);
+  assert.equal(c.over, 0);
+  assert.deepEqual(stepsFor(plan, { ...sel, payNew: '0' }).find((s) => s.kind === 'rental'), { kind: 'rental', payment: { amount: 61, method: 'karte' } });
+});
+
+test('Bar-Summe mit neuer Bar-Kaution und „Fehlt“ bei zu wenig Gegeben (Anzeige, keine Sperre)', () => {
+  const plan = buildCheckout({ contracts: [], draft: draftOf([SS], { deposit: { amount: '50', type: 'bar' } }) });
+  const bar = withMethod(plan, initialSelection(plan), 'bar');
+  assert.equal(cashTotalText(cashMath(plan, bar), 'bar'), 'Bar gesamt € 111,00 (zu zahlen € 61,00 + Kaution € 50,00)');
+  const karte = withMethod(plan, bar, 'karte');
+  assert.equal(cashTotalText(cashMath(plan, karte), 'karte'), 'Bar zu erhalten: Kaution € 50,00');
+  const ohne = buildCheckout({ contracts: [], draft: draftOf([SS]) });
+  assert.equal(cashTotalText(cashMath(ohne, withMethod(ohne, initialSelection(ohne), 'bar')), 'bar'), '');
+  // zu wenig gegeben: Rückgeld negativ → „Fehlt“; genug → Rückgeld; nichts eingetragen → „–“
+  const short = cashMath(plan, { ...bar, given: '100' });
+  assert.equal(short.change, -11);
+  assert.deepEqual(changeInfo(short), { label: 'Fehlt', amount: 11, short: true });
+  assert.deepEqual(changeInfo(cashMath(plan, { ...bar, given: '120' })), { label: 'Rückgeld', amount: 9, short: false });
+  assert.deepEqual(changeInfo(cashMath(plan, bar)), { label: 'Rückgeld', amount: null, short: false });
+  // der Knopf nennt weiter nur den Verleihbetrag (§6.2)
+  assert.equal(cashMath(plan, bar).label, 'Kassieren € 61,00');
+});
+
+test('Fremder Verleih im Kassieren: nur Infozeile, nie im Plan (Q15)', () => {
+  const F = { id: 9, contract_no: 'V-2026-000009', customer_id: 1, status: 'closed', total: 182, paid: 0, balance: 182, deposit: 0, deposit_type: null, deposit_returned: 0, customer: { first_name: 'Anna', last_name: 'Huber' }, items: [] };
+  assert.equal(foreignInfoText(F), 'Fremder Verleih V-2026-000009 (Anna Huber) € 182,00 offen – wird hier nicht kassiert');
+  assert.equal(buildCheckout({ contracts: [], draft: draftOf([SS]) }).old.length, 0);
+});
+
+test('Druck: übernommene Reservierungs-Anzahlung = paid − Verleih-Zahlungen; Rabatt mit Komma', () => {
+  const r = { paid: 40, payments: [{ ref_type: 'rental', amount: 10 }, { ref_type: 'deposit', amount: 100 }] };
+  assert.equal(prepaidOf(r), 30);
+  assert.equal(prepaidOf({ paid: 10, payments: [{ ref_type: 'rental', amount: 10 }] }), 0);
+  assert.equal(fmtPct('12,5'), '12,5');
+  assert.equal(fmtPct(7.5), '7,5');
+  assert.equal(fmtPct('abc'), '0');
+  assert.equal(fmtPct(null), '0');
 });

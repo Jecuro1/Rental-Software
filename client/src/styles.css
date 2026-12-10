@@ -2413,13 +2413,14 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 
 /* ---------------- 4 Unterleiste ---------------- */
 .dk-bar {
-  display: grid; grid-template-columns: minmax(420px, 1fr) 230px 170px 150px 350px auto; align-items: stretch;
+  /* letzte Spalte fest (nicht auto): „Kassieren“ mit und ohne Betrag – Scanfeld, „Geräte offen“ und „Betrag offen“ stehen immer an derselben Stelle */
+  display: grid; grid-template-columns: minmax(420px, 1fr) 230px 170px 150px 350px 284px; align-items: stretch;
   height: var(--dk-bar-h); padding: 10px 12px 10px 16px; min-width: 0;
 }
 .dk-bx { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 0 20px; }
 .dk-bx + .dk-bx { box-shadow: inset 1px 0 0 var(--line); }
 .dk-bx:first-child { padding-left: 0; }
-.dk-bx-cta { padding-right: 0; justify-content: center; }
+.dk-bx-cta { padding-right: 0; justify-content: center; align-items: stretch; }
 .dk-bl { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; font-size: var(--dk-fs-xs); font-weight: 650; color: var(--muted); white-space: nowrap; }
 .dk-bl-who { color: var(--accent-ink); font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
 .dk-result { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--ok); font-weight: 500; }
@@ -2469,7 +2470,9 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-zc b { font: 700 22px/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
 .dk-zc b[data-warn] { color: var(--warn); }
 .dk-zc small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.dk-znote { align-self: center; font-size: var(--dk-fs-s); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-znote { align-self: center; display: flex; flex-direction: column; min-width: 0; font-size: var(--dk-fs-s); color: var(--muted); line-height: 1.3; }
+.dk-znote > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-znote-cat { font-size: var(--dk-fs-xs); color: var(--faint); }
 .dk-bv { display: flex; align-items: flex-end; gap: 10px; min-width: 0; height: 46px; }
 .dk-big { font: 700 34px/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
 .dk-big[data-tone='warn'] { color: var(--warn); }
@@ -2492,7 +2495,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 }
 .dk-cta:hover { background: var(--accent-fill-hover); }
 .dk-cta:focus-visible { box-shadow: var(--cta-shadow), 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
-.dk-cta-a { font-variant-numeric: tabular-nums; font-weight: 700; }
+.dk-cta-a { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dk-bx-cta .dk-cta { width: 100%; min-width: 0; justify-content: space-between; }
+.dk-bx-cta .dk-cta-a { flex: 1; text-align: right; }
+.dk-bx-cta .dk-cta kbd { flex: none; }
 .dk-cta kbd { background: rgb(255 255 255 / 20%); color: #fff; }
 .dk-cta[aria-disabled='true'] { background: var(--field); color: var(--placeholder); box-shadow: none; cursor: default; }
 .dk-cta[aria-disabled='true'] kbd { background: transparent; color: var(--placeholder); box-shadow: inset 0 0 0 1px var(--line-2); }
@@ -2545,14 +2551,34 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-co-total b { font: 700 40px/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; display: inline-flex; align-items: baseline; gap: 6px; }
 .dk-co-total b .dk-cur { font-size: 24px; }
 .dk-co-total b[data-zero] { color: var(--muted); }
-.dk-co-pay .pay-method { height: 46px; }
+/* Zahlart als 4 gleich breite Kachelknöpfe mit Symbol (DESIGN §2.12 Punkt 4): gewählt accent-soft + Ring */
+.dk-co-pay .pay-methods { gap: 8px; padding: 0; border-radius: 0; background: none; }
+.dk-co-pay .pay-method {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; border-radius: 11px;
+  background: var(--surface); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 15px;
+}
+.dk-co-pay .pay-method svg { flex: none; color: var(--muted); }
+.dk-co-pay .pay-method:hover:not(:disabled) { background: var(--field); color: var(--text); }
+.dk-co-pay .pay-method.active, .dk-co-pay .pay-method.active:hover { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.dk-co-pay .pay-method.active svg { color: var(--accent-ink); }
+.dk-co-pay .pay-method:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent), var(--ring); }
+.dk-co-addnote {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 28px; padding: 0 10px 0 8px; margin-left: 2px;
+  border-radius: 8px; color: var(--accent-ink); font-size: 13.5px; font-weight: 600;
+}
+.dk-co-addnote:hover { background: var(--accent-soft); }
+.dk-co-foreign .dk-co-tx > span { white-space: normal; color: var(--warn); font-weight: 550; }
+.dk-co-cashsum { font-size: 13.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.dk-co-given { display: grid; grid-template-columns: minmax(0, 1fr) 210px; align-items: stretch; gap: 12px; }
+.dk-co-given .dk-co-change { padding-top: 0; padding-bottom: 0; }
 .dk-co-f { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 14px; color: var(--text-2); }
 .dk-co-f .input { height: 42px; font-size: 16px; font-weight: 650; }
-.dk-co-quick { display: flex; gap: 6px; padding-left: 132px; }
+/* Schnellbeträge: nur ganze Knöpfe – was nicht in die Zeile passt, rutscht in eine verborgene zweite Zeile */
+.dk-co-quick { display: flex; flex-wrap: wrap; gap: 6px; height: 30px; overflow: hidden; padding-left: 132px; min-width: 0; }
 .dk-co-quick .btn { height: 30px; font-size: 13px; }
 .dk-co-change { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
 .dk-co-change b { font: 700 24px/1 var(--font-display); font-variant-numeric: tabular-nums; }
-.dk-co-change[data-bad] { background: var(--warn-soft); color: var(--warn); }
+.dk-co-change[data-bad] { background: var(--danger-soft); color: var(--danger); }
 .dk-co-change[data-tone='warn'] { background: var(--warn-soft); color: var(--warn); }
 .dk-co-offset { font-size: 13px; color: var(--muted); }
 .dk-co-offset.warn { color: var(--warn); font-weight: 550; }
@@ -2644,7 +2670,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-badges { display: flex; }
   .dk-gbar { height: 34px; }
   .dk-st { height: 20px; padding: 0 7px; }
-  .dk-bar { grid-template-columns: minmax(300px, 1fr) 190px 120px 104px 250px auto; padding: 7px 10px 7px 12px; }
+  .dk-bar { grid-template-columns: minmax(300px, 1fr) 190px 120px 104px 250px 262px; padding: 7px 10px 7px 12px; }
   .dk-bx { padding: 0 14px; }
   .dk-bl { height: 16px; }
   .dk-scan { height: 40px; }
@@ -2671,7 +2697,13 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-sheet .modal-body { padding: 4px 20px 12px; gap: 12px; }
   .dk-sheet .modal-foot { padding: 12px 20px 14px; }
   .dk-co-total b { font-size: 32px; }
-  .dk-co-pay .pay-method { height: 40px; }
+  .dk-co-pay .pay-method { height: 44px; font-size: 14px; gap: 6px; }
+  .dk-co-pay .pay-method svg { width: 16px; height: 16px; }
+  .dk-co-f { grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
+  .dk-co-f .input { height: 38px; }
+  .dk-co-quick { padding-left: 106px; }
+  .dk-co-given { grid-template-columns: minmax(0, 1fr) 176px; gap: 10px; }
+  .dk-co-cashsum { font-size: 13px; }
   .dk-sheet .dk-co-go { height: 46px; }
   .dk-co-sec { gap: 6px; }
   .dk-co-line { padding: 7px 10px; gap: 10px; }

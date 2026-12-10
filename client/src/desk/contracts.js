@@ -127,6 +127,14 @@ export const pendingConfirm = (list) => ({
 /** Warnhinweis nach „Trotzdem weiter“ (je Vertrag ein Toast) */
 export const leftBehindText = (r) => `${r.contract_no} (${ownerName(r)}): ${leaveParts(r).join(' · ')} – unter Verleihe › Unbezahlt`;
 
+/**
+ * Übernommene Reservierungs-Anzahlung eines Verleihs (Druck: Rechnung, Zahlungsbeleg). Bei der Übernahme rechnet der Server
+ * die Anzahlung in `paid` ein; die Zahlung selbst steht unter der Reservierung (ref_type 'reservation') und fehlt in
+ * `r.payments`. paid − Σ Verleih-Zahlungen = Anzahlung, damit Summe − Anzahlung − Zahlungen auf dem Papier den Saldo ergibt.
+ */
+export const prepaidOf = (r) =>
+  round2((Number(r?.paid) || 0) - (r?.payments || []).filter((p) => p.ref_type === 'rental').reduce((t, p) => t + (Number(p.amount) || 0), 0));
+
 /** Kaution kurz: „Kaution € 100,00 bar“ / „Ausweis hinterlegt“ */
 export const depositShort = (r) =>
   Number(r.deposit) > 0 ? `Kaution ${fmtMoney(r.deposit)}${r.deposit_type ? ` ${depositType(r).toLowerCase()}` : ''}` : `${depositType(r) || 'Kaution'} hinterlegt`;
