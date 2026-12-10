@@ -12,13 +12,32 @@ import { Kbd, Modal } from './ui.jsx';
  * here: 'verleih' (Theke '/') | 'rueckgabe' | 'listen' | null – der passende Abschnitt wird markiert.
  */
 
-/** eine Zeile: Tasten links, Bedeutung rechts; keys = ['Umschalt', 'Enter'] wird als Umschalt + Enter gezeigt */
+/** ['Leertaste', '/', 'Alt', '↓'] → Alternativen [['Leertaste'], ['Alt', '↓']] (Trenner „/“) */
+function altGroups(keys) {
+  const groups = [[]];
+  for (const k of keys) {
+    if (k === '/') groups.push([]);
+    else groups[groups.length - 1].push(k);
+  }
+  return groups.filter((g) => g.length);
+}
+
+/**
+ * eine Zeile: Tasten links, Bedeutung rechts; keys = ['Umschalt', 'Enter'] wird als Umschalt + Enter gezeigt,
+ * „/“ trennt Alternativen. Jede Kombination steht in einem eigenen nicht umbrechenden span – Umbruch nur am „/“.
+ */
 function K({ keys, children }) {
+  const groups = altGroups(keys);
   return (
     <div className="hk-row">
       <span className="hk-keys">
-        {keys.map((k, i) => (
-          <span key={i}>{i > 0 && k !== '/' && keys[i - 1] !== '/' && <i>+</i>}{k === '/' ? <i>/</i> : <Kbd>{k}</Kbd>}</span>
+        {groups.map((combo, gi) => (
+          <span key={gi}>
+            {combo.map((k, i) => (
+              <span key={i} className="hk-k">{i > 0 && <i>+</i>}<Kbd>{k}</Kbd></span>
+            ))}
+            {gi < groups.length - 1 && <i>/</i>}
+          </span>
         ))}
       </span>
       <span className="hk-txt">{children}</span>
@@ -83,7 +102,7 @@ export default function HelpDialog({ open, onClose, here = null }) {
             <div className="hk-mods">
               {masks.map((m) => <span key={m.id}><Kbd>{m.keys}</Kbd> {m.label}</span>)}
             </div>
-            <p className="hk-note">Theke (F2) führt zum leeren Schirm – ein angefangener Verleih wird geparkt („In Arbeit“).</p>
+            <p className="hk-note">Theke (F2) führt zum leeren Schirm – ein angefangener Verleih wird geparkt („In Arbeit“).</p>
             {other.map((m) => (
               <K key={m.id} keys={keyParts(m.keys)}>{m.id === 'suchen' ? 'Suche: Kunde, Verleih, Barcode oder Funktion' : m.label}</K>
             ))}

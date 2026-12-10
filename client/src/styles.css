@@ -812,7 +812,7 @@ input[type='radio'] { accent-color: var(--accent); }
 .pill.pick, .badge-pick { background: var(--pick-soft); color: var(--pick); }
 .pill.due, .badge-due { background: var(--due-soft); color: var(--due); }
 .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.cat-chip { display: inline-flex; align-items: center; gap: 9px; color: var(--text-2); white-space: nowrap; }
+.cat-chip { display: inline-flex; align-items: center; gap: 9px; color: var(--text-2); white-space: nowrap; vertical-align: middle; }
 .cat-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--faint)); flex: none; }
 /* Arbeitsmasken: graues Kategorie-Symbol statt Farbpunkt (wie Verleih und Rückgabe) – Farbe heißt dort nur Status */
 .cat-chip.with-ico { gap: 8px; }
@@ -1045,7 +1045,9 @@ b.c2-main { font-weight: 600; }
 .hk-note { margin: 0 0 4px; font-size: var(--fs-s); line-height: 1.4; color: var(--muted); }
 .hk-row { display: grid; grid-template-columns: 136px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 30px; padding: 1px 0; font-size: 14.5px; }
 .hk-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-.hk-keys > span { display: inline-flex; align-items: center; gap: 4px; }
+/* eine Kombination (z. B. Alt + ↓) bleibt zusammen – umbrechen nur am Trenner „/“ zwischen Alternativen */
+.hk-keys > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.hk-k { display: inline-flex; align-items: center; gap: 4px; }
 .hk-keys i { font-style: normal; font-size: var(--fs-xs); color: var(--muted); }
 .hk-txt { color: var(--text-2); line-height: 1.35; }
 .hk-word { font-size: 13.5px; font-weight: 650; color: var(--text); }
