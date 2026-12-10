@@ -10,7 +10,9 @@
  *   cmd     Programmbefehl der App (palette, help, theme, logout, newCustomer, download …)
  *   keys    nur Anzeige; scope 'global' (immer) oder 'page' (nur, wenn die aktuelle Seite die Aktion meldet)
  *   role    'manager' | 'admin' → ohne diese Rolle ausgeblendet
- *   hidden  Kategorie b, noch nicht gebaut (Schritt 5) – erscheint nirgends
+ *   hidden  noch nicht gebaut – erscheint nirgends (seit Schritt 5 ungenutzt)
+ *   submenu Untermenü: 'recentCustomers' (Menü), 'drucken'/'service' (Werkzeugleiste/Kacheln)
+ *   kasse   nur an der Kasse (Rechnungen) – nicht im „Drucken ▾“ des Einstellplatzes
  * Sichtbar heißt es immer „Verleih“, nie „Vertrag“ (Regel des Inhabers; Test prüft alle Texte).
  */
 
@@ -20,50 +22,60 @@ export const THEKE_REASON = 'Auf der Theke (F2)';
 /** Liste „Drucken“ – identisch im Menü „Datei“ und (ab Schritt 5) im Werkzeug „Drucken ▾“ (§7.1) */
 export const DRUCKEN = [
   { id: 'druck.verleihschein', label: 'Verleihschein', icon: 'Printer', run: 'druck.verleihschein', words: 'drucken vls lieferschein ausdruck', kat: 'a' },
-  { id: 'druck.beides', label: 'Verleihschein + Rechnung', icon: 'Files', run: 'druck.beides', words: 'drucken beides rechnung', kat: 'a' },
-  { id: 'druck.rechnung', label: 'Rechnung A4', icon: 'Receipt', run: 'druck.rechnung', words: 'drucken rg rechnung erstellen beleg', kat: 'a' },
-  { id: 'druck.bon', label: 'Rechnung Bon', sub: '80 mm', icon: 'ReceiptText', run: 'druck.bon', words: 'bon kassenbon rgb', kat: 'b', hidden: true },
+  { id: 'druck.beides', label: 'Verleihschein + Rechnung', icon: 'Files', run: 'druck.beides', words: 'drucken beides rechnung', kasse: true, kat: 'a' },
+  { id: 'druck.rechnung', label: 'Rechnung A4', icon: 'Receipt', run: 'druck.rechnung', words: 'drucken rg rechnung erstellen beleg', kasse: true, kat: 'a' },
+  { id: 'druck.bon', label: 'Rechnung Bon', sub: '80 mm', icon: 'ReceiptText', run: 'druck.bon', words: 'bon kassenbon rgb', kasse: true, kat: 'a' },
   { id: 'druck.duplikat', label: 'Duplikat', icon: 'Copy', run: 'druck.duplikat', words: 'kopie nachdruck letzte rechnung', kat: 'a' },
   {
     id: 'druck.unterschreiben', label: 'Verleihschein unterschreiben', sub: 'am Bildschirm', icon: 'Signature', run: 'druck.unterschreiben',
     words: 'unterschrift digital signatur', kat: 'a', offReason: 'In der Verleih-Ansicht (Verleihe › Verleih öffnen)'
   },
-  { id: 'druck.bindung', label: 'Verleihschein mit Bindungs-Text', icon: 'FileSignature', run: 'druck.bindung', words: 'zusatztext bindung', kat: 'b', hidden: true }
+  { id: 'druck.bindung', label: 'Verleihschein mit Bindungs-Text', icon: 'FileSignature', run: 'druck.bindung', words: 'zusatztext bindung', kat: 'a' }
 ];
 
-/** Werkzeugleiste der Theke je Rolle – feste Liste (§7.2, gebaut in Schritt 5) */
+/**
+ * „Drucken ▾“ der Werkzeugleiste je Arbeitsplatz-Rolle (§7.1): Einstellplatz ohne Rechnungen (kasse: true);
+ * mit Bondrucker steht „Rechnung Bon“ oben.
+ */
+export function druckenFor(role, bon) {
+  const list = role === 'einstellplatz' ? DRUCKEN.filter((it) => !it.kasse) : DRUCKEN;
+  if (!bon) return list;
+  const b = list.find((it) => it.id === 'druck.bon');
+  return b ? [b, ...list.filter((it) => it !== b)] : list;
+}
+
+/** Werkzeugleiste der Theke – feste Liste (§7.2); Auswahl und Reihenfolge je Rolle: lib/station.js TOOLS_DEFAULT */
 export const WERKZEUGE = [
-  { id: 'wz.drucken', label: 'Drucken', icon: 'Printer', submenu: 'drucken', kat: 'b' },
-  { id: 'wz.zeitraum', label: 'Zeitraum', icon: 'CalendarDays', run: 'theke.zeitraum', kat: 'a' },
-  { id: 'wz.rueckgabezeit', label: 'Rückgabezeit', icon: 'CalendarDays', run: 'theke.zeitraum', kat: 'a' },
-  { id: 'wz.kundeSuchen', label: 'Kunde suchen', icon: 'UserSearch', run: 'kunde.suchen', kat: 'a' },
-  { id: 'wz.neuerKunde', label: 'Neuer Kunde', icon: 'UserPlus', run: 'kunde.neu', kat: 'a' },
-  { id: 'wz.kundeSpeichern', label: 'Kunde speichern', icon: 'Save', run: 'kunde.speichern', kat: 'a' },
-  { id: 'wz.akte', label: 'Kundenakte öffnen', icon: 'FolderOpen', run: 'kunde.akte', kat: 'a' },
-  { id: 'wz.zurueck', label: 'Vorheriger Kunde', icon: 'History', run: 'kunde.zurueck', kat: 'b' },
-  { id: 'wz.vor', label: 'Nächster Kunde', icon: 'History', run: 'kunde.vor', kat: 'b' },
-  { id: 'wz.abschliessen', label: 'Kunde abschließen', icon: 'CircleX', run: 'vorgang.schliessen', kat: 'a' },
-  { id: 'wz.ohneBarcode', label: 'Ohne Barcode', icon: 'PackageSearch', run: 'theke.ohneBarcode', kat: 'a' },
-  { id: 'wz.person', label: 'Person hinzufügen', icon: 'UserPlus', run: 'theke.person', kat: 'a' },
-  { id: 'wz.tauschen', label: 'Tauschen', icon: 'ArrowLeftRight', run: 'verleih.tauschen', kat: 'a' },
-  { id: 'wz.schaden', label: 'Schaden', icon: 'TriangleAlert', run: 'verleih.schaden', kat: 'a' },
-  { id: 'wz.storno', label: 'Storno', icon: 'Ban', run: 'verleih.storno', kat: 'b' },
-  { id: 'wz.parken', label: 'Parken', icon: 'PauseCircle', run: 'vorgang.parken', kat: 'a' },
-  { id: 'wz.verwerfen', label: 'Verwerfen', icon: 'Trash2', run: 'vorgang.verwerfen', kat: 'a' },
-  { id: 'wz.etikett', label: 'Etikett Kunde', icon: 'Tags', run: 'kunde.etikett', kat: 'b' },
-  { id: 'wz.zwert', label: 'Z-Wert-Rechner', icon: 'Gauge', cmd: 'zwert', kat: 'b' },
-  { id: 'wz.benutzer', label: 'Benutzer wechseln', icon: 'LogOut', cmd: 'logout', kat: 'a' },
-  { id: 'wz.hilfe', label: 'Hilfe', icon: 'CircleHelp', cmd: 'help', kat: 'a' }
+  { id: 'wz.drucken', grp: 'druck', label: 'Drucken', icon: 'Printer', submenu: 'drucken', kat: 'a' },
+  { id: 'wz.zeitraum', grp: 'zeit', label: 'Zeitraum', icon: 'CalendarDays', run: 'theke.zeitraum', kat: 'a' },
+  { id: 'wz.rueckgabezeit', grp: 'zeit', label: 'Rückgabezeit', icon: 'Clock', run: 'theke.zeitraum', kat: 'a' },
+  { id: 'wz.kundeSuchen', grp: 'kunde', label: 'Kunde suchen', icon: 'UserSearch', run: 'kunde.suchen', kat: 'a' },
+  { id: 'wz.neuerKunde', grp: 'kunde', label: 'Neuer Kunde', icon: 'UserPlus', run: 'kunde.neu', kat: 'a' },
+  { id: 'wz.kundeSpeichern', grp: 'kunde', label: 'Kunde speichern', icon: 'Save', run: 'kunde.speichern', kat: 'a' },
+  { id: 'wz.akte', grp: 'kunde', label: 'Kundenakte öffnen', icon: 'FolderOpen', run: 'kunde.akte', kat: 'a' },
+  { id: 'wz.zurueck', grp: 'kunde', label: 'Vorheriger Kunde', icon: 'ChevronLeft', run: 'kunde.zurueck', kat: 'a' },
+  { id: 'wz.vor', grp: 'kunde', label: 'Nächster Kunde', icon: 'ChevronRight', run: 'kunde.vor', kat: 'a' },
+  { id: 'wz.abschliessen', grp: 'kunde', label: 'Kunde abschließen', icon: 'CircleX', run: 'vorgang.schliessen', kat: 'a' },
+  { id: 'wz.ohneBarcode', grp: 'artikel', label: 'Ohne Barcode', icon: 'PackageSearch', run: 'theke.ohneBarcode', kat: 'a' },
+  { id: 'wz.person', grp: 'artikel', label: 'Person hinzufügen', icon: 'UserPlus', run: 'theke.person', kat: 'a' },
+  { id: 'wz.tauschen', grp: 'artikel', label: 'Tauschen', icon: 'ArrowLeftRight', run: 'verleih.tauschen', kat: 'a' },
+  { id: 'wz.schaden', grp: 'artikel', label: 'Schaden', icon: 'TriangleAlert', run: 'verleih.schaden', kat: 'a' },
+  { id: 'wz.storno', grp: 'artikel', label: 'Storno', icon: 'Ban', run: 'verleih.storno', kat: 'a' },
+  { id: 'wz.parken', grp: 'vorgang', label: 'Parken', icon: 'PauseCircle', run: 'vorgang.parken', kat: 'a' },
+  { id: 'wz.verwerfen', grp: 'vorgang', label: 'Verwerfen', icon: 'Trash2', run: 'vorgang.verwerfen', kat: 'a' },
+  { id: 'wz.etikett', grp: 'extra', label: 'Etikett Kunde', icon: 'Tags', run: 'kunde.etikett', kat: 'a' },
+  { id: 'wz.zwert', grp: 'extra', label: 'Z-Wert-Rechner', icon: 'Gauge', cmd: 'zwert', kat: 'a' },
+  { id: 'wz.benutzer', grp: 'extra', label: 'Benutzer wechseln', icon: 'LogOut', cmd: 'logout', kat: 'a' },
+  { id: 'wz.hilfe', grp: 'extra', label: 'Hilfe', icon: 'CircleHelp', cmd: 'help', kat: 'a' }
 ];
 
-/** Schnellknöpfe (Kacheln) – feste Liste (§7.3, Auswahl je Rolle in Schritt 5) */
+/** Schnellknöpfe (Kacheln) – feste Liste (§7.3); Auswahl je Rolle: lib/station.js TILES_DEFAULT, „Ansicht anpassen“ */
 export const KACHELN = [
   { id: 'k.reservierungen', label: 'Reservierungen', icon: 'CalendarCheck', run: 'reservierung.uebernehmen', kat: 'a' },
   { id: 'k.rueckgaben', label: 'Rückgaben heute', icon: 'Undo2', run: 'theke.rueckgabenHeute', kat: 'a' },
   { id: 'k.alleZurueck', label: 'Alle zurück', icon: 'CheckCheck', run: 'rueckgabe.alle', kat: 'a' },
-  { id: 'k.service', label: 'Service', icon: 'Wrench', submenu: 'service', kat: 'b' },
+  { id: 'k.service', label: 'Service', icon: 'Wrench', submenu: 'service', kat: 'a' },
   { id: 'k.stoecke', label: 'Stöcke', icon: 'Ruler', run: 'theke.stoecke', kat: 'a' },
-  { id: 'k.stoeckeGratis', label: 'Stöcke gratis', icon: 'Ruler', run: 'theke.stoeckeGratis', kat: 'b' },
   { id: 'k.ohneBarcode', label: 'Ohne Barcode', icon: 'PackageSearch', run: 'theke.ohneBarcode', kat: 'a' },
   { id: 'k.person', label: 'Person hinzufügen', icon: 'UserPlus', run: 'theke.person', kat: 'a' },
   { id: 'k.tauschen', label: 'Tauschen', icon: 'ArrowLeftRight', run: 'verleih.tauschen', kat: 'a' },
@@ -73,8 +85,8 @@ export const KACHELN = [
   { id: 'k.preis', label: 'Manuelle Preisvergabe', icon: 'PenLine', run: 'kasse.preis', kat: 'a' },
   { id: 'k.guthaben', label: 'Guthaben auszahlen', icon: 'HandCoins', run: 'kasse.guthaben', kat: 'a' },
   { id: 'k.analyse', label: 'Analyse', icon: 'LineChart', run: 'kunde.analyse', kat: 'a' },
-  { id: 'k.bindung', label: 'Bindungs-Text', icon: 'FileSignature', run: 'druck.bindung', kat: 'b' },
-  { id: 'k.zwert', label: 'Z-Wert-Rechner', icon: 'Gauge', cmd: 'zwert', kat: 'b' }
+  { id: 'k.bindung', label: 'Bindungs-Text', icon: 'FileSignature', run: 'druck.bindung', kat: 'a' },
+  { id: 'k.zwert', label: 'Z-Wert-Rechner', icon: 'Gauge', cmd: 'zwert', kat: 'a' }
 ];
 
 const SYS = (id, label, sub, icon, bereich, role, kat = 'a', more = {}) => ({
@@ -89,7 +101,7 @@ export const MENUS = [
   {
     id: 'datei', label: 'Datei', mn: 't', groups: [
       { group: 'Drucken', items: DRUCKEN },
-      { group: 'Nachdruck', items: [{ id: 'reprint', label: 'Beleg nachdrucken …', sub: 'letzte Verleihe', icon: 'History', cmd: 'reprint', words: 'letzte rechnung kassa nachdruck kopie', kat: 'b', hidden: true }] },
+      { group: 'Nachdruck', items: [{ id: 'reprint', label: 'Beleg nachdrucken …', sub: 'letzte Verleihe', icon: 'History', cmd: 'reprint', words: 'letzte rechnung kassa nachdruck kopie', kat: 'a' }] },
       {
         group: 'Arbeitsplatz', items: [
           { id: 'theme', label: (ctx) => (ctx?.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'), icon: (ctx) => (ctx?.theme === 'dark' ? 'Sun' : 'Moon'), cmd: 'theme', words: 'farbe hell dunkel nacht darstellung ansicht', kat: 'a' },
@@ -143,7 +155,7 @@ export const MENUS = [
           { id: 'neuerKunde', label: 'Neuer Kunde', icon: 'UserPlus', run: 'kunde.neu', else: { cmd: 'newCustomer' }, start: true, words: 'kunde anlegen neu', kat: 'a' },
           { id: 'kundeSpeichern', label: 'Kunde speichern', icon: 'Save', run: 'kunde.speichern', keys: 'Strg+S', scope: 'page', words: 'speichern anlegen', kat: 'a' },
           { id: 'kundeAbschliessen', label: 'Kunde abschließen', sub: 'nächster Kunde', icon: 'CircleX', run: 'vorgang.schliessen', keys: 'F12', scope: 'page', words: 'kunde beenden schließen fertig', kat: 'a' },
-          { id: 'zuletzt', label: 'Zuletzt bediente Kunden', icon: 'History', submenu: 'recentCustomers', words: 'kunde zurück vor verlauf', kat: 'b', hidden: true }
+          { id: 'zuletzt', label: 'Zuletzt bediente Kunden', icon: 'History', submenu: 'recentCustomers', words: 'kunde zurück vor verlauf', kat: 'a' }
         ]
       },
       {
@@ -153,7 +165,7 @@ export const MENUS = [
           { id: 'kundenliste', label: 'Kundenliste', short: 'Kunden', icon: 'Users', to: '/kunden', keys: 'F4', scope: 'global', help: true, start: true, words: 'kunden kundensuche kundenakte', kat: 'a' }
         ]
       },
-      { group: 'Bindung', items: [{ id: 'zwert', label: 'Z-Wert-Rechner …', icon: 'Gauge', cmd: 'zwert', words: 'iso 13993 din bindung einstellen', kat: 'b', hidden: true }] }
+      { group: 'Bindung', items: [{ id: 'zwert', label: 'Z-Wert-Rechner …', icon: 'Gauge', cmd: 'zwert', words: 'iso 13993 din bindung einstellen', kat: 'a' }] }
     ]
   },
   {
@@ -186,7 +198,7 @@ export const MENUS = [
         group: 'Stammdaten', items: [
           { id: 'kategorien', label: 'Kategorien', icon: 'Tag', to: '/einstellungen?bereich=categories', role: 'manager', words: 'verleihgruppe gerätearten stammdaten', kat: 'a' },
           { id: 'preislisten', label: 'Preislisten', icon: 'BadgePercent', to: '/einstellungen?bereich=prices', role: 'manager', words: 'preise staffel saison stammdaten', kat: 'a' },
-          { id: 'leistungen', label: 'Leistungen', sub: 'Service-Preise', icon: 'ClipboardList', to: '/einstellungen?bereich=services', role: 'manager', words: 'servicearten service werkstatt', kat: 'b', hidden: true }
+          { id: 'leistungen', label: 'Leistungen', sub: 'Service-Preise', icon: 'ClipboardList', to: '/einstellungen?bereich=services', role: 'manager', words: 'servicearten service werkstatt preise', kat: 'a' }
         ]
       }
     ]
@@ -216,7 +228,7 @@ export const MENUS = [
       {
         group: 'Auswertungen', items: [
           { id: 'statistik', label: 'Statistik', short: 'Statistik', icon: 'BarChart3', to: '/auswertungen', role: 'manager', start: true, words: 'auswertung umsatz umsatzliste zahlungsliste', kat: 'a' },
-          { id: 'offeneBetraege', label: 'Offene Beträge', sub: 'Kundenkonten', icon: 'CircleDollarSign', to: '/vertraege?filter=unpaid', words: 'kundenkonto offen unbezahlt', kat: 'b', hidden: true }
+          { id: 'offeneBetraege', label: 'Offene Beträge', sub: 'Kundenkonten', icon: 'CircleDollarSign', to: '/vertraege?filter=unpaid', words: 'kundenkonto offen unbezahlt zahlung offene rechnungen', kat: 'a' }
         ]
       },
       {
@@ -234,16 +246,16 @@ export const MENUS = [
         group: 'Laden', col: 1, items: [
           SYS('firmendaten', 'Firmendaten', 'Name, Adresse, UID', 'Building2', 'company', 'admin', 'a', { words: 'firma mandant adresse' }),
           SYS('verleihregeln', 'Verleihregeln', 'Rückgabezeit, Kulanz, Bruchschutz', 'Settings2', 'rules', 'admin', 'a', { words: 'rückgabe bis kulanz bruchschutz mwst ust laufkunde' }),
-          SYS('theke-einstellungen', 'Theke & Warnungen', null, 'SlidersHorizontal', 'desk', 'admin', 'b', { hidden: true }),
-          SYS('texte', 'Texte auf Ausdrucken', 'Verleihbedingungen', 'ScrollText', 'texts', 'admin', 'a', { words: 'verleihbedingungen agb zusatztext formular' }),
-          SYS('zahlungsarten', 'Zahlungsarten', null, 'Coins', 'payments', 'admin', 'b', { hidden: true })
+          SYS('theke-einstellungen', 'Theke & Warnungen', 'Pflichtfelder, Hinweise, Vorgaben', 'SlidersHorizontal', 'desk', 'admin', 'a', { words: 'grundmaske verleihverhalten pflichtfelder warnung bruchschutz feststelltaste' }),
+          SYS('texte', 'Texte auf Ausdrucken', 'Bedingungen, Fußtext, Bindungs-Text', 'ScrollText', 'texts', 'admin', 'a', { words: 'verleihbedingungen agb zusatztext formular fußtext bindung' }),
+          SYS('zahlungsarten', 'Zahlungsarten', 'aktiv und Reihenfolge', 'Coins', 'payments', 'admin', 'a', { words: 'bar karte rechnung gutschein online kreditverkauf' })
         ]
       },
       {
         group: 'Arbeitsplatz', col: 1, items: [
-          SYS('arbeitsplatz', 'Dieser Arbeitsplatz', 'Name des PCs', 'Monitor', 'station', undefined, 'a', { words: 'arbeitsplatz pc kasse name station' }),
-          SYS('ansicht', 'Ansicht anpassen', 'Werkzeugleiste, Schnellknöpfe, Spalten', 'LayoutGrid', 'view', 'manager', 'b', { hidden: true }),
-          SYS('darstellung', 'Darstellung', 'Hell/Dunkel, Akzentfarbe', 'Palette', 'look', undefined, 'b', { hidden: true })
+          SYS('arbeitsplatz', 'Dieser Arbeitsplatz', 'Rolle, Start, Töne, Drucker', 'Monitor', 'station', undefined, 'a', { words: 'arbeitsplatz pc kasse name station rolle einstellplatz töne sound bondrucker timer abmelden' }),
+          SYS('ansicht', 'Ansicht anpassen', 'Werkzeugleiste, Schnellknöpfe', 'LayoutGrid', 'view', 'manager', 'a', { words: 'layout toolbar quickbar kacheln schnellknöpfe werkzeugleiste' }),
+          SYS('darstellung', 'Darstellung', 'Hell/Dunkel, Akzentfarbe', 'Palette', 'look', undefined, 'a', { words: 'farbe farbeinstellungen akzent hell dunkel' })
         ]
       },
       {
@@ -266,7 +278,7 @@ export const MENUS = [
         group: 'Hilfe', items: [
           { id: 'hilfe', label: 'Hilfe & Tastenkürzel', short: 'Hilfe', icon: 'CircleHelp', cmd: 'help', keys: 'F1', scope: 'global', help: true, words: 'hilfe tasten kürzel handbuch', kat: 'a' },
           { id: 'suchen', label: 'Suchen', sub: 'Kunde, Verleih, Artikel, Befehl', icon: 'Search', cmd: 'palette', keys: 'Strg+K', scope: 'global', help: true, words: 'suche rechnungssuche kundensuche befehl', kat: 'a' },
-          { id: 'ueber', label: 'Über AlpinRent', sub: 'Version, Verbindung, Sicherung', icon: 'Info', cmd: 'about', words: 'info version health check', kat: 'b', hidden: true }
+          { id: 'ueber', label: 'Über AlpinRent', sub: 'Version, Verbindung, Sicherung', icon: 'Info', cmd: 'about', words: 'info version health check', kat: 'a' }
         ]
       }
     ]

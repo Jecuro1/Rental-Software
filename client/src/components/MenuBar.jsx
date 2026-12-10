@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MNEMONICS, itemsOf, isTwoCol, textOf } from '../lib/menu.js';
 import { useMenuRunner } from '../lib/menuActions.jsx';
+import { ChevronRight } from 'lucide-react';
 import { useToast } from './ui.jsx';
 import { ICONS } from './menuIcons.js';
 
@@ -10,6 +11,8 @@ import { ICONS } from './menuIcons.js';
  * Bedienung: Klick/Überfahren · Alt antippen = Leiste · Alt+Buchstabe = Menü · ←/→ Menü · ↑/↓ Eintrag · Pos1/Ende ·
  * Enter/Leertaste · Esc (Menü → Leiste → zurück) · Tab schließt. Druckbare Zeichen (Scanner!) schließen das Menü und gehen
  * weiter ins Scanfeld; F-Tasten und Strg-Kürzel schließen und wirken wie gewohnt.
+ * Untermenü (MENUE-SPEC §3.1, nur „Zuletzt bediente Kunden“): öffnet bei Überfahren nach 150 ms, per Klick, → oder Enter;
+ * ← bzw. Esc schließt es wieder. subs: { [submenu]: { items: [{ id, label, sub }], empty, pick(entry) } }.
  */
 const OVERLAY = '.modal-backdrop, .palette';
 const blocked = () => !!document.querySelector(OVERLAY);
@@ -21,7 +24,7 @@ function TitleText({ label, mn }) {
   return <>{label.slice(0, i)}<span className="mb-u">{label[i]}</span>{label.slice(i + 1)}</>;
 }
 
-export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
+export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {} }) {
   const toast = useToast();
   const { state, run, fire } = useMenuRunner();
   const pathRef = useRef(path);
@@ -32,6 +35,8 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
   const [hi, setHi] = useState(-1); // markierter Eintrag im offenen Menü
   const [alt, setAlt] = useState(false);
   const [flip, setFlip] = useState(false);
+  const [sub, setSub] = useState(null); // offenes Untermenü: { idx, hi }
+  const subTimer = useRef(null);
   const viaMouse = useRef(false);
   const before = useRef(null); // Fokus vor dem Öffnen
   const altTap = useRef(null);
@@ -54,7 +59,9 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
   }, [fire]);
 
   const closeAll = useCallback((back) => {
+    clearTimeout(subTimer.current);
     setOpen(null);
+    setSub(null);
     setBar(false);
     setHi(-1);
     setAlt(false);
@@ -70,6 +77,8 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
     remember();
     viaMouse.current = mouse;
     const list = listOf(id);
+    clearTimeout(subTimer.current);
+    setSub(null);
     setOpen(id);
     setBar(true);
     setCur(menuIdx(id));
@@ -81,9 +90,10 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
     if (!bar) return;
     const r = root.current;
     if (!r) return;
-    const el = open && hi >= 0 ? r.querySelector(`[data-mi="${hi}"]`) : r.querySelector(`[data-mt="${cur}"]`);
+    const el = open && sub && sub.hi >= 0 ? r.querySelector(`[data-si="${sub.hi}"]`)
+      : open && hi >= 0 ? r.querySelector(`[data-mi="${hi}"]`) : r.querySelector(`[data-mt="${cur}"]`);
     if (el && document.activeElement !== el) el.focus({ preventScroll: true });
-  }, [bar, open, hi, cur]);
+  }, [bar, open, hi, cur, sub]);
 
   // Panel am rechten Rand spiegeln
   useLayoutEffect(() => {
@@ -94,9 +104,14 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
   }, [open]);
 
   /** Eintrag ausführen: Menü schließt sofort, dann die Aktion; danach Fokus zurück, wenn die Aktion ihn nicht selbst setzt */
-  const activate = (item, st) => {
+  const activate = (item, st, idx) => {
     if (!st.on) {
       toast.info(st.reason);
+      return;
+    }
+    if (item.submenu) {
+      clearTimeout(subTimer.current);
+      setSub({ idx, hi: (subs[item.submenu]?.items || []).length ? 0 : -1 });
       return;
     }
     closeAll(false);
@@ -108,9 +123,20 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
     }, 0);
   };
 
+  /** Eintrag des Untermenüs wählen: alles schließt, dann die Aktion (z. B. Kunde laden über den Deep-Link) */
+  const pickSub = (parent, entry) => {
+    closeAll(false);
+    subs[parent.submenu]?.pick?.(entry);
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body || root.current?.contains(a)) restore();
+      else before.current = null;
+    }, 0);
+  };
+
   // aktueller Stand für den Tastatur-Listener (window, Capture-Phase)
   const S = useRef({});
-  S.current = { open, bar, cur, hi, menus, listOf, openMenu, closeAll, activate, state, path };
+  S.current = { open, bar, cur, hi, sub, menus, listOf, openMenu, closeAll, activate, state, path, subs, pickSub };
 
   useEffect(() => {
     const down = (e) => {
@@ -140,10 +166,37 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
       };
       const k = e.key;
       if (e.ctrlKey || e.metaKey || e.altKey || /^F\d{1,2}$/.test(k)) return s.closeAll(true); // wirkt danach wie gewohnt
+      // offenes Untermenü: ↑/↓/Pos1/Ende darin, ← oder Esc schließt es, Enter wählt
+      if (s.open && s.sub) {
+        const parent = list[s.sub.idx];
+        const entries = s.subs[parent?.submenu]?.items || [];
+        const n2 = entries.length;
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(k)) {
+          eat();
+          if (!n2) return;
+          const d = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0;
+          setSub((x) => ({ ...x, hi: k === 'Home' ? 0 : k === 'End' ? n2 - 1 : x.hi < 0 ? 0 : (x.hi + d + n2) % n2 }));
+          return;
+        }
+        if (k === 'ArrowLeft' || k === 'Escape') {
+          eat();
+          setSub(null);
+          return;
+        }
+        if (k === 'Enter' || k === ' ') {
+          eat();
+          if (e.repeat) return;
+          const en = entries[s.sub.hi];
+          if (en) s.pickSub(parent, en);
+          return;
+        }
+      }
       switch (k) {
         case 'ArrowLeft':
         case 'ArrowRight': {
           eat();
+          // → auf einem Eintrag mit Untermenü öffnet es
+          if (k === 'ArrowRight' && s.open && list[s.hi]?.submenu) return s.activate(list[s.hi], s.state(list[s.hi], s.path), s.hi);
           const i = (s.cur + (k === 'ArrowRight' ? 1 : -1) + n) % n;
           setCur(i);
           if (s.open) s.openMenu(s.menus[i].id, 'first', false);
@@ -155,6 +208,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
           if (!s.open) return s.openMenu(s.menus[s.cur].id, k === 'ArrowDown' ? 'first' : 'last');
           if (!list.length) return;
           const d = k === 'ArrowDown' ? 1 : -1;
+          setSub(null);
           setHi((h) => (h < 0 ? (d > 0 ? 0 : list.length - 1) : (h + d + list.length) % list.length));
           return;
         }
@@ -169,7 +223,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
           if (e.repeat) return;
           if (!s.open) return s.openMenu(s.menus[s.cur].id, 'first');
           const it = list[s.hi];
-          if (it) s.activate(it, s.state(it, s.path));
+          if (it) s.activate(it, s.state(it, s.path), s.hi);
           return;
         }
         case 'Escape':
@@ -238,19 +292,23 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
   // Seitenwechsel schließt
   useEffect(() => {
     setOpen(null);
+    setSub(null);
     setBar(false);
     setHi(-1);
   }, [path]);
+  useEffect(() => () => clearTimeout(subTimer.current), []);
 
   const renderItem = (it, idx) => {
     const st = state(it, path);
     const label = textOf(it.label, ctx);
     const iconName = textOf(it.icon, ctx);
     const Icon = ICONS[iconName];
-    const sub = st.on ? st.sub ?? textOf(it.sub, ctx) : st.reason;
-    const subId = sub ? `mi-${it.id}-sub` : undefined;
+    const note = st.on ? st.sub ?? textOf(it.sub, ctx) : st.reason;
+    const subId = note ? `mi-${it.id}-sub` : undefined;
     const current = it.to && !it.to.includes('?') && it.to === path;
-    return (
+    const hasSub = !!it.submenu;
+    const subOpen = hasSub && sub?.idx === idx;
+    const btn = (
       <button
         key={it.id}
         type="button"
@@ -264,21 +322,59 @@ export default function MenuBar({ menus, ctx, path, here, badges = {} }) {
         aria-describedby={subId}
         aria-keyshortcuts={st.keys ? st.keys.replace('Strg', 'Control') : undefined}
         aria-current={current ? 'page' : undefined}
+        aria-haspopup={hasSub ? 'menu' : undefined}
+        aria-expanded={hasSub ? subOpen : undefined}
         title={!st.on ? st.reason : undefined}
-        onMouseEnter={() => setHi(idx)}
+        onMouseEnter={() => {
+          setHi(idx);
+          clearTimeout(subTimer.current);
+          if (hasSub && st.on) subTimer.current = setTimeout(() => setSub((x) => (x?.idx === idx ? x : { idx, hi: -1 })), 150);
+          else if (sub && sub.idx !== idx) subTimer.current = setTimeout(() => setSub(null), 150);
+        }}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           if (e.detail > 1) return;
-          activate(it, st);
+          activate(it, st, idx);
         }}
       >
         <span className="mi-ico" aria-hidden="true">{Icon && <Icon size={18} strokeWidth={2} />}</span>
         <span className="mi-tx">
           <span className="mi-l">{label}</span>
-          {sub && <span className="mi-sub" id={subId}>{sub}</span>}
+          {note && <span className="mi-sub" id={subId}>{note}</span>}
         </span>
         {st.keys && <span className="mi-k" aria-hidden="true">{st.keys}</span>}
+        {hasSub && <ChevronRight className="mi-more" size={15} strokeWidth={2} aria-hidden="true" />}
       </button>
+    );
+    if (!hasSub) return btn;
+    const def = subs[it.submenu] || {};
+    const entries = def.items || [];
+    return (
+      <div key={it.id} className="mi-subw">
+        {btn}
+        {subOpen && (
+          <div className="mp sub" role="menu" aria-label={label} onMouseEnter={() => clearTimeout(subTimer.current)}>
+            {entries.length ? entries.map((en, j) => (
+              <button key={en.id} type="button" role="menuitem" className="mi" data-si={j} data-hi={sub.hi === j || undefined} tabIndex={sub.hi === j ? 0 : -1}
+                aria-label={en.label} aria-describedby={en.sub ? `ms-${it.id}-${j}` : undefined}
+                onMouseEnter={() => setSub((x) => ({ ...x, hi: j }))} onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => { if (e.detail > 1) return; pickSub(it, en); }}>
+                <span className="mi-ico" aria-hidden="true">{ICONS.Users && <ICONS.Users size={18} strokeWidth={2} />}</span>
+                <span className="mi-tx">
+                  <span className="mi-l">{en.label}</span>
+                  {en.sub && <span className="mi-sub" id={`ms-${it.id}-${j}`}>{en.sub}</span>}
+                </span>
+              </button>
+            )) : (
+              <button type="button" role="menuitem" className="mi" aria-disabled="true" aria-label={def.empty || 'Keine Einträge'} tabIndex={-1} onMouseDown={(e) => e.preventDefault()}
+                onClick={() => toast.info(def.empty || 'Keine Einträge')}>
+                <span className="mi-ico" aria-hidden="true" />
+                <span className="mi-tx"><span className="mi-l">{def.empty || 'Keine Einträge'}</span></span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     );
   };
 

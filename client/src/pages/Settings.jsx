@@ -1,32 +1,44 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Save, Plus, Download, Copy, DatabaseBackup } from 'lucide-react';
+import { Save, Plus, Download, Copy, DatabaseBackup, ArrowUp, ArrowDown, Volume2, RotateCcw, Wrench, Check, Minus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtPct, parseNum, parsePct, badPct, numText, round2, ROLE_LABEL, STATUS } from '../lib/format.js';
 import { useNow } from '../lib/when.js';
-import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, Avatar, EmptyState, Kbd, useToast, useConfirm, MoneyInput, PercentInput } from '../components/ui.jsx';
+import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, Avatar, EmptyState, Kbd, useToast, useConfirm, MoneyInput, PercentInput, Segmented, sound } from '../components/ui.jsx';
+import { WERKZEUGE, KACHELN } from '../lib/menu.js';
+import { ICONS } from '../components/menuIcons.js';
+import {
+  ROLES, START_VIEWS, SOUNDS, getProfile, setProfile, secs, TOOLS_DEFAULT, TILES_DEFAULT, MAX_TILES, getView, setView, ACCENTS, getLook, setLook,
+  REQUIRED_FIELDS, opt, PAY_ALL, activePay
+} from '../lib/station.js';
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon from '../components/CatIcon.jsx';
 
 /*
  * Gliederung (MENUE-SPEC §8.1) – gleiche Bereiche wie das Menü „System“; ?bereich=<Schlüssel> öffnet einen Bereich direkt.
- * Firmendaten, Verleihregeln und Texte auf Ausdrucken sind drei Teile derselben Ladeneinstellungen (ein Speichern je Teil).
- * Noch nicht gebaute Bereiche (Darstellung, Ansicht anpassen, Theke & Warnungen, Zahlungsarten, Leistungen) erscheinen erst,
- * wenn es sie gibt.
+ * Firmendaten, Verleihregeln, Theke & Warnungen, Texte auf Ausdrucken und Zahlungsarten sind Teile derselben
+ * Ladeneinstellungen (ein Speichern je Teil, PUT /settings). Persönliches und der Arbeitsplatz liegen nur auf diesem PC.
+ * Eintrag: [Schlüssel, Name, Untertitel, Rolle?]
  */
 const SECTIONS = [
-  { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern']] },
-  { group: 'Arbeitsplatz', items: [['station', 'Dieser Arbeitsplatz', 'Name dieses PCs']] },
-  { group: 'Laden', role: 'admin', items: [['company', 'Firmendaten', 'Name, Adresse, UID'], ['rules', 'Verleihregeln', 'Rückgabezeit, Kulanz, Bruchschutz'], ['texts', 'Texte auf Ausdrucken', 'Verleihbedingungen']] },
-  { group: 'Sortiment', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe …']] },
+  { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['look', 'Darstellung', 'Hell/Dunkel, Akzentfarbe']] },
+  { group: 'Arbeitsplatz', items: [['station', 'Dieser Arbeitsplatz', 'Rolle, Start, Töne, Drucker'], ['view', 'Ansicht anpassen', 'Werkzeugleiste, Schnellknöpfe', 'manager']] },
+  {
+    group: 'Laden', role: 'admin', items: [
+      ['company', 'Firmendaten', 'Name, Adresse, UID'], ['rules', 'Verleihregeln', 'Rückgabezeit, Kulanz, Bruchschutz'],
+      ['desk', 'Theke & Warnungen', 'Pflichtfelder, Hinweise, Vorgaben'], ['texts', 'Texte auf Ausdrucken', 'Bedingungen, Fußtext, Bindung'],
+      ['payments', 'Zahlungsarten', 'aktiv und Reihenfolge']
+    ]
+  },
+  { group: 'Sortiment', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe …'], ['services', 'Leistungen', 'Service-Preise der Werkstatt']] },
   { group: 'Team', role: 'manager', items: [['users', 'Benutzer & Rechte', 'Mitarbeiter, Rollen, PIN']] },
   { group: 'Daten', role: 'admin', items: [['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Änderungsprotokoll', 'Wer hat was geändert']] }
 ];
 /** Teile der Ladeneinstellungen und ihr Wortlaut in der Rückfrage „Änderungen verwerfen?“ */
-const SHOP_PARTS = { company: 'an den Firmendaten', rules: 'an den Verleihregeln', texts: 'an den Texten' };
+const SHOP_PARTS = { company: 'an den Firmendaten', rules: 'an den Verleihregeln', desk: 'an Theke & Warnungen', texts: 'an den Texten', payments: 'an den Zahlungsarten' };
 /** ruhige Auswahl an Kategoriefarben (dieselben Töne wie die vorhandenen Kategorien) */
 const SWATCHES = ['#2563eb', '#3b82f6', '#06b6d4', '#14b8a6', '#10b981', '#22c55e', '#84cc16', '#eab308', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#8b5cf6', '#64748b'];
 
@@ -43,7 +55,7 @@ export default function SettingsPage() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
-  const sections = SECTIONS.filter((s) => !s.role || can(s.role));
+  const sections = SECTIONS.filter((s) => !s.role || can(s.role)).map((s) => ({ ...s, items: s.items.filter(([, , , r]) => !r || can(r)) }));
   const keys = sections.flatMap((s) => s.items.map(([k]) => k));
   const [tab, setTab] = useState(() => {
     const w = params.get('bereich');
@@ -97,6 +109,9 @@ export default function SettingsPage() {
           <div className={`settings-main ${tab === 'audit' ? 'is-fill' : 'scroll-fade'}`}>
             {tab === 'account' && <Account />}
             {tab === 'station' && <Station />}
+            {tab === 'look' && <Look />}
+            {tab === 'view' && <ViewSettings />}
+            {tab === 'services' && <Services />}
             {SHOP_PARTS[tab] && <Company key={tab} part={tab} onDirty={setDirty} />}
             {tab === 'prices' && <Prices onDirty={setDirty} />}
             {tab === 'categories' && <Categories />}
@@ -134,20 +149,221 @@ function Account() {
   );
 }
 
+/**
+ * Dieser Arbeitsplatz (MENUE-SPEC §8.2): Name und Profil – nur auf diesem PC gespeichert. Rolle und „darf kassieren“ ändert
+ * nur die Leitung; Töne mit Knopf „Test“ je Ton.
+ */
 function Station() {
   const toast = useToast();
+  const { can } = useAuth();
+  const lead = can('manager');
   const [name, setName] = useState(localStorage.getItem('alpinrent.station') || '');
-  const save = () => { localStorage.setItem('alpinrent.station', name); toast('Gespeichert – wird nach Neuladen angezeigt'); };
+  const [p, setP] = useState(getProfile);
+  const base = JSON.stringify([localStorage.getItem('alpinrent.station') || '', getProfile()]);
+  const dirty = JSON.stringify([name, p]) !== base;
+  const save = () => {
+    localStorage.setItem('alpinrent.station', name);
+    setProfile({ ...p, scanAfter: secs(p.scanAfter), closeAfter: secs(p.closeAfter), logoutAfter: secs(p.logoutAfter) });
+    setP(getProfile());
+    toast('Arbeitsplatz gespeichert');
+  };
+  useFKeys({ F9: { label: 'Speichern', fn: save, disabled: !dirty } });
+  const set = (patch) => setP({ ...p, ...patch });
+  const timer = (k, label, hint) => (
+    <Field label={label} hint={hint}><span className="unit-in"><Input inputMode="numeric" aria-label={label} value={p[k]} onChange={(e) => set({ [k]: e.target.value })} /><i>s</i></span></Field>
+  );
   return (
-    <Card title="Dieser Arbeitsplatz">
-      <form className="set-row" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <Field label="Name des Arbeitsplatzes" hint="z. B. Kasse 1, Werkstatt" className="grow"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Button type="submit" variant="primary">Speichern</Button>
+    <Card title="Dieser Arbeitsplatz" actions={<Button variant="primary" icon={Save} disabled={!dirty} onClick={save}>Speichern{dirty && <Kbd>F9</Kbd>}</Button>}>
+      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <button type="submit" hidden />
+        <Field label="Name des Arbeitsplatzes" hint="z. B. Kasse 1, Werkstatt"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Rolle" hint={lead ? 'Werkzeugleiste, Schnellknöpfe und Drucken je Rolle' : 'ändert die Leitung'}>
+          <Select aria-label="Rolle" value={p.role} disabled={!lead} onChange={(e) => set({ role: e.target.value })} options={ROLES} />
+        </Field>
+        <Field label="Startansicht nach Anmeldung"><Select aria-label="Startansicht nach Anmeldung" value={p.start} onChange={(e) => set({ start: e.target.value })} options={START_VIEWS} /></Field>
       </form>
-      <p className="set-note">
-        Barcode-Scanner: jeder USB- oder Bluetooth-Scanner im Tastatur-Modus mit „Enter“ als Abschluss funktioniert ohne Treiber.
-        Bondrucker und Etikettendrucker werden über den normalen Druckdialog des Browsers angesprochen.
-      </p>
+      <div className="set-sec">
+        <div className="set-h">Kasse und Drucker</div>
+        <div className="set-checks">
+          <label className="check"><input type="checkbox" checked={!!p.pay} disabled={!lead} onChange={(e) => set({ pay: e.target.checked })} /> An diesem Platz wird kassiert</label>
+          <label className="check"><input type="checkbox" checked={!!p.bon} onChange={(e) => set({ bon: e.target.checked })} /> Bondrucker (80 mm) vorhanden – „Rechnung Bon“ steht in „Drucken“ oben</label>
+        </div>
+        <p className="set-note">Drucker wählt der Druckdialog des Browsers. Barcode-Scanner im Tastatur-Modus mit „Enter“ als Abschluss funktionieren ohne Treiber.</p>
+      </div>
+      <div className="set-sec">
+        <div className="set-h">Töne</div>
+        <div className="set-sounds">
+          {SOUNDS.map(([k, label, hint]) => (
+            <div key={k} className="set-sound">
+              <label className="check"><input type="checkbox" checked={!!p.sounds[k]} onChange={(e) => set({ sounds: { ...p.sounds, [k]: e.target.checked } })} /> <span><b>{label}</b><span className="muted"> – {hint}</span></span></label>
+              <button type="button" className="btn btn-sm" aria-label={`Test ${label}`} onClick={() => { setProfile({ volume: p.volume }); sound(k, true); }}><Volume2 size={15} /> Test</button>
+            </div>
+          ))}
+          <label className="set-vol">Lautstärke <input type="range" min={10} max={100} step={10} aria-label="Lautstärke" value={p.volume} onChange={(e) => set({ volume: Number(e.target.value) })} /> <span className="mono">{p.volume} %</span></label>
+        </div>
+      </div>
+      <div className="set-sec">
+        <div className="set-h">Zeitgeber <span className="muted">0 = aus</span></div>
+        <div className="form-grid">
+          {timer('scanAfter', 'Scanfeld automatisch aktivieren nach', 'nur, wenn kein Eingabefeld den Fokus hat')}
+          {timer('closeAfter', 'Kunde automatisch abschließen nach', 'nur ohne neue Positionen, Änderungen oder offenes Geld')}
+          {timer('logoutAfter', 'Automatisch abmelden nach', 'ein angefangener Verleih bleibt „In Arbeit“')}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Darstellung je Benutzer (DESIGN-B §1.4): Hell/Dunkel und einer von 5 Akzenten – keine freien Farben */
+function Look() {
+  const { user } = useAuth();
+  const [l, setL] = useState(() => ({ theme: document.documentElement.dataset.theme || 'light', accent: getLook(user.id).accent || '' }));
+  const put = (patch) => {
+    const n = { ...l, ...patch };
+    setL(n);
+    setLook(user.id, n);
+  };
+  return (
+    <Card title={<>Darstellung <span className="head-sub muted">gilt für {user.display_name}</span></>}>
+      <div className="set-sec first">
+        <div className="set-h">Ansicht</div>
+        <Segmented value={l.theme} onChange={(v) => put({ theme: v })} items={[['light', 'Hell'], ['dark', 'Dunkel']]} />
+      </div>
+      <div className="set-sec">
+        <div className="set-h">Akzentfarbe</div>
+        <div className="accents" role="radiogroup" aria-label="Akzentfarbe">
+          {ACCENTS.map(([v, label, col]) => (
+            <button key={v || 'blau'} type="button" role="radio" aria-checked={l.accent === v} aria-label={label} title={label} className={`accent-sw ${l.accent === v ? 'on' : ''}`} style={{ '--c': col }} onClick={() => put({ accent: v })}>
+              <i />{label}
+            </button>
+          ))}
+        </div>
+        <p className="set-note">Signalfarben (grün, bernstein, rot) und der Himmel bleiben immer gleich.</p>
+      </div>
+    </Card>
+  );
+}
+
+/** sortierbare Häkchenliste (Ansicht anpassen): list = gewählte Kennungen in Reihenfolge, all = feste Liste */
+function PickList({ all, list, onChange, max, label }) {
+  const chosen = list.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+  const rest = all.filter((x) => !list.includes(x.id));
+  const move = (i, d) => {
+    const n = [...list];
+    const j = i + d;
+    if (j < 0 || j >= n.length) return;
+    [n[i], n[j]] = [n[j], n[i]];
+    onChange(n);
+  };
+  const row = (it, on, i) => {
+    const Icon = ICONS[it.icon];
+    const full = on ? false : max && list.length >= max;
+    return (
+      <div key={it.id} className={`pk-row ${on ? 'on' : ''}`}>
+        <label className="check">
+          <input type="checkbox" checked={on} disabled={full} aria-label={it.label} onChange={(e) => onChange(e.target.checked ? [...list, it.id] : list.filter((x) => x !== it.id))} />
+          <span className="pk-ico" aria-hidden="true">{Icon && <Icon size={16} />}</span>
+          {it.label}{it.submenu === 'drucken' ? ' ▾' : it.submenu ? ' ▸' : ''}
+        </label>
+        {on && (
+          <span className="pk-move">
+            <button type="button" className="btn btn-sm btn-icon" aria-label={`${it.label} nach oben`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={15} /></button>
+            <button type="button" className="btn btn-sm btn-icon" aria-label={`${it.label} nach unten`} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15} /></button>
+          </span>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="pk-list" role="group" aria-label={label}>
+      {chosen.map((it, i) => row(it, true, i))}
+      {rest.length ? <div className="pk-sep">Nicht gezeigt</div> : null}
+      {rest.map((it) => row(it, false))}
+    </div>
+  );
+}
+
+/** Ansicht anpassen (MENUE-SPEC §7.4) je Rolle, lokal auf diesem PC: Werkzeugleiste und Schnellknöpfe der Theke */
+function ViewSettings() {
+  const toast = useToast();
+  const [role, setRole] = useState(() => getProfile().role);
+  const known = { tools: WERKZEUGE.map((x) => x.id), tiles: KACHELN.map((x) => x.id) };
+  const [v, setV] = useState(() => getView(role, known));
+  useEffect(() => setV(getView(role, known)), [role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const put = (patch) => {
+    const n = { ...v, ...patch };
+    setV(n);
+    setView(role, { tools: n.tools, tiles: n.tiles });
+  };
+  const reset = (part) => {
+    put({ [part]: part === 'tools' ? TOOLS_DEFAULT[role] : TILES_DEFAULT[role] });
+    toast('Auf Standard zurückgesetzt');
+  };
+  const roleName = Object.fromEntries(ROLES)[role];
+  return (
+    <div className="view-col">
+      <div className="set-bar">
+        <Segmented value={role} onChange={setRole} items={ROLES} />
+        <span className="muted">Gilt für alle Plätze dieser Rolle auf diesem PC · wirkt sofort</span>
+      </div>
+      <Card title={<>Werkzeugleiste <span className="head-sub muted">{roleName} · {v.tools.length} Knöpfe</span></>} actions={<Button variant="quiet" icon={RotateCcw} onClick={() => reset('tools')}>Standard</Button>}>
+        <PickList label="Werkzeugleiste" all={WERKZEUGE} list={v.tools} onChange={(tools) => put({ tools })} />
+      </Card>
+      <Card title={<>Schnellknöpfe <span className="head-sub muted">{roleName} · {v.tiles.length} von höchstens {MAX_TILES}</span></>} actions={<Button variant="quiet" icon={RotateCcw} onClick={() => reset('tiles')}>Standard</Button>}>
+        <PickList label="Schnellknöpfe" all={KACHELN} list={v.tiles} max={MAX_TILES} onChange={(tiles) => put({ tiles })} />
+      </Card>
+    </div>
+  );
+}
+
+/** Leistungen der Werkstatt (Service-Preise) – GET/POST/PUT /service-types; erscheinen in der Kachel „Service ▸“ */
+function Services() {
+  const toast = useToast();
+  const { data, reload } = useApi('/service-types', null, ['service']);
+  const [edit, setEdit] = useState(null);
+  if (!data) return <Spinner />;
+  const save = async () => {
+    try {
+      const body = { name: edit.name, price: parseNum(edit.price), duration_min: Number(edit.duration_min) || 0, active: edit.active ? 1 : 0 };
+      if (edit.id) await api.put(`/service-types/${edit.id}`, body);
+      else await api.post('/service-types', body);
+      setEdit(null);
+      reload();
+      toast('Leistung gespeichert');
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const set = (patch) => setEdit({ ...edit, ...patch });
+  return (
+    <Card title={<>Leistungen <span className="head-sub muted">{data.length}</span></>} actions={<Button variant="quiet" icon={Plus} onClick={() => setEdit({ name: '', price: '', duration_min: 30, active: 1 })}>Neue Leistung</Button>} pad={false}>
+      <table className="table t2 lst-table">
+        <thead><tr><th style={{ width: '50%' }}>Leistung</th><th className="num">Preis</th><th className="num">Dauer</th><th>Status</th></tr></thead>
+        <tbody>
+          {data.map((x) => (
+            <tr key={x.id} className={`clickable ${x.active ? '' : 'row-muted'}`} onClick={() => setEdit({ ...x, price: numText(x.price) })} title="Bearbeiten">
+              <td className="cl-flex"><div className="who"><span className="hist-ico"><Wrench size={17} /></span><div className="who-t"><b className="c2-main">{x.name}</b></div></div></td>
+              <td className="num">{fmtMoney(x.price)}</td>
+              <td className="num">{x.duration_min} Min.</td>
+              <td>{x.active ? <span className="dash">–</span> : <Badge>inaktiv</Badge>}</td>
+            </tr>
+          ))}
+          {!data.length && <tr className="empty-row"><td colSpan={4}><EmptyState icon={Wrench} title="Noch keine Leistungen">Mit „Neue Leistung“ die erste anlegen</EmptyState></td></tr>}
+        </tbody>
+      </table>
+      <div className="card-body set-note">Die Kachel „Service ▸“ an der Theke zeigt diese Leistungen mit Preis. Buchen als Position kommt mit dem Werkstatt-Auftrag.</div>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Leistung ${edit.name}` : 'Neue Leistung'} width={560}
+        footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Abbrechen</Button><Button variant="primary" disabled={!edit?.name} onClick={save}>Speichern</Button></>}>
+        {edit && (
+          <form className="form-grid" onSubmit={(e) => { e.preventDefault(); if (edit.name) save(); }}>
+            <button type="submit" hidden />
+            <Field label="Name" span={3}><Input autoFocus value={edit.name} onChange={(e) => set({ name: e.target.value })} placeholder="z. B. Kanten schleifen + Wachsen" /></Field>
+            <Field label="Preis"><MoneyInput value={edit.price} ariaLabel="Preis" onChange={(v) => set({ price: v })} /></Field>
+            <Field label="Dauer"><span className="unit-in"><Input inputMode="numeric" value={edit.duration_min} onChange={(e) => set({ duration_min: e.target.value })} /><i>Min.</i></span></Field>
+            <div className="field set-checks"><label className="check"><input type="checkbox" checked={!!edit.active} onChange={(e) => set({ active: e.target.checked ? 1 : 0 })} /> Aktiv</label></div>
+          </form>
+        )}
+      </Modal>
     </Card>
   );
 }
@@ -166,7 +382,7 @@ function SaveActs({ dirty, bad, note, busy, onSave, onUndo }) {
   );
 }
 
-/** Ladeneinstellungen, ein Teil je Bereich: part = 'company' | 'rules' | 'texts' (gespeichert wird immer der ganze Satz) */
+/** Ladeneinstellungen, ein Teil je Bereich: part = 'company' | 'rules' | 'desk' | 'texts' | 'payments' (gespeichert wird immer der ganze Satz) */
 function Company({ part, onDirty }) {
   const toast = useToast();
   const { reloadSettings } = useAuth();
@@ -218,12 +434,106 @@ function Company({ part, onDirty }) {
       </Card>
     );
   }
+  // Schalter mit Vorgabe aus der Vorlage (fehlender Schlüssel = Vorgabe)
+  const sw = (k, label, hint) => (
+    <label className="check set-sw" key={k}>
+      <input type="checkbox" checked={!!opt(s, k)} onChange={(e) => setS({ ...s, [k]: e.target.checked })} />
+      <span><b>{label}</b>{hint && <span className="muted"> – {hint}</span>}</span>
+    </label>
+  );
   if (part === 'texts') {
     return (
       <Card title="Texte auf Ausdrucken" actions={acts}>
-        <Field label="Verleihbedingungen (erscheinen auf dem Verleihschein)">
-          <textarea className="input" rows={10} {...f('contract_terms')} />
-        </Field>
+        <div className="form-grid one">
+          <Field label="Verleihbedingungen (erscheinen auf dem Verleihschein)">
+            <textarea className="input" rows={8} {...f('contract_terms')} />
+          </Field>
+          <Field label="Fußtext auf Verleihschein und Rechnung" hint="z. B. Öffnungszeiten, Bankverbindung – leer = keiner">
+            <textarea className="input" rows={2} aria-label="Fußtext auf Verleihschein und Rechnung" {...f('print_footer')} />
+          </Field>
+          <Field label="Bindungs-Text" hint="für „Verleihschein mit Bindungs-Text“ – den geprüften Wortlaut des Ladens eintragen; leer = Ausdruck gesperrt">
+            <textarea className="input" rows={4} aria-label="Bindungs-Text" {...f('print_binding_text')} />
+          </Field>
+        </div>
+        <div className="set-sec">
+          <div className="set-h">Verleihschein</div>
+          <div className="set-checks">
+            {sw('print_open_only', 'Nur offene Artikel', 'zurückgegebene Geräte stehen nicht auf dem Verleihschein')}
+            {sw('print_prices', 'Preise zeigen', 'aus = Verleihschein ohne Beträge (die Rechnung zeigt sie immer)')}
+          </div>
+        </div>
+      </Card>
+    );
+  }
+  if (part === 'desk') {
+    const req = opt(s, 'desk_required');
+    return (
+      <Card title={<>Theke &amp; Warnungen <span className="head-sub muted">gilt für alle Arbeitsplätze</span></>} actions={acts}>
+        <div className="set-sec first">
+          <div className="set-h">Eingabe</div>
+          <div className="set-checks">
+            {sw('desk_name_case', 'Namen automatisch groß schreiben', '„müller“ → „Müller“, nur wenn ganz klein oder ganz groß getippt')}
+            {sw('desk_caps_warn', 'Warnung „Feststelltaste aktiv“')}
+            {sw('desk_birthday_hint', 'Geburtstags-Hinweis', 'Hinweis „hat heute Geburtstag“ beim Laden des Kunden')}
+          </div>
+        </div>
+        <div className="set-sec">
+          <div className="set-h">Pflichtfelder beim Kassieren</div>
+          <div className="set-checks row">
+            {REQUIRED_FIELDS.map(([k, label]) => (
+              <label key={k} className="check">
+                <input type="checkbox" checked={req.includes(k)} aria-label={`Pflichtfeld ${label}`} onChange={(e) => setS({ ...s, desk_required: e.target.checked ? [...req, k] : req.filter((x) => x !== k) })} /> {label}
+              </label>
+            ))}
+          </div>
+          <div className="set-checks">
+            {sw('desk_required_enforce', 'Pflichtfelder erzwingen', 'aus = nur ein gelber Hinweis, Kassieren bleibt möglich')}
+          </div>
+        </div>
+        <div className="set-sec">
+          <div className="set-h">Warnungen und Vorgaben</div>
+          <div className="set-checks">
+            {sw('desk_warn_double', 'Zweites Gerät derselben Art', 'gelber Hinweis, wenn eine Person z. B. ein zweites Paar Ski bekommt')}
+            {sw('desk_warn_no_deposit', 'Verleih ohne Kaution', 'gelber Hinweis beim Kassieren')}
+            {sw('desk_insurance_default', 'Bruchschutz bei neuem Verleih vorgewählt')}
+          </div>
+        </div>
+      </Card>
+    );
+  }
+  if (part === 'payments') {
+    const list = activePay(s);
+    const order = [...list, ...PAY_ALL.map(([k]) => k).filter((k) => !list.includes(k))];
+    const name = Object.fromEntries(PAY_ALL);
+    const put = (n) => setS({ ...s, pay_methods: n });
+    const move = (i, d) => {
+      const n = [...list];
+      [n[i], n[i + d]] = [n[i + d], n[i]];
+      put(n);
+    };
+    return (
+      <Card title="Zahlungsarten" actions={acts}>
+        <div className="pk-list" role="group" aria-label="Zahlungsarten">
+          {order.map((k) => {
+            const on = list.includes(k);
+            const i = list.indexOf(k);
+            return (
+              <div key={k} className={`pk-row ${on ? 'on' : ''}`}>
+                <label className="check">
+                  <input type="checkbox" checked={on} disabled={k === 'bar'} aria-label={name[k]} onChange={(e) => put(e.target.checked ? [...list, k] : list.filter((x) => x !== k))} />
+                  {name[k]}{k === 'bar' && <span className="muted"> – immer aktiv</span>}{k === 'rechnung' && <span className="muted"> – Kreditverkauf (Kunde zahlt später per Rechnung)</span>}
+                </label>
+                {on && (
+                  <span className="pk-move">
+                    <button type="button" className="btn btn-sm btn-icon" aria-label={`${name[k]} nach oben`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={15} /></button>
+                    <button type="button" className="btn btn-sm btn-icon" aria-label={`${name[k]} nach unten`} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown size={15} /></button>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <p className="set-note">Inaktive Arten erscheinen beim Kassieren und bei der Anzahlung einer Reservierung nicht.</p>
       </Card>
     );
   }
@@ -552,6 +862,7 @@ function Users() {
   };
   const set = (patch) => setEdit({ ...edit, ...patch });
   return (
+    <div className="view-col">
     <Card title={<>Benutzer & Rechte <span className="head-sub muted">{data.length}</span></>} actions={can('admin') && <Button variant="quiet" icon={Plus} onClick={() => setEdit({ role: 'staff', active: 1, branch_id: branches?.[0]?.id })}>Neuer Benutzer</Button>} pad={false}>
       <table className="table t2 lst-table">
         <thead><tr><th style={{ width: '42%' }}>Name</th><th>Rolle</th><th>Status</th><th className="num">Angelegt</th></tr></thead>
@@ -568,7 +879,6 @@ function Users() {
           ))}
         </tbody>
       </table>
-      <div className="card-body set-note">Rollen: <b>Mitarbeiter</b> – Theke, Rückgabe, Werkstatt · <b>Leitung</b> – zusätzlich Preise, Inventar, Storno, Auswertungen · <b>Administrator</b> – alles inkl. Benutzer & Sicherung.</div>
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Benutzer ${edit.display_name || ''}` : 'Neuer Benutzer'} width={640}
         footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Abbrechen</Button><Button variant="primary" onClick={save}>Speichern</Button></>}>
         {edit && (
@@ -584,6 +894,42 @@ function Users() {
           </form>
         )}
       </Modal>
+    </Card>
+    <RightsTable />
+    </div>
+  );
+}
+
+/** Was darf welche Rolle (MENUE-SPEC §8.4) – nur lesen, abgeleitet aus den Rollenprüfungen in Server und Oberfläche */
+const RIGHTS = [
+  ['Verleihen, Rückgabe, Reservierungen, Kunden', 'staff'],
+  ['Kassieren, Zahlungen erfassen', 'staff'],
+  ['Preis alter Positionen ändern, Verleih stornieren', 'manager'],
+  ['Bargeld einlegen/entnehmen, Kassenbuch-Export', 'manager'],
+  ['Auswertungen und Statistik', 'manager'],
+  ['Artikel anlegen, Preise, Kategorien, Leistungen', 'manager'],
+  ['Ansicht anpassen, Rolle des Arbeitsplatzes', 'manager'],
+  ['Benutzer anlegen und ändern', 'admin'],
+  ['Firmendaten und Einstellungen des Ladens', 'admin'],
+  ['Datensicherung und Änderungsprotokoll', 'admin']
+];
+const RANK = { staff: 0, manager: 1, admin: 2 };
+function RightsTable() {
+  return (
+    <Card title={<>Was darf welche Rolle <span className="head-sub muted">nur Anzeige</span></>} pad={false}>
+      <table className="table t2 rights-table">
+        <thead><tr><th>Recht</th>{Object.keys(RANK).map((k) => <th key={k} className="center">{ROLE_LABEL[k]}</th>)}</tr></thead>
+        <tbody>
+          {RIGHTS.map(([label, min]) => (
+            <tr key={label}>
+              <td>{label}</td>
+              {Object.keys(RANK).map((k) => (
+                <td key={k} className="center">{RANK[k] >= RANK[min] ? <Check size={17} className="ok" aria-label="ja" /> : <Minus size={15} className="muted" aria-label="nein" />}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Card>
   );
 }

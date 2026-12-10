@@ -64,12 +64,16 @@ export function useScanCapture({ scanRef, enabled, onScan, onType, focusScan, on
       const a = document.activeElement;
       const scan = scanRef.current;
       if (latest.current.onBurst) {
+        // Zeitpunkt der Taste selbst (e.timeStamp), nicht der Verarbeitung: rendert die Seite gerade (Klick auf einen Schalter
+        // kurz vor dem Scan), stauen sich die Tasten – mit der Verarbeitungszeit sähe das wie eine Pause mitten im Scan aus,
+        // und der Anfang des Codes gälte als stehengebliebener Text
+        const now = e.timeStamp > 0 ? e.timeStamp : performance.now();
         // Salve mitschreiben – Wert des Scanfelds VOR dem Zeichen (beim ersten Zeichen noch vor dem Fokuswechsel unten)
         if (e.key.length === 1 && !e.repeat) {
           const toScan = a === scan || (!isTypingField(a) && e.key !== ' ') || (a?.tagName === 'SELECT' && /^\d$/.test(e.key));
-          burst.current.char(e.key, performance.now(), scan.value, toScan);
+          burst.current.char(e.key, now, scan.value, toScan);
         } else if (e.key === 'Enter' && a === scan && !e.shiftKey) {
-          const hit = burst.current.enter(performance.now());
+          const hit = burst.current.enter(now);
           if (burstReplaces(hit)) {
             e.preventDefault();
             e.stopPropagation();

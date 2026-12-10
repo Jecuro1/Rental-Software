@@ -415,7 +415,7 @@ input[type='number'] { -moz-appearance: textfield; }
 /* deckend für alles mit klebendem Kopf oder langem Lesestoff */
 .card, .dk-gridcard, .lst, .settings-pane, .surface:is(.today, .cart, .checkout) { background: var(--card-bg-solid); }
 /* Karten sind eigene Ebenen (Glas): ein offenes Klappfeld darin muss über den Nachbarkarten liegen */
-:is(.glass, .card, .dk-card, .surface, .page > .toolbar, .dk-tb):has(.popover, .menu, .dk-cdrop, .results, .cust-drop) { z-index: 40; }
+:is(.glass, .card, .dk-card, .surface, .page > .toolbar, .dk-tb):has(.popover, .menu, .mp, .dk-cdrop, .results, .cust-drop) { z-index: 40; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --glass: rgb(255 255 255 / 95%); } }
 @media (prefers-reduced-transparency: reduce) { :root { --glass: var(--glass-solid); --blur: none; } }
 
@@ -546,6 +546,13 @@ input[type='number'] { -moz-appearance: textfield; }
 .mi[aria-current='page'] .mi-ico::before { content: ''; position: absolute; left: -5px; top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: var(--accent); }
 .mi[aria-current='page'][data-hi] .mi-ico::before { background: var(--menu-hi-tx); }
 [data-theme='dark'] .mi { border-radius: 7px; }
+/* Untermenü (nur „Zuletzt bediente Kunden“): rechts angedockt; das Elternmenü darf dafür nicht abschneiden */
+.mp:has(.mp.sub) { overflow: visible; }
+.mi-subw { position: relative; }
+.mi-more { flex: none; margin-left: 8px; color: var(--muted); }
+.mi[data-hi] .mi-more, .mi[aria-expanded='true'] .mi-more { color: inherit; }
+.mi[aria-expanded='true']:not([data-hi]) { background: var(--hover); }
+.mp.sub { left: calc(100% + 8px); top: -6px; min-width: 300px; max-width: 360px; z-index: 96; }
 .tb-right { display: flex; align-items: center; gap: 12px; flex: none; margin-left: auto; }
 /* Verleih in Arbeit (auf anderen Masken): ruhiger Chip, Klick setzt fort */
 .tb-draft {
@@ -1899,6 +1906,64 @@ p.set-note { margin-top: 16px; }
 .sw-own { cursor: pointer; background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #ec4899, #ef4444); }
 .sw-own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .set-checks { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px 28px; }
+/* Einstellungen Schritt 5: Abschnitte mit kleiner Überschrift, Schalterlisten, sortierbare Häkchenlisten */
+.set-sec { margin-top: 22px; padding-top: 18px; box-shadow: inset 0 1px 0 var(--line); }
+.set-sec.first { margin-top: 0; padding-top: 0; box-shadow: none; }
+.set-h { margin-bottom: 10px; font-size: var(--fs-s); font-weight: 650; letter-spacing: 0.02em; color: var(--text-2); }
+.set-h .muted { font-weight: 500; margin-left: 6px; }
+.set-sec .set-checks, .card-body > .set-checks { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.set-sec .set-checks.row { flex-direction: row; flex-wrap: wrap; gap: 10px 26px; margin-bottom: 12px; }
+.set-sw > span { line-height: 1.45; }
+.set-sw .muted { font-weight: 400; }
+.form-grid.one { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
+.set-sounds { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.set-sound { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; padding: 0 4px 0 0; }
+.set-sound .btn { flex: none; }
+.set-vol { display: inline-flex; align-items: center; gap: 12px; margin-top: 8px; font-size: var(--fs-m); }
+.set-vol input[type='range'] { width: 220px; accent-color: var(--accent); }
+.accents { display: flex; flex-wrap: wrap; gap: 10px; }
+.accent-sw { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px 0 10px; border-radius: 12px; font-weight: 600; color: var(--text); background: var(--surface-2, var(--hover)); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow var(--ease); }
+.accent-sw i { width: 22px; height: 22px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%); }
+.accent-sw:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
+.accent-sw.on { box-shadow: inset 0 0 0 2px var(--c); }
+.accent-sw:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--c), var(--ring); }
+.view-col { display: flex; flex-direction: column; gap: 4px; }
+.settings-main .view-col > .set-bar { padding: 14px 20px 0; justify-content: flex-start; }
+.settings-main .view-col > .card + .card { box-shadow: inset 0 1px 0 var(--line); }
+.pk-list { display: flex; flex-direction: column; max-width: 560px; }
+.pk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 0 6px 0 10px; border-radius: 10px; }
+.pk-row:hover { background: var(--hover); }
+.pk-row:not(.on) { color: var(--text-2); }
+.pk-ico { display: inline-grid; place-items: center; width: 24px; color: var(--text-2); }
+.pk-move { display: inline-flex; gap: 4px; }
+.pk-sep { margin: 10px 0 4px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 650; color: var(--muted); }
+.rights-table th.center, .rights-table td.center { text-align: center; width: 130px; }
+.rights-table td:first-child, .rights-table th:first-child { padding-left: 22px; }
+.rights-table svg.ok { color: var(--ok, #16a34a); }
+/* Systemdialoge: Beleg nachdrucken, Z-Wert-Rechner, Über AlpinRent */
+.rp-dlg { display: flex; flex-direction: column; gap: 12px; }
+.rp-list { display: flex; flex-direction: column; gap: 2px; height: min(52vh, 460px); overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+.rp-row { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 8px 6px 12px; border-radius: 10px; cursor: default; }
+.rp-row:hover { background: var(--hover); }
+.rp-row.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.rp-row .rp-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.rp-row .rp-t b { font-variant-numeric: tabular-nums; }
+.rp-sub { flex-basis: 100%; font-size: var(--fs-s); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-acts { display: flex; flex: none; gap: 6px; }
+.zw-dlg { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 22px; align-items: stretch; }
+.zw-res { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 18px; border-radius: 14px; background: var(--accent-soft); text-align: center; }
+.zw-l { font-size: var(--fs-s); font-weight: 650; color: var(--accent-ink); }
+.zw-v { font-size: 44px; line-height: 1.05; font-weight: 750; color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.zw-v[data-empty] { color: var(--faint); }
+.zw-c { min-height: 1.3em; font-size: var(--fs-s); color: var(--muted); }
+.ab-lead { margin: 0 0 14px; color: var(--text-2); line-height: 1.55; }
+.ab-list { display: flex; flex-direction: column; margin: 0; }
+.ab-list > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; padding: 9px 0; box-shadow: inset 0 -1px 0 var(--line); }
+.ab-list > div:last-child { box-shadow: none; }
+.ab-list dt { color: var(--muted); }
+.ab-list dd { margin: 0; font-weight: 600; }
+.ab-list dd.ok { color: var(--ok-ink, var(--ok, #15803d)); }
+.ab-list dd.warn { color: var(--warn-ink, #b45309); }
 .ra.show { opacity: 1; }
 
 /* =====================================================================
@@ -2261,6 +2326,14 @@ body:has(.dk) .toasts { bottom: calc(100px + 14px + 16px); }
 /* Material der Karten: gemeinsame Glas-Regel oben (.dk-card) */
 .dk-card { min-width: 0; }
 .dk-sp { flex: 1; min-width: 0; }
+/* Werkzeug nur als Symbol (◀ ▶, Hilfe): quadratisch, Name im aria-label/title */
+.dk-tool.ico-a { width: var(--dk-btn); padding: 0; justify-content: center; }
+.dk-tool .dk-caret { width: 14px; height: 14px; margin-left: -3px; }
+/* „Drucken ▾“: Menü-Material wie die Menüleiste, unter dem Knopf */
+.mp.dk-printmenu { top: calc(100% + 6px); min-width: 320px; }
+/* in der Glasleiste wirkt kein Weichzeichner (verschachteltes backdrop-filter) – daher deckend */
+.mp.dk-printmenu, .dk-tb .popover, .dk-tiles .popover { background: #fff; }
+[data-theme='dark'] :is(.mp.dk-printmenu, .dk-tb .popover, .dk-tiles .popover) { background: var(--menu-bg); }
 .dk-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk kbd { height: 20px; min-width: 20px; padding: 0 5px; font-size: var(--fs-xs); border-radius: 6px; }
 .dk :focus-visible { outline: none; }
@@ -2272,7 +2345,7 @@ body:has(.dk) .toasts { bottom: calc(100px + 14px + 16px); }
 }
 [data-theme='dark'] .dk-tb { background: #0e1217; }
 .dk-tool {
-  display: inline-flex; align-items: center; gap: 7px; height: var(--dk-btn); padding: 0 8px; flex: none;
+  display: inline-flex; align-items: center; gap: 7px; height: var(--dk-btn); padding: 0 7px; flex: none;
   border-radius: var(--r); background: transparent;
   font-size: var(--fs); font-weight: 600; color: var(--text); white-space: nowrap;
   transition: box-shadow var(--ease), background var(--ease), color var(--ease);
@@ -2587,8 +2660,6 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk .switch i { border-radius: 12px; }
 .dk .switch i::after { top: 2px; left: 2px; width: 19px; height: 19px; }
 .dk .switch input:checked + i::after { transform: translateX(15px); }
-.dk-ins-amt { font-size: var(--dk-fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.dk-ins-amt:empty { display: none; }
 
 /* Schnellknöpfe (DESIGN-B §3.4): Glaskarte mit 3 × 4 ruhigen Kacheln; die Familienfarbe sitzt nur am Symbol */
 .dk-tiles {
@@ -2632,6 +2703,17 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-tile-tx:has(.dk-tile-sub) .dk-tile-l { -webkit-line-clamp: 1; }
 .dk-tile-sub { font-size: var(--fs-s); color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .dk-tile-sub em { font-style: normal; font-weight: 650; }
+.dk-tile-more { display: inline-block; vertical-align: -2px; margin-left: 2px; color: var(--muted); }
+/* „Service ▸“: Leistungen und Preise (reine Auskunft) */
+.dk-svc { max-height: min(62vh, 520px); overflow-y: auto; }
+.dk-svc-g + .dk-svc-g { margin-top: 6px; }
+.dk-svc-h { padding: 8px 10px 4px; font-size: var(--fs-xs); font-weight: 650; color: var(--muted); }
+.dk-svc-r { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 8px; }
+.dk-svc-r:hover { background: var(--hover); }
+.dk-svc-r b { text-align: right; font-variant-numeric: tabular-nums; }
+.dk-svc-d { font-size: var(--fs-s); }
+.dk-svc-empty { padding: 10px; }
+.dk-sign-terms { max-height: 120px; overflow-y: auto; margin: 0 0 10px; }
 .dk-tile-sub em.warn { color: var(--warn); }
 .dk-tile-sub em.danger { color: var(--danger); }
 .dk-badges { position: absolute; top: -8px; right: -6px; display: flex; gap: 2px; }
@@ -3403,7 +3485,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-tool.ico-s .lbl { display: none; }
 
   .dk-gbar-m:not(.dk-today .dk-gbar-m) { display: none; }
-  .dk-rabatt-l, .dk-ins-amt { display: none; }
+  .dk-rabatt-l { display: none; }
   /* Unterleiste: „davon“ und „Verspätung“ entfallen, die Beträge bleiben ungekürzt (Volltext im title) */
   .dk-s-hide { display: none; }
   .dk-s-only { display: inline; }
@@ -3647,4 +3729,26 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .labels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .label-cell { border: 1px dashed #bbb; padding: 8px; text-align: center; color: #000; background: white; break-inside: avoid; border-radius: 3px; }
 .label-cell .barcode { height: 48px; }
+/* Kunden-Etikett 50 × 25 mm */
+.label-cust { width: 50mm; height: 25mm; padding: 2mm; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1mm; overflow: hidden; }
+.label-cust .label-name { font-size: 10px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.label-cust .barcode, .label-cust svg { max-width: 100%; height: auto; }
 @media print { .doc { box-shadow: none; padding: 0; max-width: none; } .label-cell { border: 1px dotted #ccc; } }
+/* Fußtext und Bindungs-Text (System › Texte auf Ausdrucken) */
+.doc .doc-foot { margin-top: 22px; padding-top: 8px; border-top: 1px solid #ddd; font-size: 10.5px; color: #444; white-space: pre-line; text-align: center; }
+.doc .doc-binding { margin-top: 22px; padding-top: 10px; border-top: 1px solid #bbb; font-size: 11px; color: #222; break-inside: avoid; }
+.doc .doc-binding p { margin: 4px 0 0; white-space: pre-line; }
+.doc .doc-binding .sig-line { width: 50%; }
+/* Bon 80 mm (?format=bon): schmale Seite, eine Spalte, kleinere Schrift */
+.print-bon .doc { width: 74mm; max-width: 74mm; padding: 10px 8px; font-size: 10.5px; }
+.print-bon .doc h1 { font-size: 13px; }
+.print-bon .doc .row.between { flex-direction: column; gap: 6px; }
+.print-bon .doc .row.between > div { text-align: left !important; }
+.print-bon .doc table { margin: 6px 0; }
+.print-bon .doc table[style] { width: 100% !important; }
+.print-bon .doc tbody > tr > td[style*='50%'] { display: block; width: auto !important; }
+.print-bon .doc tbody > tr:has(> td[style*='50%']) > td { display: block; }
+.print-bon .doc th, .print-bon .doc td { padding: 3px 2px; }
+.print-bon .doc .barcode, .print-bon .doc svg { max-width: 100%; }
+.print-bon .no-print { max-width: 74mm !important; }
+@media print { .print-bon { padding: 0 !important; } .print-bon .doc { width: auto; max-width: none; padding: 0; } }

@@ -5,6 +5,7 @@ import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronD
 import JsBarcode from 'jsbarcode';
 import { STATUS, moneyBlurText, numText } from '../lib/format.js';
 import CatIcon from './CatIcon.jsx';
+import { getProfile, soundKind, SOUND_TONES } from '../lib/station.js';
 
 /**
  * Knopf; loading: Drehsymbol und gesperrt. disabled steht bewusst NACH den übrigen Angaben – ein disabled={false} des
@@ -539,18 +540,39 @@ export const PercentInput = forwardRef(function PercentInput({ value, onChange, 
 /* ---------------- Akustisches Feedback beim Scannen ---------------- */
 
 let audioCtx;
-export function beep(freq = 880, ms = 90) {
+/** einen Ton spielen; at = Versatz in Sekunden (Tonfolgen) */
+function tone(freq, ms, vol, at = 0) {
   try {
     audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.frequency.value = freq;
-    g.gain.value = 0.08;
+    g.gain.value = 0.13 * Math.max(0, Math.min(100, vol)) / 100;
     o.connect(g).connect(audioCtx.destination);
-    o.start();
-    o.stop(audioCtx.currentTime + ms / 1000);
+    const t = audioCtx.currentTime + at;
+    o.start(t);
+    o.stop(t + ms / 1000);
   } catch {
     /* kein Audio */
+  }
+}
+/**
+ * Ton der Theke – je Arbeitsplatz ein/aus (System › Dieser Arbeitsplatz › Töne): tiefe Töne (< 400 Hz) sind „Fehler und
+ * Warnungen“ (Vorgabe an), höhere „Scan in Ordnung“ (Vorgabe aus).
+ */
+export function beep(freq = 880, ms = 90) {
+  const p = getProfile();
+  if (!p.sounds[soundKind(freq)]) return;
+  tone(freq, ms, p.volume);
+}
+/** benannter Ton (done = Kunde fertig, open = offener Betrag, error, scan); force = auch wenn abgeschaltet (Knopf „Test“) */
+export function sound(kind, force = false) {
+  const p = getProfile();
+  if (!force && !p.sounds[kind]) return;
+  let at = 0;
+  for (const [f, ms] of SOUND_TONES[kind] || []) {
+    tone(f, ms, p.volume, at);
+    at += ms / 1000 + 0.04;
   }
 }
 
@@ -740,8 +762,11 @@ function PayIcon({ v }) {
  * Zahlart als ruhiger Segment-Umschalter (nur Text); disabled: { [wert]: Grund } sperrt einzelne Zahlarten (Grund als title).
  * icons: Symbol über dem Wort (Kachelknöpfe im Kassieren-Panel, DESIGN §2.12) – der Name bleibt das Wort.
  */
-export function PayMethodPicker({ value, onChange, withLater, disabled, icons = false }) {
-  const opts = [['karte', 'Karte'], ['bar', 'Bar'], ['rechnung', 'Rechnung'], ...(withLater ? [['later', 'Später']] : [])];
+/** allowed: aktive Zahlungsarten in Reihenfolge (System › Zahlungsarten) – fehlende Arten erscheinen nicht, „Später“ bleibt */
+export function PayMethodPicker({ value, onChange, withLater, disabled, icons = false, allowed }) {
+  const base = [['karte', 'Karte'], ['bar', 'Bar'], ['rechnung', 'Rechnung']];
+  const shown = allowed ? base.filter(([v]) => allowed.includes(v) || v === value).sort((a, b) => allowed.indexOf(a[0]) - allowed.indexOf(b[0])) : base;
+  const opts = [...shown, ...(withLater ? [['later', 'Später']] : [])];
   return (
     <div className="pay-methods" role="radiogroup" aria-label="Zahlart">
       {opts.map(([v, l]) => (

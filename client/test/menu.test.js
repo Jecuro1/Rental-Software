@@ -30,7 +30,7 @@ const RUN_IDS = new Set([
   'fokus.scan'
 ]);
 /** Programmbefehle, die die App (App.jsx `commands`) heute ausführt */
-const APP_CMDS = new Set(['palette', 'help', 'theme', 'logout', 'newCustomer', 'download']);
+const APP_CMDS = new Set(['palette', 'help', 'theme', 'logout', 'newCustomer', 'download', 'reprint', 'zwert', 'about']);
 /** Routen der App (App.jsx <Routes>) */
 const ROUTES = ['/', '/rueckgabe', '/vertraege', '/reservierungen', '/kunden', '/inventar', '/kasse', '/auswertungen', '/einstellungen'];
 const routeOk = (to) => ROUTES.includes(to.split('?')[0]);
@@ -64,11 +64,11 @@ test('jeder Eintrag hat genau ein Ziel (to | run | cmd | submenu)', () => {
 
 test('run-Kennungen stehen in der Liste aus MENUE-SPEC §5.3; Befehle sichtbarer Einträge kennt die App', () => {
   for (const it of allItems) if (it.run) assert.ok(RUN_IDS.has(it.run), `${it.id}: run ${it.run} unbekannt`);
-  for (const it of menuItems.filter((x) => !x.hidden)) if (it.cmd) assert.ok(APP_CMDS.has(it.cmd), `${it.id}: Befehl ${it.cmd} fehlt in App.jsx`);
-  // gebaute Einträge (Kategorie a) dürfen nicht ausgeblendet sein, noch nicht gebaute (b) nie sichtbar
-  for (const it of menuItems) {
-    if (it.kat === 'b') assert.equal(it.hidden, true, `${it.id}: Kategorie b muss bis Schritt 5 ausgeblendet sein`);
-    else assert.ok(!it.hidden, `${it.id}: Kategorie a ist ausgeblendet`);
+  for (const it of allItems) if (it.cmd) assert.ok(APP_CMDS.has(it.cmd), `${it.id}: Befehl ${it.cmd} fehlt in App.jsx`);
+  // seit Schritt 5 ist alles gebaut: kein Eintrag ausgeblendet, keiner mehr in Kategorie b (Später = nicht im Modell)
+  for (const it of allItems) {
+    assert.equal(it.kat, 'a', `${it.id}: Kategorie ${it.kat}`);
+    assert.ok(!it.hidden, `${it.id}: ist ausgeblendet`);
   }
 });
 
@@ -78,7 +78,7 @@ test('jedes Symbol existiert in lucide-react und ist in menuIcons.js eingetragen
       const name = textOf(it.icon, ctx);
       assert.ok(name, `${it.id}: kein Symbol`);
       assert.ok(lucide[name], `${it.id}: Symbol ${name} gibt es in lucide-react nicht`);
-      if (menuItems.includes(it)) assert.equal(ICONS[name], lucide[name], `${it.id}: Symbol ${name} fehlt in menuIcons.js`);
+      assert.equal(ICONS[name], lucide[name], `${it.id}: Symbol ${name} fehlt in menuIcons.js`);
     }
   }
 });

@@ -60,7 +60,8 @@ export function MenuActionProvider({ commands, go, children }) {
 
   const cmd = useCallback((name, item) => {
     const f = cmds.current?.[name];
-    if (f) f(item?.arg, item);
+    // dritter Wert: Meldungen der Seite lesen (Z-Wert-Rechner holt so die Maße der gewählten Person der Theke)
+    if (f) f(item?.arg, item, { peek: (id) => page.current[id] || null });
   }, []);
 
   /** Eintrag ausführen (§5.2); gesperrte Einträge zeigen nur den Grund */
@@ -91,7 +92,10 @@ export function MenuActionProvider({ commands, go, children }) {
     toast.info(item.offReason || THEKE_REASON);
   }, [cmd, fire, toast]);
 
-  const api = useMemo(() => ({ register, run, fire }), [register, run, fire]);
+  /** gemeldete Aktion selbst lesen (z. B. Maße der gewählten Person für den Z-Wert-Rechner) – null, wenn nicht gemeldet */
+  const peek = useCallback((id) => page.current[id] || null, []);
+
+  const api = useMemo(() => ({ register, run, fire, peek }), [register, run, fire, peek]);
   return (
     <Ctx.Provider value={api}>
       <ViewCtx.Provider value={view}>{children}</ViewCtx.Provider>
@@ -123,5 +127,5 @@ export function useMenuRunner() {
     if (item.else) return { on: true, keys: globalKeys };
     return { on: false, reason: item.offReason || (path === '/' ? 'Hier nicht verfügbar' : THEKE_REASON), keys: globalKeys };
   }, [view]);
-  return { state, run: ctx?.run || (() => {}), fire: ctx?.fire || (() => false), view };
+  return { state, run: ctx?.run || (() => {}), fire: ctx?.fire || (() => false), peek: ctx?.peek || (() => null), view };
 }

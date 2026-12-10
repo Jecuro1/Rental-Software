@@ -24,14 +24,18 @@ import { useApi, useMedia } from '../lib/hooks.js';
 import { getDraft, dropDraft, findDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
-import { useMenuActions } from '../lib/menuActions.jsx';
+import { useMenuActions, useMenuRunner } from '../lib/menuActions.jsx';
+import { WERKZEUGE, KACHELN, druckenFor } from '../lib/menu.js';
+import { getProfile, getView, withSeps, getRecent, pushRecent, saveRecent, opt, missingRequired, nameCase, birthdayToday, secs } from '../lib/station.js';
+import { useLocalVersion } from '../lib/useLocal.js';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
 import { isoDay, toDate } from '../lib/when.js';
 import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental, applyArticle, articleTarget, moveItem, suggestPersonAfterReturn } from '../lib/rental/model.js';
 import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
-import { beep, useToast, useConfirm, Popover, Modal } from '../components/ui.jsx';
+import { beep, sound, useToast, useConfirm, Popover, Modal } from '../components/ui.jsx';
+import SignaturePad from '../components/SignaturePad.jsx';
 import { useUniSearch, newCustomerFrom, lookupBarcode, LIMITS_LOW } from '../components/UniSearch.jsx';
 import ArticlePicker from '../components/ArticlePicker.jsx';
 import { DateTimeField } from '../components/ListKit.jsx';
@@ -87,6 +91,18 @@ const reasonsBody = (reasons, tail) => (
 );
 /** Verleih-Nr. im Text einer Rückfrage: neutrales Etikett, bricht nie am Bindestrich um (DESIGN 2.13) */
 const VNr = ({ no }) => (no ? <span className="dk-tag dk-tag-in">{no}</span> : null);
+/** feste Listen für die Ansicht je Rolle (unbekannte Kennungen alter Stände fallen weg) */
+const KNOWN = { tools: WERKZEUGE.map((x) => x.id), tiles: KACHELN.map((x) => x.id) };
+const NO_PAY = 'An diesem Platz wird nicht kassiert';
+/** Raster „Leistungen“ der Kachel Service (MENUE-SPEC §10 B9): Gruppe aus einem Stichwort im Namen */
+const SERVICE_GROUPS = [
+  ['Ski-Service', /service|kante|wachs|belag/i],
+  ['Snowboard', /board/i],
+  ['Bindung', /bindung/i],
+  ['Stöcke', /stock|stöck/i],
+  ['Reparaturen', /reparatur|p-?tex/i]
+];
+const serviceGroup = (name) => (SERVICE_GROUPS.find(([, re]) => re.test(name)) || ['Weitere'])[0];
 /** zuletzt an diesem Platz gespeicherter Vertrag (Verleihschein/Duplikat/Rechnung im Leerzustand) – überlebt Seitenwechsel */
 let lastSavedRental = null;
 
@@ -99,6 +115,38 @@ function priceListFor(data, start) {
   return valid[0] || lists.find((l) => l.id === data?.active) || lists.find((l) => l.is_default) || null;
 }
 
+/** Kachel „Service ▸“ (MENUE-SPEC §10 B9): Leistungen und Preise vom Server, nach Stichwort gruppiert – reine Auskunft */
+function ServicePanel() {
+  const { data } = useApi('/service-types', null, ['service']);
+  const list = (data || []).filter((x) => x.active !== 0);
+  const groups = [];
+  for (const x of list) {
+    const g = serviceGroup(x.name);
+    (groups.find((y) => y[0] === g) || groups[groups.push([g, []]) - 1])[1].push(x);
+  }
+  const order = [...SERVICE_GROUPS.map(([g]) => g), 'Weitere'];
+  groups.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+  return (
+    <div className="dk-svc-in" role="region" aria-label="Leistungen und Preise">
+      <div className="pop-sub">Leistungen &amp; Preise – Buchen kommt mit dem Werkstatt-Auftrag</div>
+      {!data ? <div className="dk-svc-empty muted">Wird geladen …</div> : null}
+      {data && !list.length ? <div className="dk-svc-empty muted">Noch keine Leistungen angelegt (Artikel &amp; Lager › Leistungen)</div> : null}
+      {groups.map(([g, xs]) => (
+        <div key={g} className="dk-svc-g">
+          <div className="dk-svc-h">{g}</div>
+          {xs.map((x) => (
+            <div key={x.id} className="dk-svc-r">
+              <span className="dk-ell">{x.name}</span>
+              <span className="dk-svc-d muted">{x.duration_min ? `${x.duration_min} Min.` : ''}</span>
+              <b className="num">{fmtMoney(x.price)}</b>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Desk() {
   const nav = useNavigate();
   const loc = useLocation();
@@ -106,6 +154,12 @@ export default function Desk() {
   const confirm = useConfirm();
   const { settings, can } = useAuth();
   const manager = can('manager');
+  // Arbeitsplatz-Profil, Ansicht je Rolle und Verlauf „Zuletzt bediente Kunden“ – lokal auf diesem PC (System › Arbeitsplatz)
+  const localVer = useLocalVersion();
+  const profile = useMemo(() => getProfile(), [localVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const view = useMemo(() => getView(profile.role, KNOWN), [profile.role, localVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recent = useMemo(() => getRecent(), [localVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const runner = useMenuRunner();
   /* Laufkunde (§1.7): Kundennummer des Laufkunden-Kontos aus den Einstellungen */
   const walkinNo = String(settings?.walkin_customer_no || '').trim();
   /** ist c das Laufkunden-Konto? Dann wird es nie wie ein normaler Kunde geladen (fremde Laufkunden-Verleihe, §1.7/§3.2) */
@@ -135,6 +189,9 @@ export default function Desk() {
   const [priceFor, setPriceFor] = useState(null); // Altzeile für „Preis ändern“
   const [creditInfo, setCreditInfo] = useState(null); // { item, rental, q }
   const [dinFor, setDinFor] = useState(null); // { rentalId, person, shoe }
+  const [signFor, setSignFor] = useState(null); // Verleih, der am Bildschirm unterschrieben wird (Drucken ▾)
+  const histNav = useRef(null); // Kunde, der gerade über ◀ ▶ geladen wird (kommt nicht neu in den Verlauf)
+  const [histMoved, setHistMoved] = useState(false); // ▶ erst nach ◀
   const [extendR, setExtendR] = useState(null);
   const [adjustR, setAdjustR] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -1481,6 +1538,11 @@ export default function Desk() {
   const openRef = useRef(null);
   const openCheckout = async () => {
     if (co.dialog || co.running.current) return;
+    // Arbeitsplatz ohne Kasse (System › Dieser Arbeitsplatz): Kassieren gesperrt – F9, Knopf und Menü
+    if (!profile.pay) {
+      toast.info(NO_PAY);
+      return focusScan();
+    }
     const D = dRef.current;
     const cur = D.sRef.current;
     const its = cur.persons.flatMap((p) => p.items);
@@ -1512,6 +1574,19 @@ export default function Desk() {
     if (its.length && reasonNow) {
       toast.warn(reasonNow);
       return focusScan();
+    }
+    // Theke & Warnungen (§8.3): Pflichtfelder beim Kassieren eines neuen Verleihs (nicht Laufkunde), Hinweis ohne Kaution
+    if (its.length && !cur.walkin && (cur.customer || newNow)) {
+      const miss = missingRequired(settings, C.sRef.current.form);
+      if (miss.length) {
+        const text = `${miss.map(([, l]) => l).join(', ')} ${miss.length === 1 ? 'fehlt' : 'fehlen'}`;
+        toast.warn(text);
+        if (opt(settings, 'desk_required_enforce')) {
+          say('bad', text);
+          return focusField(miss[0][0]);
+        }
+      }
+      if (opt(settings, 'desk_warn_no_deposit') && !(Number(cur.deposit?.amount) > 0) && !cur.deposit?.type) toast.warn('Verleih ohne Kaution');
     }
     co.open();
   };
@@ -1751,14 +1826,14 @@ export default function Desk() {
     const many = dev.customer && shownList.length > 1;
     return {
       on: false,
-      reason: 'Verleih wählen',
+      reason: dev.customer && !shownList.length ? 'Kein Verleih beim Kunden' : 'Verleih wählen',
       ...(many && { fn: () => (menu === `print:${q}` ? closeMenu() : setMenu(`print:${q}`)), popup: 'menu', expanded: menu === `print:${q}`, clickable: true })
     };
   };
   const printQ = menu?.startsWith('print:') ? menu.slice(6) : null;
   const printPop = (
     <Popover open={printQ != null} onClose={closeMenu} align="left" width={340} className="dk-menu">
-      <div className="pop-sub">{printQ?.includes('nurBelege') ? 'Rechnung A4' : printQ === '?doc=rechnung' ? 'Rechnung' : printQ === '?copy=1' ? 'Duplikat' : 'Verleihschein'} – Verleih wählen</div>
+      <div className="pop-sub">{printQ?.includes('format=bon') ? 'Rechnung Bon' : printQ?.includes('nurBelege') ? 'Rechnung A4' : printQ === '?doc=rechnung' ? 'Verleihschein + Rechnung' : printQ === '?copy=1' ? 'Duplikat' : printQ?.includes('zusatz=bindung') ? 'Verleihschein mit Bindungs-Text' : 'Verleihschein'} – Verleih wählen</div>
       {shownList.map((r) => (
         <button key={r.id} type="button" className="menu-row" onClick={() => { closeMenu(); openPrint(`/print/contract/${r.id}${printQ}`); }}>
           <b>{r.contract_no}</b>
@@ -1779,10 +1854,77 @@ export default function Desk() {
     enqueueJob(fn);
   };
   const periodTool = { on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), title: 'Ausgabe und Rückgabe ändern', popup: 'dialog', expanded: menu === 'period' };
+  /* ---------------- Erweiterungen Schritt 5 (MENUE-SPEC §10) ---------------- */
+  // Drucken ▾ (§7.1): dieselben Ziele wie das Menü „Datei“; Bindungs-Text nur, wenn er unter System › Texte steht
+  const bindText = String(opt(settings, 'print_binding_text') || '').trim();
+  const signTool = printTarget
+    ? { on: true, fn: () => setSignFor(printTarget), title: `Verleihschein ${printTarget.contract_no} unterschreiben` }
+    : { on: false, reason: dev.customer && !shownList.length ? 'Kein Verleih beim Kunden' : 'Verleih wählen' };
+  const printActs = {
+    'druck.verleihschein': printTool('', 'Verleihschein'),
+    'druck.beides': printTool('?doc=rechnung', 'Verleihschein + Rechnung'),
+    'druck.rechnung': printTool('?doc=rechnung&nurBelege=1', 'Rechnung A4'),
+    'druck.bon': printTool('?doc=rechnung&nurBelege=1&format=bon', 'Rechnung Bon'),
+    'druck.duplikat': printTool('?copy=1', 'Duplikat'),
+    'druck.unterschreiben': signTool,
+    'druck.bindung': bindText ? printTool('?zusatz=bindung', 'Verleihschein mit Bindungs-Text') : { on: false, reason: 'Bindungs-Text fehlt (System › Texte)' }
+  };
+  // Storno (§10 B4): gewählte Zeile „neu“/„reserviert“ entfernen – wie Entf im Raster
+  const storno = selRow
+    ? {
+      on: true,
+      title: `– ${selRow.kind === 'neu' ? selRow.it.barcode || 'Position' : 'reservierten Platz'} entfernen`,
+      fn: () => {
+        if (selRow.kind === 'neu') d.removeItem(selRow.pi, selRow.id);
+        else d.updatePerson(selRow.pi, { wanted: selRow.p.wanted.filter((_, j) => j !== selRow.wi) });
+        setSel(null);
+        focusScan();
+      }
+    }
+    : { on: false, reason: 'Neue Position wählen' };
+  // Verlauf ◀ ▶ (§7.2, §10 B11): Stelle des geladenen Kunden im Verlauf; ▶ nur nach ◀
+  const histAt = customer ? recent.findIndex((x) => x.id === customer.id) : -1;
+  const histGo = (i) => {
+    const e = recent[i];
+    if (!e) return;
+    histNav.current = e.id;
+    enqueueJob(async () => {
+      let c = null;
+      try {
+        c = await freshCustomer(e.id);
+      } catch (err) {
+        beep(220, 200);
+        toast.error(err?.status === 404 ? 'Kunde nicht gefunden' : err);
+      }
+      if (c) await switchCustomer(c);
+      setTimeout(() => { if (histNav.current === e.id) histNav.current = null; }, 800);
+    });
+  };
+  const histBack = recent[histAt + 1] ? { on: true, fn: () => histGo(histAt + 1), title: `Vorheriger Kunde – ${recent[histAt + 1].name}` } : { on: false, reason: 'Kein früherer Kunde' };
+  const histFwd = histMoved && histAt > 0 ? { on: true, fn: () => histGo(histAt - 1), title: `Nächster Kunde – ${recent[histAt - 1].name}` } : { on: false, reason: 'Kein späterer Kunde' };
+  const etikett = customer ? { on: true, fn: () => openPrint(`/print/labels?kunde=${customer.id}`), title: `Etikett ${customer.customer_no || customerName(customer)}` } : { on: false, reason: 'Zuerst einen Kunden laden' };
+  const zwertTool = { on: true, fn: () => runner.run({ cmd: 'zwert' }) };
+  // Z-Wert-Rechner (§10 B12): Maße der gewählten Person; „Übernehmen“ setzt sie dort (Z-Wert rechnet die Person selbst)
+  const personData = target
+    ? {
+      on: true,
+      fn: () => ({
+        person: { ...target, name: target.name || (target.is_customer && customer ? customerName(customer) : '') || `Person ${tIdx + 1}` },
+        apply: cust.walkin && target.is_customer ? null : (f) => {
+          const n = (v) => (String(v ?? '').trim() === '' ? '' : String(v).replace(',', '.'));
+          d.updatePerson(tIdx, { weight_kg: n(f.weight_kg), height_cm: n(f.height_cm), birth_year: f.birth_year ? Number(f.birth_year) : '', skier_type: f.skier_type || '', sole_length_mm: n(f.sole_length_mm), din_manual: false });
+          say('ok', 'Maße und Z-Wert übernommen');
+        }
+      })
+    }
+    : { on: false, reason: 'Keine Person gewählt' };
+  // Kachel „Service ▸“ (§10 B9): reine Auskunft – Leistungen und Preise vom Server
+  const serviceTile = { on: true, fn: () => (menu === 'service' ? closeMenu() : setMenu('service')), title: '– Leistungen und Preise der Werkstatt', expanded: menu === 'service' };
+  const credit0 = shownList.some((r) => r.status !== 'cancelled' && balanceOf(r) < -0.009);
   const tools = {
-    Verleihschein: printTool('', 'Verleihschein'),
-    Duplikat: printTool('?copy=1', 'Duplikat'),
-    Rechnung: printTool('?doc=rechnung', 'Rechnung'),
+    Verleihschein: printActs['druck.verleihschein'],
+    Duplikat: printActs['druck.duplikat'],
+    Rechnung: printActs['druck.beides'],
     Zeitraum: periodTool,
     Rückgabezeit: { ...periodTool, title: 'Rückgabezeit – Zeitraum ändern' },
     'Kunde suchen': {
@@ -1807,7 +1949,15 @@ export default function Desk() {
     Schaden: schaden,
     Parken: d.renting || d.dirty ? { on: true, fn: () => { d.park(); toIdle(); } } : { on: false, reason: 'Nichts zu parken' },
     Verwerfen: d.dirty || cust.newMode ? { on: true, fn: discardFlow } : { on: false, reason: 'Nichts zu verwerfen' },
-    Hilfe: { on: true, fn: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true })) }
+    Hilfe: { on: true, fn: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true })) },
+    'Vorheriger Kunde': histBack,
+    'Nächster Kunde': histFwd,
+    'Kunde abschließen': !idle || dev.customer || dev.foreignTouched.size ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' },
+    'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson } : { on: false, reason: 'Zuerst einen Kunden laden' },
+    Storno: storno,
+    'Etikett Kunde': etikett,
+    'Z-Wert-Rechner': zwertTool,
+    'Benutzer wechseln': { on: true, fn: () => runner.run({ cmd: 'logout' }) }
   };
   const tiles = {
     Reservierungen: {
@@ -1845,6 +1995,10 @@ export default function Desk() {
       : { on: false, reason: 'Noch keine Artikel im neuen Verleih' },
     'Manuelle Preisvergabe': preis,
     Analyse: customer ? { on: true, fn: () => setLists('an'), title: '– Kundenverlauf' } : { on: false, reason: 'Zuerst einen Kunden laden' },
+    Service: serviceTile,
+    'Guthaben auszahlen': credit0 ? (profile.pay ? { on: true, fn: () => openRef.current() } : { on: false, reason: NO_PAY }) : { on: false, reason: 'Kein Guthaben' },
+    'Bindungs-Text': printActs['druck.bindung'],
+    'Z-Wert-Rechner': zwertTool,
     Schließen: !idle || dev.customer || dev.foreignTouched.size ? { on: true, fn: closeFlow } : { on: false, reason: 'Nichts geöffnet' }
   };
 
@@ -1891,17 +2045,18 @@ export default function Desk() {
     : '';
   // Kassieren-Knopf: gesperrt, wenn es nichts zu kassieren gibt (kein neuer Verleih, keine Salden, keine Kaution zurück)
   const nothing = !items.length && !shownRentals.some((r) => r.status !== 'cancelled' && Math.abs(balanceOf(r)) > 0.009) && !depBackList.length;
-  const ctaReason = nothing ? NOTHING : items.length && !walkinAsk ? reasonNow : null;
+  const ctaReason = !profile.pay ? NO_PAY : nothing ? NOTHING : items.length && !walkinAsk ? reasonNow : null;
   /*
    * Menüleiste und Befehlssuche (MENUE-SPEC §5.3): dieselben Objekte wie Werkzeugleiste, Kacheln und F-Tasten – kein
    * eigener Ablauf. Kassieren wie der Knopf der Unterleiste; Guthaben auszahlen = Kassieren mit Erstattung (SPEC §6.2).
    */
-  const credit = shownRentals.some((r) => r.status !== 'cancelled' && balanceOf(r) < -0.009);
   useMenuActions({
-    'druck.verleihschein': tools.Verleihschein,
-    'druck.duplikat': tools.Duplikat,
-    'druck.beides': tools.Rechnung,
-    'druck.rechnung': printTool('?doc=rechnung&nurBelege=1', 'Rechnung'),
+    ...printActs,
+    'verleih.storno': storno,
+    'kunde.zurueck': histBack,
+    'kunde.vor': histFwd,
+    'kunde.etikett': etikett,
+    'theke.person.daten': personData,
     'theke.kassieren': { on: !ctaReason, reason: ctaReason, fn: openCheckout },
     'theke.person': tiles['Person hinzufügen'],
     'theke.ohneBarcode': tools['Ohne Barcode'],
@@ -1916,7 +2071,7 @@ export default function Desk() {
     'verleih.verlaengern': verlaengern,
     'kasse.rabatt': tiles.Rabatt,
     'kasse.preis': preis,
-    'kasse.guthaben': credit ? { on: true, fn: openCheckout } : { on: false, reason: 'Kein Guthaben' },
+    'kasse.guthaben': tiles['Guthaben auszahlen'],
     'kunde.suchen': tools['Kunde suchen'],
     'kunde.neu': tools['Neuer Kunde'],
     'kunde.speichern': tools['Kunde speichern'],
@@ -1928,6 +2083,120 @@ export default function Desk() {
     'reservierung.uebernehmen': tiles.Reservierungen,
     'fokus.scan': { on: true, fn: focusScan }
   });
+
+  /* ---------------- Arbeitsplatz und Theke & Warnungen (MENUE-SPEC §8.2/§8.3) ---------------- */
+  const live = useRef({});
+  live.current = { settings, setBand, say, closeFlow, focusScan, custInfo, items: items.length, dev, menu, customer, s };
+  // Verlauf „Zuletzt bediente Kunden“ (nicht Laufkunde); über ◀ ▶ geladen bleibt die Reihenfolge; Geburtstags-Hinweis
+  const custId = customer?.id ?? null;
+  useEffect(() => {
+    if (!customer || isWalkinCust(customer) || s.walkin) return;
+    if (histNav.current === customer.id) {
+      histNav.current = null;
+      setHistMoved(true);
+    } else {
+      setHistMoved(false);
+      saveRecent(pushRecent(getRecent(), { id: customer.id, name: customerName(customer), no: customer.customer_no }));
+    }
+    if (opt(settings, 'desk_birthday_hint') && birthdayToday(customer.birth_date)) toast.info(`${customerName(customer)} hat heute Geburtstag`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [custId]);
+  // Namen groß schreiben beim Verlassen von Nachname/Vorname; Hinweis „Feststelltaste aktiv“ beim Tippen im Band
+  useEffect(() => {
+    const NAME = { Nachname: 'last_name', Vorname: 'first_name' };
+    let caps = false;
+    const out = (e) => {
+      const t = e.target;
+      const k = NAME[t?.getAttribute?.('aria-label')];
+      if (!k || t.readOnly || !t.closest?.('.dk-form') || !opt(live.current.settings, 'desk_name_case')) return;
+      const v = nameCase(t.value);
+      if (v !== t.value) live.current.setBand(k, v);
+    };
+    const key = (e) => {
+      const t = e.target;
+      if (!e.getModifierState || !t?.closest?.('.dk-form') || !t.matches?.('input, textarea')) return;
+      const on = e.getModifierState('CapsLock');
+      if (on && !caps && opt(live.current.settings, 'desk_caps_warn')) live.current.say('info', 'Feststelltaste aktiv');
+      caps = on;
+    };
+    document.addEventListener('focusout', out, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('focusout', out, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, []);
+  // Bruchschutz bei neuem Verleih vorgewählt: beim ersten Artikel eines neuen Entwurfs (nie bei fortgesetzten)
+  const insSeen = useRef({ id: null, n: 0 });
+  useEffect(() => {
+    const prev = insSeen.current;
+    insSeen.current = { id: s.id, n: items.length };
+    if (prev.id === s.id && prev.n === 0 && items.length > 0 && !s.insurance && opt(settings, 'desk_insurance_default')) d.set({ insurance: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.id, items.length]);
+  // zweites Gerät derselben Art bei einer Person (Entwurf + offene Geräte): gelber Hinweis, kein Blocken
+  const doubleKey = useMemo(() => {
+    if (!opt(settings, 'desk_warn_double')) return '';
+    const grp = (cid) => (categories || []).find((c) => c.id === cid)?.group_name || '';
+    const hits = [];
+    persons.forEach((p, i) => {
+      const seen = new Map();
+      for (const it of p.items) {
+        const g = grp(it.category_id);
+        if (!g || /zubeh/i.test(g)) continue;
+        if (seen.has(g)) hits.push(`${p.name || `Person ${i + 1}`}|${g}|${it.id}`);
+        seen.set(g, true);
+      }
+    });
+    return hits.join('#');
+  }, [persons, categories, settings]);
+  const doubleSeen = useRef(new Set());
+  useEffect(() => {
+    for (const h of doubleKey ? doubleKey.split('#') : []) {
+      if (doubleSeen.current.has(h)) continue;
+      doubleSeen.current.add(h);
+      const [who, g] = h.split('|');
+      toast.warn(`${who} bekommt ein zweites Gerät „${g}“`);
+    }
+  }, [doubleKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Töne „Kunde fertig“ / „Offener Betrag“: beim Kunden ist das letzte offene Gerät zurück
+  const lastOpen = useRef({ id: null, n: 0 });
+  useEffect(() => {
+    const prev = lastOpen.current;
+    lastOpen.current = { id: custId, n: devOpen };
+    if (prev.id === custId && custId && prev.n > 0 && devOpen === 0) sound(Math.abs(amount) > 0.009 ? 'open' : 'done');
+  }, [custId, devOpen, amount]);
+  // Zeitgeber: Scanfeld nach x s ohne Eingabe (Fokus auf keinem Feld, nichts offen); Kunde nach x s abschließen, wenn nichts verloren geht
+  useEffect(() => {
+    const scanAfter = secs(profile.scanAfter) * 1000;
+    const closeAfter = secs(profile.closeAfter) * 1000;
+    if (!scanAfter && !closeAfter) return;
+    let last = Date.now();
+    const bump = () => { last = Date.now(); };
+    const evs = ['keydown', 'mousedown', 'pointerdown', 'wheel', 'touchstart'];
+    evs.forEach((ev) => window.addEventListener(ev, bump, true));
+    const t = setInterval(() => {
+      const L = live.current;
+      const quiet = Date.now() - last;
+      if (document.querySelector(OVERLAY) || document.querySelector('.popover, .mp') || L.menu) return;
+      const a = document.activeElement;
+      const inField = a && a.matches?.('input, select, textarea, [contenteditable="true"]');
+      if (scanAfter && quiet >= scanAfter && !inField && document.querySelector('.dk')) {
+        L.focusScan();
+        last = Date.now();
+        return;
+      }
+      if (closeAfter && quiet >= closeAfter && L.customer && !L.items && L.dev.pending.length === 0 && !L.dev.foreignTouched.size
+        && !dirtyReasons(L.s, L.custInfo()).length) {
+        last = Date.now();
+        L.closeFlow();
+      }
+    }, 1000);
+    return () => {
+      clearInterval(t);
+      evs.forEach((ev) => window.removeEventListener(ev, bump, true));
+    };
+  }, [profile.scanAfter, profile.closeAfter]);
   // Leisten über dem Raster: fremde Verträge (§3.1) und fehlende Live-Verbindung (§7.5)
   const foreign = [...dev.foreignTouched.values()];
   const strips = (
@@ -1976,12 +2245,33 @@ export default function Desk() {
     />
   );
 
+  // Werkzeugleiste und Schnellknöpfe der Arbeitsplatz-Rolle (System › Ansicht anpassen)
+  const toolItems = withSeps(view.tools.map((id) => WERKZEUGE.find((x) => x.id === id)).filter(Boolean));
+  const tileItems = view.tiles.map((id) => KACHELN.find((x) => x.id === id)).filter(Boolean);
+  /** Verleihschein unterschreiben (§10 B3): Druckfenster sofort öffnen (Popup-Sperre), Unterschrift speichern, dann drucken */
+  const saveSignature = async (sig) => {
+    const r = signFor;
+    if (!sig || !r) return;
+    const w = openPrint('about:blank');
+    try {
+      await api.put(`/rentals/${r.id}`, { signature: sig });
+      setSignFor(null);
+      say('ok', `Unterschrift gespeichert · ${r.contract_no}`);
+      const url = `/print/contract/${r.id}`;
+      if (w) w.location.href = url;
+      else openPrint(url);
+    } catch (e) {
+      w?.close();
+      toast.error(e);
+    }
+  };
+
   const pickerFor = picker ? (persons[picker.idx] ? persons[picker.idx].name || `Person ${picker.idx + 1}` : customer ? customerName(customer) : undefined) : undefined;
 
   return (
     <div className="dk" data-state={idle ? 'idle' : 'open'}>
       <h1 className="sr-only">Theke</h1>
-      <DeskToolbar tools={tools} period={period} returnTime={fmtTime(end)} periodPop={periodPop} printPop={printPop} />
+      <DeskToolbar items={toolItems} tools={tools} print={druckenFor(profile.role, profile.bon)} printActs={printActs} period={period} returnTime={fmtTime(end)} periodPop={periodPop} printPop={printPop} />
 
       <div className="dk-band">
         <div className="dk-card dk-formcard">
@@ -2018,7 +2308,10 @@ export default function Desk() {
             }}
           />
         </div>
-        <QuickTiles tiles={tiles}>
+        <QuickTiles list={tileItems} tiles={tiles}>
+          <Popover open={menu === 'service'} onClose={closeMenu} align="right" width={420} className="dk-menu dk-tile-pop dk-svc">
+            <ServicePanel />
+          </Popover>
           <DiscountPopover open={menu === 'disc'} onClose={closeMenu} d={d} onDiscount={onDiscount} onScan={(code) => { closeMenu(); routeCode(code); }} />
           <Popover open={menu === 'poles'} onClose={closeMenu} align="right" width={300} className="dk-menu dk-tile-pop">
             <div className="pop-sub">Stöcke – Kategorie wählen</div>
@@ -2192,6 +2485,10 @@ export default function Desk() {
           })
         }
       />
+      <Modal open={!!signFor} onClose={() => { setSignFor(null); focusScan(); }} title={signFor ? `Unterschrift des Mieters · ${signFor.contract_no}` : 'Unterschrift'} width={640}>
+        {settings.contract_terms ? <p className="muted small dk-sign-terms">{settings.contract_terms}</p> : null}
+        <SignaturePad onCancel={() => { setSignFor(null); focusScan(); }} onSave={saveSignature} />
+      </Modal>
       <DinDialog
         open={!!dinFor}
         person={dinFor?.person}

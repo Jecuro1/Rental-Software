@@ -9,6 +9,7 @@ import { toDate, dayDiff, since, useNow } from '../lib/when.js';
 import { Badge, StatusBadge, SearchBox, Segmented, TBMenu, EmptyState, Kbd } from '../components/ui.jsx';
 import { RangeChip, Who, listStamp } from '../components/ListKit.jsx';
 import { openPrint } from './RentalDetail.jsx';
+import { useAuth } from '../lib/auth.jsx';
 
 const OPEN = ['active', 'partial'];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -74,12 +75,15 @@ export default function Rentals() {
     F12: { label: 'Zeitraum', fn: () => setRangeOpen((v) => !v) }
   });
   // Menüleiste (MENUE-SPEC §5.3): Drucken des gewählten Verleihs
+  const { settings } = useAuth();
   const pick = (q) => (cur ? { on: true, fn: () => openPrint(`/print/contract/${cur.id}${q}`) } : { on: false, reason: 'Verleih wählen' });
   useMenuActions({
     'druck.verleihschein': pick(''),
     'druck.duplikat': pick('?copy=1'),
     'druck.beides': pick('?doc=rechnung'),
-    'druck.rechnung': pick('?doc=rechnung&nurBelege=1')
+    'druck.rechnung': pick('?doc=rechnung&nurBelege=1'),
+    'druck.bon': pick('?doc=rechnung&nurBelege=1&format=bon'),
+    'druck.bindung': String(settings.print_binding_text || '').trim() ? pick('?zusatz=bindung') : { on: false, reason: 'Bindungs-Text fehlt (System › Texte)' }
   });
 
   const sum = rows.reduce((s, r) => ({ total: s.total + (r.status === 'cancelled' ? 0 : r.total), open: s.open + Math.max(0, r.total - r.paid), items: s.items + r.items }), { total: 0, open: 0, items: 0 });

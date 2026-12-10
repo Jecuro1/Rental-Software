@@ -7,6 +7,7 @@ import { useLive } from '../lib/live.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { useMenuActions } from '../lib/menuActions.jsx';
 import { useAuth } from '../lib/auth.jsx';
+import { activePay } from '../lib/station.js';
 import { fmtMoney, customerName, parseNum, round2, STATUS } from '../lib/format.js';
 import { setLeaveGuard } from '../lib/leaveGuard.js';
 import { toDate, isoDay, dayTime, stamp, dueText, useNow } from '../lib/when.js';
@@ -681,7 +682,7 @@ export default function Returns() {
             <div className="co-sec">
               {/* „Nachzahlung“ nur, wenn allein Zuschläge offen sind (wie der Text oben) – sonst ist es die normale Zahlung inkl. Zuschlag */}
               <div className="co-sec-l">{refund ? 'Erstattung' : extra && extraOnly ? 'Nachzahlung' : 'Zahlung'} · Zahlart</div>
-              <PayMethodPicker value={method} onChange={setMethod} />
+              <PayMethodPicker value={method} onChange={setMethod} allowed={activePay(settings)} />
               {method === 'bar' && due > 0.009 && (
                 <>
                   {/* Scan ins Feld (wie im Verleih): Betrag bleibt, der Artikel geht ans Scanfeld der Rückgabe */}

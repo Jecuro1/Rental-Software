@@ -4,7 +4,7 @@
  */
 import {
   Activity, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BadgePercent, Ban, Banknote, BarChart3, Building2, CalendarCheck,
-  CalendarDays, CalendarPlus, CalendarSearch, CheckCheck, CircleAlert, CircleDollarSign, CircleHelp, CircleX, ClipboardList, Coins,
+  CalendarDays, CalendarPlus, CalendarSearch, CheckCheck, ChevronLeft, ChevronRight, Clock, CircleAlert, CircleDollarSign, CircleHelp, CircleX, ClipboardList, Coins,
   Copy, Download, FileSignature, FileText, Files, FolderOpen, Gauge, HandCoins, HardDriveDownload, History, Info, KeyRound, Layers,
   LayoutGrid, LineChart, LogOut, Monitor, Moon, Package, PackagePlus, PackageSearch, Palette, PauseCircle, PenLine, Percent, Printer,
   Receipt, ReceiptText, Ruler, Save, ScanLine, ScrollText, Search, Settings2, Signature, SlidersHorizontal, Sun, Tag, Tags, Trash2,
@@ -13,7 +13,7 @@ import {
 
 export const ICONS = {
   Activity, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BadgePercent, Ban, Banknote, BarChart3, Building2, CalendarCheck,
-  CalendarDays, CalendarPlus, CalendarSearch, CheckCheck, CircleAlert, CircleDollarSign, CircleHelp, CircleX, ClipboardList, Coins,
+  CalendarDays, CalendarPlus, CalendarSearch, CheckCheck, ChevronLeft, ChevronRight, Clock, CircleAlert, CircleDollarSign, CircleHelp, CircleX, ClipboardList, Coins,
   Copy, Download, FileSignature, FileText, Files, FolderOpen, Gauge, HandCoins, HardDriveDownload, History, Info, KeyRound, Layers,
   LayoutGrid, LineChart, LogOut, Monitor, Moon, Package, PackagePlus, PackageSearch, Palette, PauseCircle, PenLine, Percent, Printer,
   Receipt, ReceiptText, Ruler, Save, ScanLine, ScrollText, Search, Settings2, Signature, SlidersHorizontal, Sun, Tag, Tags, Trash2,

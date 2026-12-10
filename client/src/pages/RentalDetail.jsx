@@ -84,6 +84,8 @@ export default function RentalDetail() {
     'druck.duplikat': doc('?copy=1'),
     'druck.beides': doc('?doc=rechnung'),
     'druck.rechnung': doc('?doc=rechnung&nurBelege=1'),
+    'druck.bon': doc('?doc=rechnung&nurBelege=1&format=bon'),
+    'druck.bindung': String(settings.print_binding_text || '').trim() ? doc('?zusatz=bindung') : { on: false, reason: 'Bindungs-Text fehlt (System › Texte)' },
     'druck.unterschreiben': { on: true, fn: () => setModal('sign') },
     'verleih.storno': r.status === 'cancelled' ? { on: false, reason: 'Schon storniert' } : can('manager') ? { on: true, fn: () => cancelRef.current?.() } : { on: false, reason: 'Nur Leitung' },
     'verleih.verlaengern': isOpen ? { on: true, fn: extend } : { on: false, reason: 'Keine offenen Geräte' },

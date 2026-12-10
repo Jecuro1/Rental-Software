@@ -12,6 +12,8 @@ import { fmtMoney, fmtNum, fmtAmount, fmtPct, fmtTime, parseNum, customerName } 
 import { dayLabel } from '../../lib/rental/model.js';
 import { offsetText, cashTotalText, changeInfo, foreignInfoText, depositDefault, printHint, newDepositLine, LATER } from '../checkout.js';
 import { Modal, MoneyInput, PayMethodPicker, useScanGuard } from '../../components/ui.jsx';
+import { useAuth } from '../../lib/auth.jsx';
+import { activePay } from '../../lib/station.js';
 
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 /** Schnellbeträge für „Gegeben“: passend, nächste 10 / 50 / 100 darüber */
@@ -87,6 +89,14 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
     if (m === 'bar' && co.dialog?.sel?.method !== 'bar') wantGiven.current = true;
     co.chooseMethod(m);
   };
+  // Zahlungsarten des Ladens (System › Zahlungsarten): steht die Vorgabe auf einer inaktiven Art → erste aktive (Bar immer)
+  const { settings } = useAuth();
+  const pay = activePay(settings);
+  const curMethod = co.dialog?.sel?.method;
+  useEffect(() => {
+    if (!open || !curMethod || curMethod === LATER || pay.includes(curMethod)) return;
+    co.chooseMethod(['karte', 'bar'].find((m) => pay.includes(m)) || 'bar');
+  }, [open, curMethod, pay.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // eigener F9-Handler des Dialogs (der FKeyProvider ruht, solange ein .modal-backdrop existiert)
   useEffect(() => {
@@ -240,7 +250,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
 
       <div className="dk-co-sec">
         <div className="dk-co-h">Zahlart</div>
-        <div className="dk-co-pay"><PayMethodPicker value={sel.method} onChange={chooseMethod} withLater icons disabled={walkin ? WALKIN_OFF : undefined} /></div>
+        <div className="dk-co-pay"><PayMethodPicker value={sel.method} onChange={chooseMethod} withLater icons allowed={pay} disabled={walkin ? WALKIN_OFF : undefined} /></div>
         {!later && cash.payNewEditable && (
           <label className="dk-co-f">
             <span>Jetzt bezahlt</span>

@@ -526,10 +526,9 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
           </output>
         </Row>
         <Row label="Schutz">
-          <label className="dk-switch" title={`Bruchschutz ${fmtPct(pct)} %`}>
+          <label className="dk-switch" title={`Bruchschutz ${fmtPct(pct)} %${insurance ? ` – ${fmtMoney(totals.insuranceFee)}` : ''}`}>
             <span className="switch"><input type="checkbox" aria-label="Bruchschutz" checked={!!insurance} onChange={(e) => { d.set({ insurance: e.target.checked }); backToScan(); }} /><i /></span>
             <span className="dk-u">{fmtPct(pct)} %</span>
-            <span className="dk-ins-amt">{insurance ? fmtMoney(totals.insuranceFee) : ''}</span>
           </label>
           <span className="dk-sp" />
           <span className="dk-u lab dk-rabatt-l">Rabatt</span>

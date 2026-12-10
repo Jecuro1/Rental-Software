@@ -9,6 +9,7 @@ import { useApi, useDebounced } from '../lib/hooks.js';
 import { fmtMoney, fmtTime, customerName, toInput, addDays, daysBetween, toDateInput, parseNum, numOrEmpty, numText, SKIER_TYPES, PAY_METHODS } from '../lib/format.js';
 import { toDate, dayWord, dayTime, since, useNow } from '../lib/when.js';
 import { useAuth } from '../lib/auth.jsx';
+import { activePay } from '../lib/station.js';
 import { Button, Field, Input, Select, Modal, StatusBadge, CategoryChip, useToast, useConfirm, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput } from '../components/ui.jsx';
 import { Who, DateTimeField, DATE_HINT } from '../components/ListKit.jsx';
 import CustomerPicker from '../components/CustomerPicker.jsx';
@@ -482,7 +483,7 @@ export function ReservationModal({ value, onClose, onSaved }) {
       <div className="form-grid g4 mt">
         <Field label="Notiz" span={r.id ? 4 : 2}><Input value={r.notes} onChange={(e) => setR({ ...r, notes: e.target.value })} /></Field>
         {!r.id && <Field label="Anzahlung"><MoneyInput value={r.prepaid} ariaLabel="Anzahlung" onChange={(v) => setR({ ...r, prepaid: v })} /></Field>}
-        {!r.id && <Field label="Zahlart"><Select value={r.prepaid_method} onChange={(e) => setR({ ...r, prepaid_method: e.target.value })} options={PAY_METHODS} /></Field>}
+        {!r.id && <Field label="Zahlart"><Select value={r.prepaid_method} onChange={(e) => setR({ ...r, prepaid_method: e.target.value })} options={PAY_METHODS.filter(([k]) => k === r.prepaid_method || activePay(settings).includes(k))} /></Field>}
       </div>
     </Modal>
   );
