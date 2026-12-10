@@ -20,6 +20,18 @@ const when = (v) => (v ? `${shortDay(toDate(v))} ${fmtTime(v)}` : '–');
 const dm = (v) => toDate(v).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit' });
 const isToday = (v, now = new Date()) => !!v && isoDay(toDate(v)) === isoDay(now);
 
+/** Personenfarbe 1–6 nach Reihenfolge in der Gruppe (DESIGN-B §1.5; Gruppenleiter = 1) */
+export const pcOf = (i) => String((Math.max(0, i) % 6) + 1);
+
+/** Statusspalte: nur ein Symbol (Form + Farbe), das Wort steht in aria-label und title (DESIGN-B §3.5) */
+export function StCell({ st, label }) {
+  return (
+    <span className="dk-td dk-c-st" role="gridcell" aria-label={label} title={label}>
+      <i className="dk-sym" data-st={st} aria-hidden="true" />
+    </span>
+  );
+}
+
 /** Zeilen der angezeigten Altverträge: Kopf + (bei 'full') Positionen in Serverreihenfolge */
 export function contractRows(shown) {
   const rows = [];
@@ -167,7 +179,8 @@ export function OldRow({ row, sel, onSelect, onKey, menuOpen, setMenu, flash, ma
   const p = personOf(r, it);
   const name = p?.name || 'Weitere Artikel';
   // Kürzel wie die Personen-Chips (personInitials): gleiche Anfangsbuchstaben im selben Verleih → zwei Buchstaben
-  const ini = (p && personInitials(r.persons)[r.persons.indexOf(p)]) || name.trim().charAt(0).toUpperCase();
+  const pIdx = p ? r.persons.indexOf(p) : -1;
+  const ini = (p && personInitials(r.persons)[pIdx]) || name.trim().charAt(0).toUpperCase();
   const flags = rowFlags(it, r, reissued);
   const out = row.kind === 'out';
   const over = out && isOpen(r) && toDate(r.end_at) < now;
@@ -178,18 +191,20 @@ export function OldRow({ row, sel, onSelect, onKey, menuOpen, setMenu, flash, ma
   return (
     <div className="dk-row" data-st={out ? 'out' : 'back'} data-row={row.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
       onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={`${it.barcode} · ${model || it.category_name} · ${r.contract_no}`}>
-      <span className="dk-td" role="gridcell"><span className="dk-st" data-st={out ? 'out' : 'back'}>{st}</span></span>
-      <span className="dk-td dk-per" role="gridcell"><span className="dk-ini">{ini}</span><span className="dk-ell" title={name}>{p ? firstName(name) : name}</span></span>
+      <StCell st={out ? (over ? 'overdue' : 'out') : 'back'} label={st} />
+      <span className="dk-td dk-per" role="gridcell"><span className="dk-ini" data-pc={p ? pcOf(pIdx) : '0'}>{ini}</span><span className="dk-ell" title={name}>{p ? firstName(name) : name}</span></span>
       <span className="dk-td dk-code" role="gridcell">{it.barcode}</span>
       <span className="dk-td dk-bez" role="gridcell">
         <CatIcon name={it.category_name} size={16} />
         <span className="dk-ell"><b>{model || it.category_name}</b><span className="dk-bez-suffix"> · {it.category_name}</span></span>
+        {/* Abweichung als Pille hinter dem Namen (DESIGN-B §3.5): zurück bzw. überfällig */}
+        {!out ? <span className="dk-st-pill" data-st="back" aria-hidden="true">{st}</span> : over ? <span className="dk-st-pill" data-st="overdue" aria-hidden="true">überfällig</span> : null}
         {flags.swapped && <span className="dk-tag">getauscht</span>}
         {flags.damage && <span className="dk-tag danger">Schaden</span>}
         {flags.reissued && <span className="dk-tag acc">wieder ausgegeben</span>}
       </span>
       <span className="dk-td dk-ell" role="gridcell">{size || '–'}</span>
-      <span className={`dk-td r ${it.din == null ? 'dk-mut' : ''}`} role="gridcell">{it.needs_din ? fmtDin(it.din) : '–'}</span>
+      <span className={`dk-td r ${it.din == null ? 'dk-mut' : ''}`} role="gridcell">{it.needs_din && it.din != null ? <span className="dk-zpill">{fmtDin(it.din)}</span> : it.needs_din ? fmtDin(it.din) : '–'}</span>
       <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
       <span className="dk-td dk-c-beg" role="gridcell">{when(it.issued_at || r.start_at)}</span>
       <span className={`dk-td dk-c-end ${over ? 'dk-over' : ''}`} role="gridcell">{out ? when(r.end_at) : when(it.returned_at)}{over ? <b className="dk-over-n">+{overDays} T</b> : null}</span>

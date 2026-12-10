@@ -56,7 +56,7 @@ const initials = (n = '') => {
 };
 
 function Shell() {
-  const { user, logout, can } = useAuth();
+  const { user, logout, can, settings } = useAuth();
   const { connected, online } = useLiveStatus();
   const nav = useNavigate();
   const loc = useLocation();
@@ -67,6 +67,9 @@ function Shell() {
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const { data: dash } = useApi('/dashboard', null, ['rentals', 'reservations', 'articles']);
   const station = localStorage.getItem('alpinrent.station') || 'Arbeitsplatz';
+  // Ort im Kopf (DESIGN-B §2.2/§2.5 – ersetzt die frühere Statuszeile der Theke): „Filiale · Arbeitsplatz“, Firma im title
+  const { data: branches } = useApi('/branches', null, []);
+  const branch = (branches || []).find((b) => b.id === user?.branch_id)?.name || '';
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -163,10 +166,17 @@ function Shell() {
               <button className="tb-search" onClick={() => setPalette(true)} title="Kunde, Verleih oder Barcode suchen (Strg + K)">
                 <Search size={16} strokeWidth={2} /> <span>Suchen</span> <Kbd>Strg K</Kbd>
               </button>
-              {/* Verbindung: im Normalfall nur ein ruhiger Punkt, getrennt deutlich mit Text */}
+              {/* Ort und Verbindung: Punkt + „Filiale · Arbeitsplatz“ (S: nur Arbeitsplatz), getrennt deutlich mit Text */}
               <span className={`conn ${connected ? 'on' : 'off'}`} role="status"
-                title={connected ? ['Server verbunden', ...online.map((o) => o.name + (o.client ? ` (${o.client})` : ''))].join('\n') : 'Server getrennt – verbinde …'}>
-                <i />{!connected && <span>Getrennt</span>}
+                title={[
+                  [settings?.company_name, branch, station, user.display_name].filter(Boolean).join(' · '),
+                  connected ? `Server verbunden (${online.length} ${online.length === 1 ? 'Platz' : 'Plätze'} online)` : 'Server getrennt – verbinde …',
+                  ...(connected ? online.map((o) => o.name + (o.client ? ` (${o.client})` : '')) : [])
+                ].join('\n')}>
+                <i />
+                {connected
+                  ? <span className="conn-t">{branch ? <span className="conn-l">{branch} · </span> : null}{station}</span>
+                  : <span><span className="conn-l">Getrennt – verbinde …</span><span className="conn-s">Getrennt</span></span>}
               </span>
               <div className="pop-anchor">
                 <button className="avatar-btn" onClick={() => setMenu(!menu)} title={`${user.display_name} · ${ROLE_LABEL[user.role]} · ${station}`} aria-haspopup="menu" aria-expanded={menu}>

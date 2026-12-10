@@ -61,7 +61,7 @@ import FormBand from '../desk/components/FormBand.jsx';
 import QuickTiles from '../desk/components/QuickTiles.jsx';
 import PositionsGrid, { draftRows } from '../desk/components/PositionsGrid.jsx';
 import TodayPanel from '../desk/components/TodayPanel.jsx';
-import BottomStrip, { ScanBox, StatusLine } from '../desk/components/BottomStrip.jsx';
+import BottomStrip, { ScanBox } from '../desk/components/BottomStrip.jsx';
 import CheckoutPanel from '../desk/components/CheckoutPanel.jsx';
 import { ReservationListDialog, ReturnListDialog, AnalyseDialog } from '../desk/components/DeskLists.jsx';
 import DiscountPopover from '../desk/components/DiscountPopover.jsx';
@@ -104,7 +104,7 @@ export default function Desk() {
   const loc = useLocation();
   const toast = useToast();
   const confirm = useConfirm();
-  const { user, settings, can } = useAuth();
+  const { settings, can } = useAuth();
   const manager = can('manager');
   /* Laufkunde (§1.7): Kundennummer des Laufkunden-Kontos aus den Einstellungen */
   const walkinNo = String(settings?.walkin_customer_no || '').trim();
@@ -396,20 +396,12 @@ export default function Desk() {
     return !!(await custRef.current.saveCustomer());
   };
 
-  /* ---------------- Daten für Kacheln und Statuszeile ---------------- */
+  /* ---------------- Daten für Kacheln (Firma, Filiale, Arbeitsplatz stehen im Kopf: App.jsx .conn) ---------------- */
   const today = isoDay(new Date());
   const { data: resv } = useApi('/reservations', { to: today }, ['reservations']);
   const { data: openRentals } = useApi('/rentals', { filter: 'open', limit: 1000 }, ['rentals']);
   const { data: priceLists } = useApi('/price-lists', null, ['settings']);
-  const { data: branches } = useApi('/branches', null, []);
   const priceList = priceListFor(priceLists, start)?.name || '';
-  const branch = (branches || []).find((b) => b.id === user?.branch_id)?.name || '';
-  let station = '';
-  try {
-    station = localStorage.getItem('alpinrent.station') || '';
-  } catch {
-    /* ohne Speicher */
-  }
   const resToday = useMemo(() => {
     const now = new Date();
     const list = (resv || []).filter((r) => RES_OPEN.includes(r.status) && r.start_at.slice(0, 10) <= today);
@@ -1953,6 +1945,7 @@ export default function Desk() {
   const needsZ = !!target?.items.some((x) => x.needs_din);
   const z = {
     name: target ? target.name || (target.is_customer && customer ? customer.first_name : '') || `Person ${tIdx + 1}` : '',
+    pc: String((tIdx % 6) + 1),
     none: !!target && target.items.length > 0 && !needsZ,
     cat: target?.items[0]?.category_name || '',
     din: pd.din != null ? fmtDin(pd.din) : '–',
@@ -2118,17 +2111,6 @@ export default function Desk() {
           </div>
         )}
       </BottomStrip>
-      <StatusLine
-        connected={connected !== false}
-        items={[
-          ['', settings?.company_name],
-          [/filiale/i.test(branch) ? '' : 'Filiale', branch],
-          ['Arbeitsplatz', station],
-          ['Benutzer', user?.display_name],
-          ['Preisliste', priceList]
-        ]}
-        keys={[['F9', 'Kassieren'], ['F10', 'Person'], ['F11', 'Ohne Barcode'], ['F12', 'Schließen'], ['Strg+↑↓', 'Person', true]]}
-      />
 
       <ArticlePicker
         open={!!picker}

@@ -406,8 +406,8 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
                 // mit dem Mitfahrer-Angebot nur das Kürzel – das Angebot braucht den Platz für die Namen
                 const named = wide && !lv;
                 return (
-                  <button key={x.key} type="button" className={`dk-chip ${named ? '' : 'ini'}`} aria-pressed={k === i} onClick={() => go(k)} title={chipTitle(x, k)}>
-                    <span className="dk-ini" aria-hidden="true">{inis[k]}</span>
+                  <button key={x.key} type="button" className={`dk-chip ${named ? '' : 'ini'}`} data-pc={(k % 6) + 1} aria-pressed={k === i} onClick={() => go(k)} title={chipTitle(x, k)}>
+                    <span className="dk-ini" data-pc={(k % 6) + 1} aria-hidden="true">{inis[k]}</span>
                     {named ? <span className="dk-chip-n">{firstName(x.name) || `Person ${k + 1}`}</span> : <span className="sr-only">{who(x, k)}</span>}
                     {x.items.length ? <span className="dk-chip-c" aria-hidden="true">{x.items.length}</span> : null}
                   </button>
@@ -424,7 +424,7 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
                   <div className="pop-sub">Gruppe · {n} Personen</div>
                   {persons.map((x, k) => (
                     <button key={x.key} type="button" className="menu-row" aria-current={k === i || undefined} onClick={() => { setMore(false); go(k); }}>
-                      <span className="dk-ini" aria-hidden="true">{inis[k]}</span>
+                      <span className="dk-ini" data-pc={(k % 6) + 1} aria-hidden="true">{inis[k]}</span>
                       <span className="dk-pp-n">{who(x, k)}</span>
                       <span className="dk-pp-m">{x.birth_year ? `Jg. ${x.birth_year}` : ''}</span>
                       <span className="dk-pp-c" title={chipTitle(x, k)}>{x.items.length}</span>

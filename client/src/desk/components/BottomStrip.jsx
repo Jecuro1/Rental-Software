@@ -1,6 +1,7 @@
 /**
- * Unterleiste (DESIGN §1.8, SPEC §4.1/§6.1): Scan · Z-Wert/Sohle/Stock · Geräte offen · Neu · Betrag offen · Kassieren –
- * und darunter die Statuszeile (Verbunden · Firma · Filiale · Arbeitsplatz · Benutzer · Preisliste + Tastenhinweise).
+ * Dock unten (DESIGN-B §3.7, SPEC §4.1/§6.1): Scan · Z-Wert/Sohle/Stock · Geräte offen · Neu · Betrag offen · Kassieren.
+ * Die frühere Statuszeile entfällt: Verbindung, Filiale und Arbeitsplatz stehen im Kopf (App.jsx .conn), die Tastenhinweise
+ * im Rasterfuß (PositionsGrid GridFoot).
  * Alle Kennzahlen sind <output aria-label> (Markup-Vertrag §14.1); bei 0 zeigt „Geräte offen“/„Neu“ einen Strich (data-zero),
  * der Textinhalt bleibt „0“ (Tests lesen den Wert).
  */
@@ -25,6 +26,7 @@ export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, 
   // Vorname wie Personenspalte und Chips; der volle Name steht im title und im Menü „Scan-Ziel“
   const fullName = p ? p.name || `Person ${Math.min(active, persons.length - 1) + 1}` : '';
   const forName = firstName(fullName);
+  const pcIdx = String((Math.min(active, Math.max(0, persons.length - 1)) % 6) + 1);
   return (
     <div className="dk-scanwrap">
       {uni?.showing && (
@@ -50,8 +52,8 @@ export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, 
         {busy ? <span className="dk-busy" aria-hidden="true">…</span> : null}
         {forName ? (
           <span className="pop-anchor">
-            <button type="button" className="dk-for" aria-haspopup="menu" aria-expanded={menu} title={`Gescannte Artikel gehen an ${fullName} – Klick: Person wählen`} onClick={() => setMenu(!menu)}>
-              für <b>{forName}</b> <ChevronDown size={13} aria-hidden="true" />
+            <button type="button" className="dk-for" data-pc={pcIdx} aria-haspopup="menu" aria-expanded={menu} title={`Gescannte Artikel gehen an ${fullName} – Klick: Person wählen`} onClick={() => setMenu(!menu)}>
+              <span className="dk-ini" data-pc={pcIdx} aria-hidden="true">{forName.charAt(0).toUpperCase()}</span>für <b>{forName}</b> <ChevronDown size={13} aria-hidden="true" />
             </button>
             <Popover open={menu} onClose={() => setMenu(false)} align="right" width={240} className="dk-menu dk-menu-up">
               <div className="pop-sub">Scan-Ziel</div>
@@ -117,7 +119,7 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
       </div>
       <div className="dk-bx dk-bx-z">
         {/* S: kurze Beschriftung – die Mini-Beschriftungen darunter nennen Z-Wert/Sohle/Stock schon, der Name bleibt lesbar */}
-        <div className="dk-bl"><span className="dk-bl-t"><span className="dk-s-hide">Z-Wert · Sohle · Stock</span><span className="dk-s-only">Z · Sohle · Stock</span></span>{z.name ? <b className="dk-bl-who" title={z.name}>{firstName(z.name)}</b> : null}</div>
+        <div className="dk-bl"><span className="dk-bl-t"><span className="dk-s-hide">Z-Wert · Sohle · Stock</span><span className="dk-s-only">Z · Sohle · Stock</span></span>{z.name ? <b className="dk-bl-who" data-pc={z.pc} title={z.name}>{firstName(z.name)}</b> : null}</div>
         <output className="dk-z" aria-label="Z-Wert / Sohle / Stock">
           {z.none ? (
             <span className="dk-znote" title={z.cat ? `kein Z-Wert nötig · ${z.cat}` : 'kein Z-Wert nötig'}>
@@ -172,23 +174,6 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         </button>
       </div>
       {children}
-    </div>
-  );
-}
-
-export function StatusLine({ connected, items, keys }) {
-  return (
-    <div className="dk-statusline">
-      <span className="dk-sl-l">
-        <span className="dk-conn" data-on={connected ? '1' : undefined}><i aria-hidden="true" />{connected ? 'Verbunden' : 'Getrennt – verbinde …'}</span>
-        {items.filter(([, v]) => v).map(([k, v], i) => (
-          <span key={i} className="dk-sl-i"><i className="dk-sl-dot" aria-hidden="true">·</i>{k ? <span className="dk-sl-k">{k}</span> : null}<b>{v}</b></span>
-        ))}
-      </span>
-      <span className="dk-sp" />
-      <span className="dk-sl-keys">
-        {keys.map(([k, t, wide]) => <span key={k} className={wide ? 'wide' : ''}><kbd>{k}</kbd> {t}</span>)}
-      </span>
     </div>
   );
 }

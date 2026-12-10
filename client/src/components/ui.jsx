@@ -219,7 +219,7 @@ const focusables = (root) =>
  * Dialog. tone="danger": rundes Gefahr-Symbol vor dem Titel (Rückfragen zu Verwerfen, Storno, fremdem Artikel) – der Titel
  * bleibt Text, damit der Dialog weiter seinen Namen (aria-label) hat.
  */
-export function Modal({ open, onClose, title, children, footer, width = 560, className = '', backClassName = '', tone }) {
+export function Modal({ open, onClose, title, children, footer, width = 560, className = '', backClassName = '', tone, icon }) {
   const close = useRef(onClose);
   close.current = onClose;
   const backRef = useRef(null);
@@ -307,6 +307,7 @@ export function Modal({ open, onClose, title, children, footer, width = 560, cla
               <AlertTriangle size={18} />
             </span>
           )}
+          {icon && tone !== 'danger' ? <span className="modal-ico modal-ico-own" aria-hidden="true">{icon}</span> : null}
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Schließen">
             <X size={18} />

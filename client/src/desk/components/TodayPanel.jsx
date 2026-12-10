@@ -14,6 +14,7 @@ import { Segmented, Popover } from '../../components/ui.jsx';
 import { rowKeys } from '../../components/TodayRow.jsx';
 import { todayEntries } from '../today.js';
 import NoteBand from './NoteBand.jsx';
+import { GridFoot } from './PositionsGrid.jsx';
 
 const OPEN_RES = ['open', 'confirmed'];
 
@@ -80,6 +81,14 @@ export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarc
         </div>
       </div>
       <NoteBand note={note} onClose={onNoteClose} />
+      <GridFoot right={dash?.kpi ? (
+        <span className="dk-gf-r">
+          <b>{dash.kpi.items_out}</b> {dash.kpi.items_out === 1 ? 'Gerät' : 'Geräte'} unterwegs<i className="dk-dot" aria-hidden="true" />
+          <b>{dash.kpi.open_rentals}</b> {dash.kpi.open_rentals === 1 ? 'offener Verleih' : 'offene Verleihe'}
+        </span>
+      ) : <span />}>
+        Zeile anklicken oder Kundenkarte scannen, um den Kunden zu laden
+      </GridFoot>
     </div>
   );
 }
@@ -100,7 +109,7 @@ function TodayItem({ r, now, onResume, onPickup, onReturn }) {
     <div className="dk-trow" role="listitem" data-type={r.type} data-owed={r.owed ? '' : undefined} onClick={go} title={r.late && r.type === 'return' ? `überfällig seit ${since(r.at, now)}` : r.owed || undefined}>
       <span className="dk-tst"><span className="dk-st" data-st={pill[1]}>{pill[0]}</span></span>
       <span className="dk-tt">{time}</span>
-      <span className="dk-tc"><span className="dk-ini">{ini}</span><b className="dk-ell">{r.name || '–'}</b></span>
+      <span className="dk-tc"><span className="dk-ini" data-pc="0">{ini}</span><b className="dk-ell">{r.name || '–'}</b></span>
       <span className="dk-tv">{r.ref || '–'}</span>
       <span className="dk-tw dk-ell">{r.what}</span>
       <span className="dk-tp" title={nPers ? `${nPers} ${nPers === 1 ? 'Person' : 'Personen'}` : undefined}>

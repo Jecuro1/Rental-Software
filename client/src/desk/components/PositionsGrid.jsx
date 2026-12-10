@@ -7,7 +7,7 @@
  * Tastatur (§3.4): ↑/↓, Bild↑/↓ (10 Zeilen), Pos1/Ende, Esc bzw. ↑ in der ersten Zeile → Scanfeld, Enter → Zeilenmenü
  * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile); Vertragsköpfe sind wählbar.
  */
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, ScanBarcode, ChevronRight, PenLine } from 'lucide-react';
 import NoteBand from './NoteBand.jsx';
 import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, customerName } from '../../lib/format.js';
@@ -16,9 +16,36 @@ import { dinOf, oddOf, readPrice, moveItem, personInitials } from '../../lib/ren
 import { Popover, useToast } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { firstName } from './FormBand.jsx';
-import { HeadRow, OldRow } from './ContractRows.jsx';
+import { HeadRow, OldRow, StCell, pcOf } from './ContractRows.jsx';
 
 const when = (v) => (v ? `${shortDay(toDate(v))} ${fmtTime(v)}` : '–');
+const posLabel = (n) => `${n} ${n === 1 ? 'Position' : 'Positionen'}`;
+
+/** Legende im Kopf als ruhige Pille: Punkt in Statusfarbe, Wort, Zahl */
+function Lg({ st, n, children }) {
+  return (
+    <span className="dk-lg" data-st={st} data-zero={n ? undefined : '1'}>
+      <i aria-hidden="true" />{children} <b>{n}</b>
+    </span>
+  );
+}
+
+/** Rasterfuß (ersetzt die frühere Statuszeile): links Summen bzw. Anzahl, rechts die wichtigsten Tasten */
+export function GridFoot({ children, right }) {
+  return (
+    <div className="dk-gfoot">
+      <span className="dk-gf-l">{children}</span>
+      <span className="dk-sp" />
+      {right || (
+        <span className="dk-gf-keys" aria-hidden="true">
+          {FOOT_KEYS.map(([k, t, wide]) => <span key={k} className={wide ? 'wide' : undefined}><kbd>{k}</kbd> {t}</span>)}
+        </span>
+      )}
+    </div>
+  );
+}
+const FOOT_KEYS = [['F9', 'Kassieren'], ['F10', 'Person'], ['F11', 'Ohne Barcode'], ['F12', 'Schließen'], ['Strg+↑↓', 'Person', true]];
+
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 const pName = (p, i) => p.name || `Person ${i + 1}`;
 
@@ -48,7 +75,8 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
     else groups.at(-1)?.rows.push(r);
   }
   // Personensummen mit Vornamen wie Personenspalte und Chips (DESIGN 2.7: „Max € 190,00 · Lena € 171,00 · Summe …“)
-  const sums = persons.map((p, i) => [firstName(pName(p, i)), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
+  const sums = persons.map((p, i) => [firstName(pName(p, i)), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length, i]).filter(([, , n]) => n);
+  const inis = personInitials(persons);
 
   // gescannte/getroffene Zeile in Sicht rollen (rein optisch). Abstand zu Fade und Hinweisband regelt scroll-padding von
   // .dk-gwrap (styles.css). Erscheint das Band erst danach (z. B. Reservierungshinweis), wird die Zeile erneut gerollt.
@@ -115,17 +143,17 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
         {s.customer && <span className="dk-gbar-m">{customerName(s.customer)}{persons.length > 1 ? ` · ${persons.length} Personen` : ''}</span>}
         <span className="dk-sp" />
         <span className="dk-legend" aria-label="Legende">
-          <span className="dk-lg" data-st="neu" data-zero={count.neu ? undefined : '1'}>neu {count.neu}</span>
-          <span className="dk-lg" data-st="out" data-zero={count.out ? undefined : '1'}>verliehen {count.out}</span>
-          <span className="dk-lg" data-st="back" data-zero={count.back ? undefined : '1'}>zurück {count.back}</span>
-          <span className="dk-lg" data-st="res" data-zero={count.res ? undefined : '1'}>reserviert {count.res}</span>
+          <Lg st="neu" n={count.neu}>Neu</Lg>
+          <Lg st="out" n={count.out}>Verliehen</Lg>
+          <Lg st="back" n={count.back}>Zurück</Lg>
+          <Lg st="res" n={count.res}>Reserviert</Lg>
         </span>
       </div>
       {strips}
       <div className="dk-gwrap scroll-fade fade-b" ref={wrapRef}>
         <div className="dk-grid" role="grid" aria-label="Positionen" aria-rowcount={rows.length + old.length + 1}>
           <div className="dk-ghead" role="row">
-            <span className="dk-th" role="columnheader">C</span>
+            <span className="dk-th dk-c-st" role="columnheader" aria-label="Status" title="Status" />
             <span className="dk-th" role="columnheader">Person</span>
             <span className="dk-th" role="columnheader">Art.-Nr.</span>
             <span className="dk-th" role="columnheader">Bezeichnung</span>
@@ -183,14 +211,6 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   <span>{tage(days)}</span>
                   {reservation && <><i className="dk-dot" /><span>aus Reservierung {reservation.reservation_no}{count.res ? ` (${count.res} ${count.res === 1 ? 'Platz' : 'Plätze'} offen)` : ''}</span></>}
                   <span className="dk-sp" />
-                  {sums.length > 1 && sums.map(([n, v], k) => (
-                    // Schlüssel über den Index: Vornamen können sich wiederholen
-                    <Fragment key={k}>
-                      {k ? <i className="dk-dot" /> : null}
-                      <span className="dk-amt"><span className="dk-amt-n">{n}</span> {fmtMoney(v)}</span>
-                    </Fragment>
-                  ))}
-                  {sums.length > 1 && <i className="dk-dot" />}
                   <span className="dk-amt sum">Summe {fmtMoney(totals.subtotal)}</span>
                 </div>
               </div>
@@ -223,14 +243,20 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
           <div className="dk-ghost" aria-hidden="true">
             <ScanBarcode size={16} className="dk-ghost-ico" />
             <span className="dk-ghost-t">
-              {target ? <>Nächsten Artikel scannen – wird <b title={pName(target, tIdx)}>{firstName(pName(target, tIdx))}</b> zugeordnet.</> : s.customer ? <>Nächsten Artikel scannen – wird <b title={customerName(s.customer)}>{firstName(customerName(s.customer))}</b> zugeordnet.</> : 'Artikel scannen – ohne Kunde entsteht „Person 1“.'}
+              {target ? <>Nächsten Artikel scannen – wird <b data-pc={pcOf(tIdx)} title={pName(target, tIdx)}>{firstName(pName(target, tIdx))}</b> zugeordnet.</> : s.customer ? <>Nächsten Artikel scannen – wird <b data-pc="1" title={customerName(s.customer)}>{firstName(customerName(s.customer))}</b> zugeordnet.</> : 'Artikel scannen – ohne Kunde entsteht „Person 1“.'}
             </span>
             <span className="dk-sp" />
-            <button type="button" tabIndex={-1} className="dk-ghost-btn" onClick={onWithoutBarcode}>Ohne Barcode <kbd>F11</kbd></button>
+            <button type="button" tabIndex={-1} className="dk-ghost-btn" onClick={onWithoutBarcode} title="Artikel ohne Barcode wählen (F11)">Ohne Barcode</button>
           </div>
         </div>
       </div>
       <NoteBand note={note} onClose={onNoteClose} />
+      <GridFoot>
+        {sums.length > 1 ? sums.map(([n, v, , k]) => (
+          // Schlüssel über den Personen-Index: Vornamen können sich wiederholen
+          <span key={k} className="dk-gf-per"><span className="dk-ini" data-pc={pcOf(k)} aria-hidden="true">{inis[k]}</span>{n} <b>{fmtMoney(v)}</b></span>
+        )) : <span>{posLabel(rows.length + old.filter((r) => r.kind !== 'head').length)}</span>}
+      </GridFoot>
     </div>
   );
 }
@@ -247,8 +273,8 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
     return (
       <div className="dk-row" data-st="res" data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1} onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey}
         title="Reserviert – passenden Artikel scannen oder „Wählen“ · Entf streicht den Platz">
-        <span className="dk-td" role="gridcell"><span className="dk-st" data-st="res">reserviert</span></span>
-        <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini">{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
+        <StCell st="res" label="reserviert" />
+        <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini" data-pc={pcOf(pi)}>{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
         <span className="dk-td dk-mut" role="gridcell">–</span>
         <span className="dk-td dk-bez res" role="gridcell"><CatIcon name={w.category_name} size={16} /><span className="dk-ell">{w.category_name} – reservierter Platz</span></span>
         <span className="dk-td" role="gridcell" />
@@ -280,15 +306,15 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
   return (
     <div className="dk-row" data-st="neu" data-stale={stale ? '1' : undefined} data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
       onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={stale ? `${it.barcode} – ${stale}` : `${it.barcode} · ${model || it.category_name} · neu`}>
-      <span className="dk-td" role="gridcell"><span className="dk-st" data-st="neu">neu</span></span>
-      <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini">{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
+      <StCell st="neu" label="neu" />
+      <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini" data-pc={pcOf(pi)}>{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
       <span className="dk-td dk-code" role="gridcell">{it.barcode}</span>
       <span className="dk-td dk-bez" role="gridcell">
         <CatIcon name={it.category_name} size={16} />
         <span className="dk-ell"><b>{model || it.category_name}</b><span className="dk-bez-suffix"> · {it.category_name}</span></span>
       </span>
       <span className="dk-td dk-ell" role="gridcell">{size || '–'}</span>
-      <span className={`dk-td r ${z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : ''}`} role="gridcell" title={it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig'}>{z}</span>
+      <span className={`dk-td r ${z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : ''}`} role="gridcell" title={it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig'}>{z === '–' || z === 'prüfen' || z === 'fehlt' ? z : <span className="dk-zpill">{z}</span>}</span>
       <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
       <span className="dk-td dk-c-beg" role="gridcell">{when(start)}</span>
       <span className="dk-td dk-c-end" role="gridcell">{when(end)}</span>

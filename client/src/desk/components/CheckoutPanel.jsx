@@ -7,7 +7,7 @@
  * Druck. Rechnen und Ausführen: desk/checkout.js und desk/useCheckout.js.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ShoppingBag, Wallet, Printer, StickyNote, Clock, Undo2, ShieldCheck, RotateCcw, Plus, UserRound } from 'lucide-react';
+import { ShoppingBag, Wallet, Printer, StickyNote, Clock, Undo2, ShieldCheck, RotateCcw, Plus, UserRound, Coins } from 'lucide-react';
 import { fmtMoney, fmtNum, fmtAmount, fmtPct, fmtTime, parseNum, customerName } from '../../lib/format.js';
 import { dayLabel } from '../../lib/rental/model.js';
 import { offsetText, cashTotalText, changeInfo, foreignInfoText, depositDefault, printHint, newDepositLine, LATER } from '../checkout.js';
@@ -126,6 +126,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
       open={open}
       onClose={co.close}
       title="Kassieren"
+      icon={<Coins size={22} />}
       className="dk-sheet"
       backClassName="dk-sheet-back"
       width={600}
