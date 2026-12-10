@@ -3,8 +3,8 @@
  * - T1 „Reservierungen“: offene/bestätigte Reservierungen bis morgen, Umschalter „Nur <Kunde>“, Übernehmen (takeOver, §4.4)
  * - T2 „Rückgaben“: offene Verleihe (Live), Bis heute (≤ heute, also auch überfällige) / Überfällig / Alle, Tippen filtert,
  *   Laden = Kunde laden + Verleih anheften
- * Beide Tabellen mit festen Spalten (colgroup): Name/Artikel teilen sich den Rest mit Ellipse, Beträge stehen immer sichtbar
- * rechts – nie waagerecht scrollen.
+ * Beide Tabellen mit festen Spalten (colgroup): Name/Artikel teilen sich den Rest, Beträge stehen immer sichtbar rechts – nie
+ * waagerecht scrollen. Telefon/Hotel als gedämpfte zweite Zeile unter dem Namen, „Artikel“ bricht auf höchstens zwei Zeilen um.
  * - T9 „Kundenverlauf“: Verlauf (HistoryList), Verleihe/Umsatz, offene Reservierungen, „Akte öffnen“
  * Tastatur in den Listen: Tippen im Suchfeld filtert, ↑/↓ (Bild ↑/↓ je 10) wählen, Enter bzw. Doppelklick übernimmt.
  * Ein Scan ins Suchfeld wird erkannt (useScanGuard) und wartet bis nach dem Dialog (onScan → Warteschlange, §4.10).
@@ -110,9 +110,9 @@ export function ReservationListDialog({ open, onClose, customer, onTake, onScan 
               return (
                 <tr key={r.id} className={`clickable ${i === cur ? 'sel' : ''}`} onClick={() => setSel(i)} onDoubleClick={() => onTake(r)} title={`${r.reservation_no} übernehmen (Doppelklick)`}>
                   <td className="nowrap"><b>{r.reservation_no}</b></td>
-                  <td><div className="dk-ell dk-list-ell" title={[customerName(r), r.phone].filter(Boolean).join(' · ')}>{customerName(r)}{r.phone ? <span className="dk-list-sub"> · {r.phone}</span> : null}</div></td>
+                  <td title={[customerName(r), r.phone].filter(Boolean).join(' · ')}><div className="dk-ell dk-list-ell">{customerName(r)}</div>{r.phone ? <div className="dk-ell dk-list-sub">{r.phone}</div> : null}</td>
                   <td className={`nowrap dk-list-when ${late ? 'dk-list-late' : ''}`}>{when(r.start_at)}{late ? ' · verspätet' : ''}</td>
-                  <td><div className="dk-ell dk-list-ell" title={r.summary || undefined}>{r.summary || `${r.qty} Artikel`}</div></td>
+                  <td><div className="dk-list-clamp" title={r.summary || undefined}>{r.summary || `${r.qty} Artikel`}</div></td>
                   <td className="num nowrap">{Number(r.prepaid) > 0 ? fmtMoney(r.prepaid) : '–'}</td>
                 </tr>
               );
@@ -195,7 +195,7 @@ export function ReturnListDialog({ open, onClose, onLoad, onScan }) {
               return (
                 <tr key={r.id} className={`clickable ${i === cur ? 'sel' : ''}`} onClick={() => setSel(i)} onDoubleClick={() => onLoad(r)} title={`${r.contract_no} – Kunde laden (Doppelklick)`}>
                   <td className="nowrap"><b>{r.contract_no}</b></td>
-                  <td><div className="dk-ell dk-list-ell" title={[customerName(r), r.hotel || r.phone].filter(Boolean).join(' · ')}>{customerName(r)}{r.hotel || r.phone ? <span className="dk-list-sub"> · {r.hotel || r.phone}</span> : null}</div></td>
+                  <td title={[customerName(r), r.hotel || r.phone].filter(Boolean).join(' · ')}><div className="dk-ell dk-list-ell">{customerName(r)}</div>{r.hotel || r.phone ? <div className="dk-ell dk-list-sub">{r.hotel || r.phone}</div> : null}</td>
                   <td className={`nowrap dk-list-when ${late ? 'dk-list-over' : ''}`}>{when(r.end_at)}{late ? ' · überfällig' : ''}</td>
                   <td className="nowrap">{r.items_out < r.items ? `${r.items_out} von ${r.items} offen` : `${r.items_out} offen`}</td>
                   {/* Saldo des Verleihs; 0 → „bezahlt“ (ein „–“ war neben „Geräte … offen“ missverständlich) */}

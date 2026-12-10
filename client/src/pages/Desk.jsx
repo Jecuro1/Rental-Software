@@ -412,7 +412,9 @@ export default function Desk() {
   const resToday = useMemo(() => {
     const now = new Date();
     const list = (resv || []).filter((r) => RES_OPEN.includes(r.status) && r.start_at.slice(0, 10) <= today);
-    return { n: list.length, late: list.filter((r) => toDate(r.start_at) < now).length };
+    // wie Reservierungen-Maske: „heute“ = Abholung heute, Zeit noch nicht vorbei; Verspätete getrennt (keine Doppelzählung)
+    const late = list.filter((r) => toDate(r.start_at) < now).length;
+    return { due: list.length - late, late };
   }, [resv, today]);
   const retToday = useMemo(() => {
     const now = new Date();
@@ -888,7 +890,7 @@ export default function Desk() {
         const name = customerName(owner);
         const v = await confirm({
           title: `Artikel gehört ${name} (${dec.rental.contract_no})`,
-          message: <p><b>{a.barcode} {label}</b> ist an <b>{name}</b> verliehen{dec.justIssued ? ` – eben erst ausgegeben (${fmtTime(dec.item?.issued_at)})` : ''}. Der Vorgang hier hat keinen Kunden.</p>,
+          message: <p><b>{a.barcode} {label}</b> ist an <b>{name}</b> verliehen{dec.justIssued ? ` – eben erst ausgegeben (${fmtTime(dec.item?.issued_at)})` : ''}. Der Vorgang hier hat keinen Kunden.{m?.kind === 'damage' ? <> Der Schadensmodus gilt hier nicht – es wird <b>ohne Schaden</b> zurückgebucht.</> : null}</p>,
           width: dec.adopt ? 560 : 520,
           ...(dec.adopt ? { ok: `${owner.last_name || name} übernehmen und zurückbuchen`, alt: 'Nur zurückbuchen' } : { ok: 'Nur zurückbuchen' }),
           cancel: 'Abbrechen',
@@ -1648,8 +1650,12 @@ export default function Desk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkKey]);
 
-  /** Werkzeug „Verwerfen“: Rückfrage „Verleih verwerfen?“ (Verwerfen / Abbrechen), Kundendaten-Änderungen inklusive */
+  /**
+   * Werkzeug „Verwerfen“ (§8.2 = Schließen-Ablauf ohne Parken): erst offenes Geld/Kaution aus Rückgaben (§7.3 Schritt 1),
+   * dann Rückfrage „Verleih verwerfen?“ (Verwerfen / Abbrechen), Kundendaten-Änderungen inklusive
+   */
   const discardFlow = async () => {
+    if (!(await askPending())) return;
     const reasons = dirtyReasons(dRef.current.sRef.current, custInfo());
     const ok = await confirm({
       title: 'Verleih verwerfen?',
@@ -1671,9 +1677,11 @@ export default function Desk() {
   const openList = dev.list.filter((r) => isOpen(r) && openItems(r).length);
   const devOpen = openList.reduce((n, r) => n + openItems(r).length, 0);
   const extendTarget = selOld && isOpen(selOld.r) ? selOld.r : openList.length === 1 ? openList[0] : null;
+  // Schadensmodus (§4.7, §8.1 T7): bei offenen Geräten und im Leerzustand (nächster Rückgabe-Scan, Fall b lädt den Kunden);
+  // ein laufender Modus bleibt immer bedienbar (z. B. nach Parken). Gesperrt nur bei geladenem Kunden ohne offene Geräte.
   const schaden = selOld?.kind === 'out'
     ? { on: true, fn: () => setDmgFor(selOld), title: `– ${selOld.it.barcode} mit Schaden zurückbuchen` }
-    : devOpen
+    : mode?.kind === 'damage' || devOpen || (idle && !dev.customer)
       ? { on: true, fn: () => toggleMode({ kind: 'damage', note: '', fee: '' }), pressed: mode?.kind === 'damage', title: mode?.kind === 'damage' ? '– Schadensmodus aus' : '– nächster Rückgabe-Scan mit Schaden' }
       : { on: false, reason: 'Keine offenen Geräte' };
   const tauschen = selOld?.kind === 'out'
@@ -1762,9 +1770,12 @@ export default function Desk() {
     Reservierungen: {
       on: true,
       fn: () => setLists('res'),
-      sub: resToday.n ? <>{resToday.n} heute{resToday.late ? <> · <em className="warn">{resToday.late} verspätet</em></> : null}</> : 'keine heute',
-      badges: [resToday.n && [resToday.n, 'neutral'], resToday.late && [resToday.late, 'warn']].filter(Boolean),
-      title: `– ${resToday.n} heute fällig${resToday.late ? `, ${resToday.late} verspätet` : ''}`
+      // wie „Rückgaben heute“: eine 0 entfällt; nur heute → „2 heute fällig“, gemischt „2 heute · 1 verspätet“, nur verspätet → „3 verspätet“
+      sub: resToday.due || resToday.late
+        ? <>{resToday.due ? `${resToday.due} heute${resToday.late ? '' : ' fällig'}` : null}{resToday.due && resToday.late ? ' · ' : null}{resToday.late ? <em className="warn">{resToday.late} verspätet</em> : null}</>
+        : 'keine heute',
+      badges: [resToday.due && [resToday.due, 'neutral'], resToday.late && [resToday.late, 'warn']].filter(Boolean),
+      title: `– ${[resToday.due && `${resToday.due} heute fällig`, resToday.late && `${resToday.late} verspätet`].filter(Boolean).join(', ') || 'keine heute'}`
     },
     'Rückgaben heute': {
       on: true,
