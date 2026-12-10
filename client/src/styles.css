@@ -3369,8 +3369,13 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   place-items: stretch end; padding: 12px; background: color-mix(in srgb, var(--veil) 60%, transparent);
   -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
 }
-.modal.dk-sheet { width: 600px; max-height: none; height: calc(100vh - 24px); border-radius: 30px; animation: dk-slide 0.18s ease; }
-[data-theme='dark'] .modal.dk-sheet { border-radius: 20px; box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-lg); }
+/* Blatt nur so hoch wie sein Inhalt (oben angeschlagen, Fuß direkt darunter); reicht der Platz nicht, scrollt der Inhalt.
+   Deckend ohne Glas – hinter Fuß und Betrag schimmert nichts von der Unterleiste durch */
+.modal.dk-sheet {
+  width: 600px; height: auto; max-height: calc(100vh - 24px); align-self: start; border-radius: 30px; animation: dk-slide 0.18s ease;
+  background: #f8fafd; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+[data-theme='dark'] .modal.dk-sheet { border-radius: 20px; background: linear-gradient(180deg, #1a2029, #141920); box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-lg); }
 .modal-ico-own { width: 44px; height: 44px; border-radius: 13px; color: #fff; background: linear-gradient(160deg, #34c46a, #14893f); box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 6px 14px -6px rgb(20 137 63 / 70%); }
 [data-theme='dark'] .modal-ico-own { background: #262e3a; color: var(--text-2); box-shadow: none; }
 .modal-ico-own + h2 { flex: 1; min-width: 0; }
@@ -3378,8 +3383,9 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-sheet .modal-head .icon-btn { width: 34px; height: 34px; border-radius: 50%; }
 @keyframes dk-slide { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .dk-sheet .modal-head { padding: 20px 24px 2px; gap: 14px; }
-.dk-sheet .modal-body { flex: 1; padding: 6px 24px 16px; display: flex; flex-direction: column; gap: 16px; }
-.dk-sheet .modal-foot { padding: 14px 24px 18px; border-top: 1px solid var(--line); gap: 10px; }
+.dk-sheet .modal-body { flex: 0 1 auto; padding: 6px 24px 16px; display: flex; flex-direction: column; gap: 16px; }
+.dk-sheet .modal-foot { padding: 14px 24px 18px; border-top: 1px solid var(--line); gap: 10px; background: #f8fafd; border-radius: 0 0 30px 30px; }
+[data-theme='dark'] .dk-sheet .modal-foot { background: #12171e; border-radius: 0 0 20px 20px; }
 .dk-co-who { font-size: var(--fs-s); color: var(--muted); margin: -4px 0 0 58px; }
 .dk-co-sec { display: flex; flex-direction: column; gap: 8px; }
 .dk-co-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; color: var(--muted); }
@@ -3393,7 +3399,6 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-co-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; color: var(--muted); }
 .dk-co-tx b { font-size: 15px; color: var(--text); font-weight: 650; }
 .dk-co-tx > span { overflow: hidden; text-overflow: ellipsis; }
-.dk-co-sums { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .dk-co-amt { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dk-co-amt[data-strike] { text-decoration: line-through; color: var(--muted); font-weight: 500; }
 .dk-co-note { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px 0 12px; }
@@ -3408,6 +3413,17 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-co-total b { font: 800 var(--fs-xx)/1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; display: inline-flex; align-items: baseline; gap: 6px; color: var(--text); }
 .dk-co-total b .dk-cur { font-size: 26px; font-weight: 700; color: var(--muted); }
 .dk-co-total b[data-zero] { color: var(--muted); }
+/* mit Aufteilung (DESIGN-B §3.8): links „Zu zahlen“ über dem Betrag, rechts die Zeilen je Person, Rabatt, Schutz, Anzahlung */
+.dk-co-total[data-split] { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 20px; row-gap: 6px; align-items: end; }
+.dk-co-total[data-split] > span { grid-column: 1; grid-row: 1; }
+.dk-co-total[data-split] > b { grid-column: 1; grid-row: 2; }
+.dk-co-split { grid-column: 2; grid-row: 1 / 3; align-self: center; display: flex; flex-direction: column; gap: 3px; margin: 0; min-width: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.dk-co-split > div { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.dk-co-split dt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-weight: 600; }
+.dk-co-split dd { margin: 0; white-space: nowrap; color: var(--text); font-weight: 700; }
+.dk-co-split > div[data-sign] dt { color: var(--muted); font-weight: 500; }
+.dk-co-split > div[data-sign] dd { color: var(--text-2); font-weight: 600; }
+.dk-co-split .dk-co-split-h { font-size: 12px; color: var(--muted); font-weight: 650; }
 /* Zahlart als 4 gleich breite Kachelknöpfe mit Symbol (DESIGN §2.12 Punkt 4): gewählt accent-soft + Ring */
 .dk-co-pay .pay-methods { gap: 8px; padding: 0; border-radius: 0; background: none; }
 .dk-co-pay .pay-method {
@@ -3608,8 +3624,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-dd.results { width: 600px; bottom: calc(100% + 10px + 16px); }
   .dk-dd .sr-item { min-height: 38px; }
   .modal-backdrop.dk-sheet-back { padding: 8px; }
-  .modal.dk-sheet { width: 480px; height: calc(100vh - 16px); border-radius: 24px; }
+  .modal.dk-sheet { width: 480px; max-height: calc(100vh - 16px); border-radius: 24px; }
   [data-theme='dark'] .modal.dk-sheet { border-radius: 16px; }
+  .dk-sheet .modal-foot { border-radius: 0 0 24px 24px; }
+  [data-theme='dark'] .dk-sheet .modal-foot { border-radius: 0 0 16px 16px; }
+  .dk-co-total[data-split] { column-gap: 14px; }
+  .dk-co-split { font-size: 12.5px; gap: 2px; }
   .modal-ico-own { width: 36px; height: 36px; border-radius: 11px; }
   .modal-ico-own svg { width: 19px; height: 19px; }
   .dk-co-who { margin-left: 50px; }

@@ -8,7 +8,7 @@ import {
   deskMoney, depositSummary, buildCheckout, depositDefault, resolveSelection, defaultMethod, initialSelection, withMethod, withOld, withDeposit,
   cashMath, offsetText, needsPrint, stepsFor, staleChanged, staleIds, planMatches, printTarget, logLine, resultText, resultParts, LATER, NOTHING,
   openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, changedRows, carrySelection, printHint,
-  cashTotalText, changeInfo, foreignInfoText, newDepositLine
+  cashTotalText, changeInfo, foreignInfoText, newDepositLine, payBreakdown
 } from '../src/desk/checkout.js';
 import { prepaidOf } from '../src/desk/contracts.js';
 import { fmtPct } from '../src/lib/format.js';
@@ -434,9 +434,25 @@ test('Kaution neu im Kassieren (§6.2, DESIGN §2.12): Ausweis ohne Betrag, Kred
   assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'kreditkarte' })), { text: 'Kreditkarte', amount: null });
   assert.deepEqual(newDepositLine(nrOf({ amount: '100', type: 'bar' })), { text: 'Bar – wird mit kassiert', amount: 100 });
   assert.deepEqual(newDepositLine(nrOf({ amount: '100', type: '' })), { text: 'Art wählen', amount: 100 });
-  // keine Kaution: mit Vorschlag nur ein leiser Hinweis (geändert wird im Band), sonst nichts
-  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: '' }), { suggestion: 50 }), { hint: 'Keine Kaution · Vorschlag € 50,00 (im Band)' });
+  // keine Kaution: mit Vorschlag nur ein leiser Hinweis (eingetragen wird im Feld „Kaution“), sonst nichts
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: '' }), { suggestion: 50 }), { hint: 'Keine Kaution · Vorschlag € 50,00 – im Feld „Kaution“ oben eintragen' });
   assert.equal(newDepositLine(nrOf({ amount: '', type: '' })), null);
-  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'bar' }), { suggestion: 50 }), { hint: 'Keine Kaution · Vorschlag € 50,00 (im Band)' });
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'bar' }), { suggestion: 50 }), { hint: 'Keine Kaution · Vorschlag € 50,00 – im Feld „Kaution“ oben eintragen' });
   assert.equal(newDepositLine(null, { suggestion: 50 }), null);
+});
+
+test('Aufteilung im Betragsblock (DESIGN-B §3.8): je Person, Rabatt, Bruchschutz, Anzahlung – sonst leer', () => {
+  const nr = { count: 3, subtotal: 120, pct: 10, discountAmt: 0, insuranceFee: 0, prepaid: 0 };
+  assert.deepEqual(payBreakdown(null), []);
+  assert.deepEqual(payBreakdown(nr, [{ name: 'Max', amount: 120, count: 3 }]), [], 'eine Person ohne Zusätze: nur der Betrag');
+  assert.deepEqual(payBreakdown({ ...nr, discountAmt: 12, insuranceFee: 10.8 }, [{ name: 'Max', amount: 120, count: 3 }]), [
+    { label: '3 Positionen', amount: 120, sign: '' },
+    { label: 'Rabatt 10\u00a0%', amount: 12, sign: '−' },
+    { label: 'Bruchschutz', amount: 10.8, sign: '+' }
+  ]);
+  assert.deepEqual(payBreakdown({ ...nr, prepaid: 20 }, [{ name: 'Max', amount: 70, count: 2 }, { name: 'Lena', amount: 50, count: 1 }, { name: 'Leer', amount: 0, count: 0 }]), [
+    { label: 'Max · 2 Artikel', amount: 70, sign: '' },
+    { label: 'Lena · 1 Artikel', amount: 50, sign: '' },
+    { label: 'Anzahlung', amount: 20, sign: '−' }
+  ]);
 });

@@ -8,7 +8,7 @@
  *   { method: 'karte'|'bar'|'rechnung'|'later', old: { [id]: bool }, deposits: { [id]: 'back'|'keep' },
  *     depTouched: { [id]: true }, payNew: null|string, given: string, printContract: bool, printInvoice: bool }
  */
-import { fmtMoney, parseNum, round2, customerName } from '../lib/format.js';
+import { fmtMoney, fmtPct, parseNum, round2, customerName } from '../lib/format.js';
 import { listOf, isOpen, openItems, allBack, depositOpen, balanceOf, depositShort } from './contracts.js';
 
 /** Zahlart „Später“ (nichts kassieren) – wird nie an den Server geschickt (dort → 500) */
@@ -285,19 +285,42 @@ export function cashTotalText(cash, method) {
  * nr: plan.newRental, idDocument: Ausweis-Nr. des Kunden (Band; null = ohne Nummer anzeigen, z. B. Laufkunde),
  * suggestion: Kautionsvorschlag der Kategorien.
  * Ergebnis: { text, amount } (amount null = kein Betrag, z. B. Ausweis ohne Betrag), { hint } (keine Kaution, aber ein
- * Vorschlag – leise Zeile, geändert wird im Band) oder null (nichts anzuzeigen). „Bar“ ohne Betrag gilt als keine Kaution.
+ * Vorschlag – leise Zeile, eingetragen wird im Feld „Kaution“ des Hauptbildschirms) oder null (nichts anzuzeigen). „Bar“ ohne Betrag gilt als keine Kaution.
  */
 export function newDepositLine(nr, { idDocument = '', suggestion = 0 } = {}) {
   if (!nr) return null;
   const { type, amount } = nr.deposit;
   const amt = amount > EPS ? round2(amount) : null;
-  if ((!type || type === 'bar') && amt == null) return suggestion > EPS ? { hint: `Keine Kaution · Vorschlag ${fmtMoney(suggestion)} (im Band)` } : null;
+  if ((!type || type === 'bar') && amt == null) return suggestion > EPS ? { hint: `Keine Kaution · Vorschlag ${fmtMoney(suggestion)} – im Feld „Kaution“ oben eintragen` } : null;
   let text;
   if (type === 'bar') text = 'Bar – wird mit kassiert';
   else if (type === 'ausweis') text = idDocument == null ? 'Ausweis' : `Ausweis · ${String(idDocument).trim() || 'Nr. fehlt'}`;
   else if (type === 'kreditkarte') text = 'Kreditkarte';
   else text = 'Art wählen';
   return { text, amount: amt };
+}
+
+/**
+ * Aufteilung im Betragsblock „Zu zahlen“ (DESIGN-B §3.8): woraus sich der neue Verleih zusammensetzt.
+ * nr: plan.newRental; persons: [{ name, amount, count }] je Person mit Positionen (Summe der Positionspreise).
+ * Zeilen: je Person (ab 2 Personen) bzw. „n Positionen“, dann Rabatt (−), Bruchschutz (+), Anzahlung (−).
+ * Ergebnis: [{ label, amount, sign }] (sign '+'|'−'|'') – leer, wenn es nichts aufzuteilen gibt (eine Person, kein Rabatt,
+ * kein Schutz, keine Anzahlung): dann steht der Betrag allein.
+ */
+export function payBreakdown(nr, persons = []) {
+  if (!nr) return [];
+  const extra = [
+    nr.discountAmt > EPS && { label: `Rabatt ${fmtPct(nr.pct)}\u00a0%`, amount: round2(nr.discountAmt), sign: '−' },
+    nr.insuranceFee > EPS && { label: 'Bruchschutz', amount: round2(nr.insuranceFee), sign: '+' },
+    nr.prepaid > EPS && { label: 'Anzahlung', amount: round2(nr.prepaid), sign: '−' }
+  ].filter(Boolean);
+  const people = persons.filter((p) => p.count > 0);
+  if (people.length < 2 && !extra.length) return [];
+  const base =
+    people.length > 1
+      ? people.map((p) => ({ label: `${p.name} · ${p.count} Artikel`, amount: round2(p.amount), sign: '' }))
+      : [{ label: `${nr.count} ${nr.count === 1 ? 'Position' : 'Positionen'}`, amount: round2(nr.subtotal), sign: '' }];
+  return [...base, ...extra];
 }
 
 /**

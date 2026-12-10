@@ -8,9 +8,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { ShoppingBag, Wallet, Printer, StickyNote, Clock, Undo2, ShieldCheck, RotateCcw, Plus, UserRound, Coins } from 'lucide-react';
-import { fmtMoney, fmtNum, fmtAmount, fmtPct, fmtTime, parseNum, customerName } from '../../lib/format.js';
+import { fmtMoney, fmtNum, fmtAmount, fmtTime, parseNum, customerName } from '../../lib/format.js';
 import { dayLabel } from '../../lib/rental/model.js';
-import { offsetText, cashTotalText, changeInfo, foreignInfoText, depositDefault, printHint, newDepositLine, LATER } from '../checkout.js';
+import { offsetText, cashTotalText, changeInfo, foreignInfoText, depositDefault, printHint, newDepositLine, payBreakdown, LATER } from '../checkout.js';
 import { Modal, MoneyInput, PayMethodPicker, useScanGuard } from '../../components/ui.jsx';
 import { useAuth } from '../../lib/auth.jsx';
 import { activePay } from '../../lib/station.js';
@@ -119,8 +119,13 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
   const later = sel.method === LATER;
   const paidOld = later ? [] : plan.old.filter((o) => sel.old?.[o.id]);
   const quick = sel.method === 'bar' ? quickGiven(cash.bar) : [];
-  const sums = s.persons.map((p, i) => [p.name || `Person ${i + 1}`, p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
-  const parts = nr ? [`${nr.count} ${nr.count === 1 ? 'Position' : 'Positionen'}`, tage(days), `bis ${dayLabel(s.end)} ${fmtTime(s.end)}`, s.insurance && 'Bruchschutz', nr.discountAmt > 0 && `Rabatt ${fmtPct(nr.pct)}\u00a0%`, nr.prepaid > 0 && `Anzahlung ${fmtMoney(nr.prepaid)}`].filter(Boolean) : [];
+  // Aufteilung im Betragsblock (DESIGN-B §3.8): je Person, Rabatt, Bruchschutz, Anzahlung – steht sie dort, nennt die Zeile
+  // „Neuer Verleih“ nur noch Umfang und Zeitraum (nichts doppelt)
+  const people = s.persons.map((p, i) => ({ name: p.name || `Person ${i + 1}`, amount: p.items.reduce((t, it) => t + totals.priceOf(it), 0), count: p.items.length }));
+  const brk = payBreakdown(nr, people);
+  const parts = nr ? [`${nr.count} ${nr.count === 1 ? 'Position' : 'Positionen'}`, tage(days), `bis ${dayLabel(s.end)} ${fmtTime(s.end)}`, !brk.length && s.insurance && 'Bruchschutz'].filter(Boolean) : [];
+  // kommt zum neuen Verleih noch Altes dazu, steht über der Aufteilung, wofür sie gilt
+  const brkOf = brk.length > 0 && (plan.old.length > 0 || plan.deposits.some((x) => x.cash));
   const depLine = newDepositLine(nr, { idDocument, suggestion: totals.depositSuggestion });
   const hint = printHint(plan, sel);
   const locked = co.busy || co.locked;
@@ -161,7 +166,6 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
             <span className="dk-co-tx">
               <b>Neuer Verleih</b>
               <span>{parts.join(' · ')}</span>
-              {sums.length > 1 && <span className="dk-co-sums">{sums.map(([n, v]) => `${n} ${fmtMoney(v)}`).join(' · ')}</span>}
             </span>
             <span className="dk-co-amt" data-strike={later || undefined}>{fmtMoney(nr.toPay)}</span>
           </div>
@@ -243,9 +247,20 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
         ) : null}
       </div>
 
-      <div className="dk-co-total">
+      <div className="dk-co-total" data-split={brk.length ? '1' : undefined}>
         <span>{cash.zuZahlen < 0 ? 'Erstatten' : 'Zu zahlen'}</span>
         <b data-zero={Math.abs(cash.zuZahlen) <= 0.009 || undefined}><span className="dk-cur">€</span>{fmtAmount(cash.zuZahlen)}</b>
+        {brk.length ? (
+          <dl className="dk-co-split" aria-label="Aufteilung des neuen Verleihs">
+            {brkOf ? <dt className="dk-co-split-h">Neuer Verleih</dt> : null}
+            {brk.map((r) => (
+              <div key={r.label} data-sign={r.sign || undefined}>
+                <dt title={r.label}>{r.label}</dt>
+                <dd>{r.sign ? `${r.sign} ` : ''}{fmtMoney(r.amount)}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
       </div>
 
       <div className="dk-co-sec">

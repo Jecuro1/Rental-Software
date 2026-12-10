@@ -42,7 +42,7 @@ export default function DiscountPopover({ open, onClose, d, onDiscount, onScan }
       <div className="dk-disc-row">
         <label className="dk-disc-l" htmlFor="dk-disc-all">Gesamtrabatt</label>
         <PercentInput id="dk-disc-all" value={s.discount} className={`dk-disc-in ${totals.badDiscount ? 'is-warn' : ''}`} aria-label="Gesamtrabatt"
-          title={totals.badDiscount ? 'Rabatt nur 0–100 %' : 'Rabatt auf die Summe des neuen Verleihs (= Feld „Rabatt“ im Band)'}
+          title={totals.badDiscount ? 'Rabatt nur 0–100 %' : 'Rabatt auf die Summe des neuen Verleihs (= Feld „Rabatt“ oben)'}
           onChange={onDiscount} onScan={onScan} onKeyDown={key} autoFocus />
         <span className="dk-disc-amt">{totals.discountAmt > 0 ? `− ${fmtMoney(totals.discountAmt)}` : ''}</span>
       </div>
