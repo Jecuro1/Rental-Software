@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MNEMONICS, itemsOf, isTwoCol, textOf } from '../lib/menu.js';
 import { useMenuRunner } from '../lib/menuActions.jsx';
 import { ChevronRight } from 'lucide-react';
-import { useToast } from './ui.jsx';
+import { Keys, useToast } from './ui.jsx';
 import { ICONS } from './menuIcons.js';
 
 /**
@@ -13,6 +13,8 @@ import { ICONS } from './menuIcons.js';
  * weiter ins Scanfeld; F-Tasten und Strg-Kürzel schließen und wirken wie gewohnt.
  * Untermenü (MENUE-SPEC §3.1, nur „Zuletzt bediente Kunden“): öffnet bei Überfahren nach 150 ms, per Klick, → oder Enter;
  * ← bzw. Esc schließt es wieder. subs: { [submenu]: { items: [{ id, label, sub }], empty, pick(entry) } }.
+ * Ausgeblendet (statt grau): Einträge, die auf der Maske grundsätzlich nicht gehen oder ohne Kunde/Vorgang keinen Bezug haben
+ * (state(…).hide, lib/menuActions.jsx); Gruppen ohne Einträge entfallen, die Menütitel bleiben. Tasten stehen als Kappen (Keys).
  */
 const OVERLAY = '.modal-backdrop, .palette';
 const blocked = () => !!document.querySelector(OVERLAY);
@@ -24,9 +26,14 @@ function TitleText({ label, mn }) {
   return <>{label.slice(0, i)}<span className="mb-u">{label[i]}</span>{label.slice(i + 1)}</>;
 }
 
-export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {} }) {
+export default function MenuBar({ menus: all, ctx, path, here, badges = {}, subs = {} }) {
   const toast = useToast();
   const { state, run, fire, peek } = useMenuRunner();
+  // sichtbare Einträge je Menü (Tastatur und Darstellung nutzen dieselbe Liste)
+  const menus = useMemo(() => all.map((m) => ({
+    ...m,
+    groups: m.groups.map((g) => ({ ...g, items: g.items.filter((it) => !state(it, path).hide) })).filter((g) => g.items.length)
+  })), [all, state, path]);
   const pathRef = useRef(path);
   pathRef.current = path;
   const [open, setOpen] = useState(null); // offenes Menü (id)
@@ -362,7 +369,7 @@ export default function MenuBar({ menus, ctx, path, here, badges = {}, subs = {}
           <span className="mi-l">{label}</span>
           {note && <span className="mi-sub" id={subId}>{note}</span>}
         </span>
-        {st.keys && <span className="mi-k" aria-hidden="true">{st.keys}</span>}
+        {st.keys && <Keys keys={st.keys} className="mi-k" hidden />}
         {hasSub && <ChevronRight className="mi-more" size={15} strokeWidth={2} aria-hidden="true" />}
       </button>
     );

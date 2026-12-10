@@ -2,7 +2,8 @@
  * Werkzeugleiste (DESIGN §1.3/§2.5, SPEC §8.2, MENUE-SPEC §7.1/§7.2): role=toolbar „Werkzeuge“. Die Knöpfe kommen aus der
  * festen Liste WERKZEUGE (lib/menu.js) in der Auswahl und Reihenfolge der Arbeitsplatz-Rolle (System › Ansicht anpassen);
  * Trenner stehen zwischen den Gruppen. Jeder Knopf trägt den vollen Namen als aria-label und im title Name + Taste bzw. den
- * Sperrgrund. Gesperrt = aria-disabled (flach, gestrichelt), nie ausgeblendet.
+ * Sperrgrund. Gesperrt = aria-disabled (flach, gestrichelt); auf der leeren Theke (ohne Kunde und Vorgang) gibt die Theke
+ * die gesperrten Werkzeuge gar nicht erst mit (Kritik „viel Ausgegrautes“) – sie erscheinen mit dem Kunden.
  * Jedes Werkzeug zeigt Symbol + Wort; nur ◀ ▶ (und bei L Etikett, Benutzer, Hilfe) stehen als Symbol mit Tooltip (icoA).
  * Bei S (narrow, ≤ 1600 px) wandern die selten gebrauchten Befehle (LOOK.more) in das Menü „Mehr ▾“ am rechten Ende –
  * dort mit Symbol, vollem Namen, Taste und Sperrgrund; die übrigen Knöpfe behalten ihr Wort.
@@ -14,7 +15,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, MoreHorizontal } from 'lucide-react';
-import { useToast } from '../../components/ui.jsx';
+import { Keys, useToast } from '../../components/ui.jsx';
 import { ICONS } from '../../components/menuIcons.js';
 
 /**
@@ -169,7 +170,7 @@ function DropMenu({ name, icon: BtnIcon, title, items, acts, className, flip, on
                   <span className="mi-l">{it.label}</span>
                   {sub ? <span className="mi-sub" id={`${className}-${i}-sub`}>{sub}</span> : null}
                 </span>
-                {it.keys ? <span className="mi-k" aria-hidden="true">{it.keys}</span> : null}
+                {it.keys ? <Keys keys={it.keys} className="mi-k" hidden /> : null}
               </button>
             );
           })}

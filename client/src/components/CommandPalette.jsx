@@ -6,7 +6,7 @@ import { canLeave } from '../lib/leaveGuard.js';
 import { useAuth } from '../lib/auth.jsx';
 import { flatItems, textOf } from '../lib/menu.js';
 import { useMenuRunner } from '../lib/menuActions.jsx';
-import { useToast, usePauseModalLock } from './ui.jsx';
+import { Keys, useToast, usePauseModalLock } from './ui.jsx';
 import { ICONS } from './menuIcons.js';
 import CustomerModal from './CustomerModal.jsx';
 import { useUniSearch, UniResults, Hi, newCustomerFrom, LIMITS_LOW } from './UniSearch.jsx';
@@ -58,7 +58,7 @@ export default function CommandPalette({ onClose, ctx }) {
           lead: <span className="sr-ico">{Icon && <Icon size={18} />}</span>,
           title: <Hi text={label} q={term} />,
           sub: st.on ? f.path : `${f.path} · ${st.reason}`,
-          side: st.keys ? <kbd className="kbd">{st.keys}</kbd> : null,
+          side: st.keys ? <Keys keys={st.keys} hidden /> : null,
           action: st.on ? (item.id === 'neuerKunde' || item.id === 'neueReservierung' ? 'Anlegen' : item.to ? 'Öffnen' : 'Ausführen') : 'Gesperrt',
           go: { menu: item, on: st.on, reason: st.reason }
         };

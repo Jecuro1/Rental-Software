@@ -65,8 +65,15 @@ export const secs = (v) => {
 
 /* ---------------- Töne ---------------- */
 
+/** bekannte Arten (Schalter unter System › Dieser Arbeitsplatz › Töne) */
+export const SOUND_KINDS = ['error', 'scan', 'done', 'open'];
 /** Art eines Tons aus der Frequenz der vorhandenen beep()-Aufrufe: tief = Fehler, sonst Scan in Ordnung */
 export const soundKind = (freq) => (freq < 400 ? 'error' : 'scan');
+/**
+ * Art für beep(freq, ms, kind): eine ausdrücklich genannte Art geht vor (Warnungen mit höherem Ton wie 440/660 Hz sind
+ * 'error' – sonst wären sie in der Vorgabe stumm, weil „Scan in Ordnung“ aus ist); ohne Angabe die Frequenzregel
+ */
+export const beepKind = (freq, kind) => (kind && SOUND_KINDS.includes(kind) ? kind : soundKind(freq));
 /** Klingen für eine Art (Frequenzfolge, Dauer je Ton) */
 export const SOUND_TONES = { error: [[220, 200]], scan: [[880, 70]], done: [[660, 90], [990, 140]], open: [[520, 120], [390, 200]] };
 

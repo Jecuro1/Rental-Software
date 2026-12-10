@@ -1,11 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, forwardRef } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, forwardRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { X, Loader2, CheckCircle2, AlertTriangle, Info, MoreHorizontal, ChevronDown, CreditCard, Banknote, FileText, Clock } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import { STATUS, moneyBlurText, numText } from '../lib/format.js';
 import CatIcon from './CatIcon.jsx';
-import { getProfile, soundKind, SOUND_TONES } from '../lib/station.js';
+import { getProfile, beepKind, SOUND_TONES } from '../lib/station.js';
 
 /**
  * Knopf; loading: Drehsymbol und gesperrt. disabled steht bewusst NACH den übrigen Angaben – ein disabled={false} des
@@ -361,6 +361,25 @@ export function Kbd({ children }) {
   return <kbd className="kbd">{children}</kbd>;
 }
 
+/**
+ * Tastenkürzel als Kappen – überall gleich (Menü, Suche, Kopf, F1-Hilfe): „Strg+K“ → [Strg] + [K], „F2“ → [F2].
+ * hidden: nur Anzeige (die Taste steht dann z. B. in aria-keyshortcuts)
+ */
+export function Keys({ keys, className = '', hidden = false }) {
+  const parts = String(keys || '').split('+').filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <span className={`keys ${className}`.trim()} aria-hidden={hidden || undefined}>
+      {parts.map((k, i) => (
+        <Fragment key={i}>
+          {i > 0 && <i>+</i>}
+          <kbd className="kbd">{k}</kbd>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 export function Barcode({ value, height = 40, width = 1.6, fontSize = 12, displayValue = true }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -479,7 +498,7 @@ function useNumberScanKey(onChange, onScan, onKeyDown) {
       e.preventDefault();
       onChange(hit.before);
       if (onScan) onScan(hit.code, hit.before);
-      else beep(440, 160);
+      else beep(440, 160, 'error'); // Warnung: Scan im Betragsfeld verworfen
       return;
     }
     onKeyDown?.(e);
@@ -557,12 +576,13 @@ function tone(freq, ms, vol, at = 0) {
   }
 }
 /**
- * Ton der Theke – je Arbeitsplatz ein/aus (System › Dieser Arbeitsplatz › Töne): tiefe Töne (< 400 Hz) sind „Fehler und
- * Warnungen“ (Vorgabe an), höhere „Scan in Ordnung“ (Vorgabe aus).
+ * Ton der Theke – je Arbeitsplatz ein/aus (System › Dieser Arbeitsplatz › Töne). kind = Art des Tons ('error' = Fehler und
+ * Warnungen, Vorgabe an; 'scan' = Scan in Ordnung, Vorgabe aus). Ohne Angabe gilt die Frequenzregel (soundKind: tief = Fehler) –
+ * Warnungen mit höherem Ton (z. B. 440/660 Hz) geben die Art ausdrücklich an, sonst blieben sie in der Vorgabe stumm.
  */
-export function beep(freq = 880, ms = 90) {
+export function beep(freq = 880, ms = 90, kind) {
   const p = getProfile();
-  if (!p.sounds[soundKind(freq)]) return;
+  if (!p.sounds[beepKind(freq, kind)]) return;
   tone(freq, ms, p.volume);
 }
 /** benannter Ton (done = Kunde fertig, open = offener Betrag, error, scan); force = auch wenn abgeschaltet (Knopf „Test“) */

@@ -1,5 +1,5 @@
 /**
- * Dialoge der Menüleiste (MENUE-SPEC §10): „Beleg nachdrucken …“ (B1, Datei), „Z-Wert-Rechner“ (B12, Kunden › Bindung) und
+ * Dialoge der Menüleiste (MENUE-SPEC §10): „Beleg drucken …“ (B1, Datei), „Z-Wert-Rechner“ (B12, Kunden › Bindung) und
  * „Über AlpinRent“ (B14, Hilfe). Alle ohne Serveränderung – nur vorhandene Endpunkte.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import pkg from '../../package.json';
 
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/* ---------------- B1 Beleg nachdrucken ---------------- */
+/* ---------------- B1 Beleg drucken (Verleih wählen) ---------------- */
 
 /** Ausdrucke je Verleih: Text, Symbol, Anhang an /print/contract/<id> */
 const REPRINTS = [
@@ -68,7 +68,7 @@ export function ReprintDialog({ open, onClose }) {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [sel]);
   return (
-    <Modal open={open} onClose={onClose} title="Beleg nachdrucken" icon={<History size={18} />} width={860}
+    <Modal open={open} onClose={onClose} title="Beleg drucken" icon={<History size={18} />} width={860}
       footer={<><span className="foot-note">↑ ↓ wählen · Enter druckt das Duplikat</span><div className="grow" /><Button variant="ghost" onClick={onClose}>Schließen</Button></>}>
       <div className="rp-dlg">
         <SearchBox value={q} onChange={setQ} placeholder="Verleih-Nr. oder Name …" autoFocus onKeyDown={onKey} />

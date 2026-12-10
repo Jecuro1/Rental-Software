@@ -13,7 +13,7 @@ import { visibleMenus, menuForPath, shortcutList } from './lib/menu.js';
 import { canLeave, hasLeaveGuard } from './lib/leaveGuard.js';
 import { getProfile, getLook, setLook, getRecent, agoText, secs } from './lib/station.js';
 import { ROLE_LABEL } from './lib/format.js';
-import { Spinner, Kbd, Popover, BrandMark } from './components/ui.jsx';
+import { Spinner, Kbd, Keys, Popover, BrandMark } from './components/ui.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import HelpDialog from './components/HelpDialog.jsx';
 import MenuBar from './components/MenuBar.jsx';
@@ -103,7 +103,11 @@ function Shell() {
       window.removeEventListener('storage', h);
     };
   }, [user?.id]);
-  useHotkey('ctrl+k', () => setPalette(true));
+  // Strg+K = Suche – nicht über offenen Dialogen (wie Strg+B); die Browser-Vorgabe von Strg+K unterdrückt useHotkey trotzdem
+  useHotkey('ctrl+k', () => {
+    if (document.querySelector('.modal-backdrop, .palette')) return;
+    setPalette(true);
+  });
 
   // „Theke“ (Menü, F2, Marke) führt immer zum leeren Schirm – ein angefangener Verleih wird dabei geparkt („In Arbeit“),
   // offenes Geld aus Rückgaben fragt die Theke selbst nach
@@ -240,8 +244,8 @@ function Shell() {
                   {one && <span className="tb-draft-n">{one.items}</span>}
                 </button>
               )}
-              <button className="tb-search" onClick={() => setPalette(true)} title="Kunde, Verleih oder Barcode suchen (Strg + K)">
-                <Search size={16} strokeWidth={2} /> <span>Suchen</span> <Kbd>Strg K</Kbd>
+              <button className="tb-search" onClick={() => setPalette(true)} title="Kunde, Verleih oder Barcode suchen (Strg+K)">
+                <Search size={16} strokeWidth={2} /> <span>Suchen</span> <Keys keys="Strg+K" />
               </button>
               {/* Ort und Verbindung: Punkt + „Filiale · Arbeitsplatz“ (S: nur Arbeitsplatz), getrennt deutlich mit Text */}
               <span className={`conn ${connected ? 'on' : 'off'}`} role="status"
@@ -269,7 +273,7 @@ function Shell() {
                   <button className="menu-row" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
                     {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />} {theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'}
                   </button>
-                  <button className="menu-row" onClick={logoutNow}><LogOut size={17} /> Benutzer wechseln <Kbd>Strg B</Kbd></button>
+                  <button className="menu-row" onClick={logoutNow}><LogOut size={17} /> Benutzer wechseln <Keys keys="Strg+B" /></button>
                 </Popover>
               </div>
             </div>

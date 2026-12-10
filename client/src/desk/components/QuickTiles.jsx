@@ -3,7 +3,10 @@
  * (Vorgang · Rückgabe · Geld · Schaden · Auskunft) sitzt nur am Symbol; keine Tastenkappen (Taste im title), keine Kachel
  * „Schließen“ (F12/Esc, Menü „Kunden › Kunde abschließen“ – tiles['Schließen'] bleibt als Funktion für Menü und Taste).
  * Sichtbarer Text = kurzes Kachelwort (KACHELN.short, sonst der Name) in einer Zeile ohne Silbentrennung; er ist auch der
- * Zugangsname, der volle Name steht im title. Zusatzzeile und Zähler sind aria-hidden, ihre Bedeutung steht im title. Gesperrt = aria-disabled + title mit Grund (G11, nie ausgeblendet); ein Klick zeigt den Grund als Toast.
+ * Zugangsname, der volle Name steht im title. Zusatzzeile und Zähler sind aria-hidden, ihre Bedeutung steht im title. Gesperrt = aria-disabled + title mit Grund; ein Klick zeigt den Grund als Toast.
+ * Auf der leeren Theke (ohne Kunde und Vorgang) übergibt die Theke nur die bedienbaren Kacheln (Kritik „viel Ausgegrautes“):
+ * rows hält die Zeilenzahl der vollen Auswahl fest (die Kacheln behalten ihre Größe), more zeigt im freien Platz den Hinweis,
+ * dass die übrigen mit einem Kunden erscheinen.
  * tiles: { [Name]: { on, reason, fn, sub, badges: [[n, tone, title]], kbd, pressed, expanded } } – expanded: Kachel öffnet ein
  * Popover (Rabatt, Stöcke mit mehreren Kategorien); children: diese Popover (links neben den Kacheln angedockt).
  */
@@ -32,7 +35,7 @@ const LOOK = {
 };
 
 /** list: Kacheln aus KACHELN (lib/menu.js) in der Auswahl und Reihenfolge der Arbeitsplatz-Rolle (Ansicht anpassen) */
-export default function QuickTiles({ list, tiles, children }) {
+export default function QuickTiles({ list, tiles, rows, more, children }) {
   const toast = useToast();
   // clickable (wie in der Werkzeugleiste): gesperrt, aber ein Klick öffnet trotzdem die Auswahl (Bindungs-Text bei mehreren
   // Verleihen → „Verleih wählen“)
@@ -41,7 +44,7 @@ export default function QuickTiles({ list, tiles, children }) {
     if (t?.reason) toast.info(t.reason);
   };
   return (
-    <div className="dk-tiles dk-card" role="group" aria-label="Schnellknöpfe" data-n={list.length}>
+    <div className="dk-tiles dk-card" role="group" aria-label="Schnellknöpfe" data-n={list.length} style={rows ? { gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` } : undefined}>
       {list.map((it) => {
         const name = it.label;
         const word = it.short || name;
@@ -66,6 +69,7 @@ export default function QuickTiles({ list, tiles, children }) {
           </button>
         );
       })}
+      {more && rows && Math.ceil(list.length / 3) < rows ? <p className="dk-tiles-more" style={{ gridRow: `${rows} / ${rows + 1}` }}>Weitere Knöpfe erscheinen mit einem Kunden</p> : null}
       {children}
     </div>
   );

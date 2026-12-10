@@ -23,7 +23,9 @@ const viewOf = (actions) => {
       sub: typeof a.sub === 'string' ? a.sub : undefined,
       keys: a.keys,
       // „danger“ der Seite überstimmt das Modell (Theke: Storno entfernt nur eine Position – kein Gefahr-Rot)
-      danger: typeof a.danger === 'boolean' ? a.danger : undefined
+      danger: typeof a.danger === 'boolean' ? a.danger : undefined,
+      // „hide“: gesperrt UND ohne Bezug zum aktuellen Stand (leere Theke ohne Kunde/Vorgang) – das Menü blendet den Eintrag aus
+      hide: !!a.hide
     };
   }
   return v;
@@ -115,8 +117,12 @@ export function useMenuActions(actions) {
 }
 
 /**
- * Für Menüleiste und Befehlssuche: state(item, path) → { on, reason, sub, keys, danger, here }, run(item, ctx), fire(id).
+ * Für Menüleiste und Befehlssuche: state(item, path) → { on, reason, sub, keys, danger, here, hide }, run(item, ctx), fire(id).
  * here = die aktuelle Seite meldet die Aktion selbst (dann zeigt das Menü auch Seiten-Tasten wie F9–F12).
+ * hide = die Menüleiste zeigt den Eintrag nicht (statt grau, Kritik „viel Ausgegrautes“): die Aktion geht auf dieser Maske
+ * grundsätzlich nicht (nicht gemeldet, ohne Rückfall „else“) oder die Seite meldet sie gesperrt mit hide (leere Theke).
+ * Grau mit Grund bleiben nur kurzfristige Zustände (Zeile wählen, Keine Änderungen, fehlendes Recht). Die Suche (Strg+K)
+ * zeigt weiterhin alles – dort erklärt der Grund, wo es geht.
  */
 export function useMenuRunner() {
   const ctx = useContext(Ctx);
@@ -125,9 +131,9 @@ export function useMenuRunner() {
     const globalKeys = item.scope === 'global' ? item.keys : undefined;
     if (!item.run) return { on: true, keys: globalKeys };
     const a = view[item.run];
-    if (a) return { on: a.on, reason: a.on ? '' : a.reason || 'Gerade nicht möglich', sub: a.sub, keys: a.keys !== undefined ? a.keys : item.keys, danger: a.danger, here: true };
+    if (a) return { on: a.on, reason: a.on ? '' : a.reason || 'Gerade nicht möglich', sub: a.sub, keys: a.keys !== undefined ? a.keys : item.keys, danger: a.danger, here: true, hide: !a.on && a.hide };
     if (item.else) return { on: true, keys: globalKeys };
-    return { on: false, reason: item.offReason || (path === '/' ? 'Hier nicht verfügbar' : THEKE_REASON), keys: globalKeys };
+    return { on: false, reason: item.offReason || (path === '/' ? 'Hier nicht verfügbar' : THEKE_REASON), keys: globalKeys, hide: true };
   }, [view]);
   return { state, run: ctx?.run || (() => {}), fire: ctx?.fire || (() => false), peek: ctx?.peek || (() => null), view };
 }

@@ -85,7 +85,7 @@ export const KACHELN = [
   { id: 'k.schaden', label: 'Schaden', icon: 'TriangleAlert', run: 'verleih.schaden', kat: 'a' },
   { id: 'k.verlaengern', label: 'Verlängern', icon: 'CalendarPlus', run: 'verleih.verlaengern', kat: 'a' },
   { id: 'k.rabatt', label: 'Rabatt', icon: 'Percent', run: 'kasse.rabatt', kat: 'a' },
-  { id: 'k.preis', label: 'Manuelle Preisvergabe', short: 'Preis ändern', icon: 'PenLine', run: 'kasse.preis', kat: 'a' },
+  { id: 'k.preis', label: 'Preis ändern', icon: 'PenLine', run: 'kasse.preis', words: 'manuelle preisvergabe handpreis', kat: 'a' },
   { id: 'k.guthaben', label: 'Guthaben auszahlen', short: 'Auszahlen', icon: 'HandCoins', run: 'kasse.guthaben', kat: 'a' },
   { id: 'k.analyse', label: 'Analyse', icon: 'LineChart', run: 'kunde.analyse', kat: 'a' },
   { id: 'k.bindung', label: 'Bindungs-Text', icon: 'FileSignature', run: 'druck.bindung', kat: 'a' },
@@ -104,7 +104,8 @@ export const MENUS = [
   {
     id: 'datei', label: 'Datei', mn: 't', groups: [
       { group: 'Drucken', items: DRUCKEN },
-      { group: 'Nachdruck', items: [{ id: 'reprint', label: 'Beleg nachdrucken …', sub: 'letzte Verleihe', icon: 'History', cmd: 'reprint', words: 'letzte rechnung kassa nachdruck kopie', kat: 'a' }] },
+      // Sammelzeile: ohne gewählten Verleih entfallen die Druckeinträge oben (statt grau) – hier wird der Verleih gewählt
+      { group: 'Beleg', items: [{ id: 'reprint', label: 'Beleg drucken …', sub: 'Verleih aus der Liste wählen', icon: 'History', cmd: 'reprint', words: 'letzte rechnung kassa nachdruck nachdrucken kopie verleihschein', kat: 'a' }] },
       {
         group: 'Arbeitsplatz', items: [
           { id: 'theme', label: (ctx) => (ctx?.theme === 'dark' ? 'Helle Ansicht' : 'Dunkle Ansicht'), icon: (ctx) => (ctx?.theme === 'dark' ? 'Sun' : 'Moon'), cmd: 'theme', words: 'farbe hell dunkel nacht darstellung ansicht', kat: 'a' },
@@ -212,7 +213,7 @@ export const MENUS = [
         group: 'An der Theke', items: [
           { id: 'kassieren', label: 'Kassieren', icon: 'Wallet', run: 'theke.kassieren', keys: 'F9', scope: 'page', words: 'kassa zahlen bezahlen rechnung erstellen anzahlung', kat: 'a' },
           { id: 'rabatt', label: 'Rabatt …', sub: 'gesamt und je Umsatzart', icon: 'Percent', run: 'kasse.rabatt', words: 'rabatt nachlass prozent', kat: 'a' },
-          { id: 'preis', label: 'Preis manuell ändern', icon: 'PenLine', run: 'kasse.preis', words: 'manuelle preisvergabe preis', kat: 'a' },
+          { id: 'preis', label: 'Preis ändern', icon: 'PenLine', run: 'kasse.preis', words: 'manuelle preisvergabe preis handpreis', kat: 'a' },
           { id: 'guthaben', label: 'Guthaben auszahlen', icon: 'HandCoins', run: 'kasse.guthaben', words: 'kundenguthaben auflösen erstatten', kat: 'a' }
         ]
       },

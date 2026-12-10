@@ -206,8 +206,9 @@ export default function Returns() {
     const left = prev && prev.id !== r.rental.id && !quiet ? leftOpen(prev) : [];
     if (left.length) {
       setNote({ code, to: r.rental, from: prev, left, other: r.rental.customer_id !== prev.customer_id });
-      beep(660, 140);
-      setTimeout(() => beep(660, 140), 200);
+      // Warnung „voriger Kunde noch offen“: Art 'error' (sonst in der Vorgabe stumm, siehe beep)
+      beep(660, 140, 'error');
+      setTimeout(() => beep(660, 140, 'error'), 200);
     } else {
       setNote(null);
       beep(r.rental_status === 'closed' ? 1318 : 1046);

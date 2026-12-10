@@ -368,6 +368,8 @@ function DepositRow({ d, backToScan, onScanCode, focusScan }) {
   const { deposit } = d.s;
   const { depositSuggestion, depositNoType } = d.totals;
   const sugg = !deposit.amount && depositSuggestion > 0;
+  // S: ganze Euro ohne „,00“, sonst wie bei L
+  const suggShort = sugg && Number.isInteger(Number(depositSuggestion)) ? String(depositSuggestion) : sugg ? fmtNum(depositSuggestion) : '';
   return (
     <Row label="Kaution" htmlFor="dk-dep-type">
       <select
@@ -388,13 +390,13 @@ function DepositRow({ d, backToScan, onScanCode, focusScan }) {
           onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
         {/* Kautionsvorschlag (SPEC §1.5, DESIGN §1.4 G2 Zeile 3): Knopf „Vorschlag € X“ im leeren Betragsfeld – das Feld selbst
             bleibt leer („0,00“ erst ohne Vorschlag), ein Klick links daneben tippt einen eigenen Betrag.
-            L: „Vorschlag“ über dem Betrag; S: „+ 180,00“ mit Abstand (das Wort steht in title und aria-label), das € des Felds
-            tritt dort zurück, solange der Vorschlag steht */}
+            L und S gleich: „+ 180,00“ in Mindestschrift (nie ein gestapeltes 10-px-Wort über dem Betrag – das Feld ist dafür zu schmal);
+            „Vorschlag“ steht in title und aria-label, das € des Felds tritt zurück, solange der Vorschlag steht. S: ganze Euro ohne
+            „,00“ („+ 230“) – das Feld ist dort nur gut 60 px breit */}
         {sugg && (
           <button type="button" className="dk-sugg" aria-label={`Vorschlag ${fmtMoney(depositSuggestion)}`} title={`Vorschlag ${fmtMoney(depositSuggestion)} übernehmen – Summe der Kautionen der gewählten Kategorien, Art „Bar“ wird vorbelegt`}
             onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }}>
-            <span className="dk-s-hide dk-sugg-l"><small>Vorschlag</small><b>{fmtMoney(depositSuggestion)}</b></span>
-            <span className="dk-s-only dk-sugg-s"><span aria-hidden="true">+</span>{fmtNum(depositSuggestion)}</span>
+            <span className="dk-sugg-s"><span aria-hidden="true">+</span><span className="dk-s-hide">{fmtNum(depositSuggestion)}</span><span className="dk-s-only">{suggShort}</span></span>
           </button>
         )}
       </span>

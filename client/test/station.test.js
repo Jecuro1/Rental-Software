@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TOOLS_DEFAULT, TILES_DEFAULT, MAX_TILES, withSeps, getView, getProfile, PROFILE_DEFAULT, pushRecent, RECENT_MAX, nameCase, birthdayToday,
-  activePay, payOff, missingRequired, opt, secs, soundKind
+  activePay, payOff, missingRequired, opt, secs, soundKind, beepKind
 } from '../src/lib/station.js';
 import { WERKZEUGE, KACHELN, DRUCKEN, druckenFor } from '../src/lib/menu.js';
 
@@ -81,4 +81,24 @@ test('Zeitgeber, Geburtstag, Tonart', () => {
   assert.equal(birthdayToday('1980-12-11', new Date(2026, 11, 10)), false);
   assert.equal(soundKind(220), 'error');
   assert.equal(soundKind(880), 'scan');
+});
+
+test('Warntöne mit höherem Ton zählen als Fehlerton – nicht als „Scan in Ordnung“ (in der Vorgabe aus)', () => {
+  // Scan im Betragsfeld verworfen (ui.jsx, 440 Hz) und „voriger Kunde noch offen“ (Rückgabe, 660 Hz)
+  assert.equal(beepKind(440, 'error'), 'error');
+  assert.equal(beepKind(660, 'error'), 'error');
+  assert.ok(getProfile().sounds[beepKind(440, 'error')], 'Warnung ist in der Vorgabe hörbar');
+  // ohne Angabe bleibt die Frequenzregel; unbekannte Art fällt auf sie zurück
+  assert.equal(beepKind(220), 'error');
+  assert.equal(beepKind(1046), 'scan');
+  assert.equal(beepKind(660, 'quatsch'), 'scan');
+});
+
+test('Quelltext: die Warnungen rufen beep() mit der Art „error“ auf', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  assert.match(src('components/ui.jsx'), /beep\(440, 160, 'error'\)/);
+  const ret = src('pages/Returns.jsx');
+  assert.equal((ret.match(/beep\(660, 140, 'error'\)/g) || []).length, 2);
+  assert.doesNotMatch(ret, /beep\(660, 140\)/);
 });

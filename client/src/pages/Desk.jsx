@@ -270,6 +270,10 @@ export default function Desk() {
   const idle = !d.renting && !cust.isNew;
   // Heute-Liste nur ohne Entwurf und ohne Altverträge/fremde Rückgaben auf dem Schirm
   const showToday = !d.renting && !dev.customer && !dev.foreignTouched.size;
+  // leere Theke: kein Kunde, kein Neukunde, kein Vorgang, keine fremden Rückgaben – vorgangsbezogene Knöpfe, Kacheln und
+  // Menüeinträge, die gerade gesperrt sind, werden dann ausgeblendet statt grau (Kritik „viel Ausgegrautes“ an EasyRent);
+  // sie erscheinen, sobald ein Kunde geladen ist. Grau mit Grund bleiben nur kurzfristige Zustände bei geladenem Kunden.
+  const blank = showToday && !cust.isNew;
   const items = totals.items;
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
@@ -1942,6 +1946,12 @@ export default function Desk() {
   // Kachel „Service ▸“ (§10 B9): reine Auskunft – Leistungen und Preise vom Server
   const serviceTile = { on: true, fn: () => (menu === 'service' ? closeMenu() : setMenu('service')), title: '– Leistungen und Preise der Werkstatt', expanded: menu === 'service' };
   const credit0 = shownList.some((r) => r.status !== 'cancelled' && balanceOf(r) < -0.009);
+  /** bedienbar (auch „clickable“: gesperrt, aber mit Auswahlliste) */
+  const usable = (a) => !!a && (!!a.on || !!(a.clickable && a.fn));
+  /** ausblenden: auf der leeren Theke alles Gesperrte; sonst nur, was die Seite selbst als „hide“ meldet (z. B. Stöcke ohne Kategorie) */
+  const gone = (a) => !!a && !usable(a) && (blank || !!a.hide);
+  /** Meldungen für Menüleiste und Suche: auf der leeren Theke gesperrte mit hide (das Menü blendet sie aus) */
+  const hideOff = (acts) => (blank ? Object.fromEntries(Object.entries(acts).map(([k, a]) => [k, a && !usable(a) ? { ...a, hide: true } : a])) : acts);
   const tools = {
     Verleihschein: printActs['druck.verleihschein'],
     Duplikat: printActs['druck.duplikat'],
@@ -2006,7 +2016,7 @@ export default function Desk() {
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
     Stöcke: poleCats.length
       ? { on: true, fn: () => (poleCats.length === 1 ? openPicker(poleCats[0].id) : menu === 'poles' ? closeMenu() : setMenu('poles')), sub: pole ? `Länge ≈ ${pole} cm` : undefined, title: `– ${poleCats.map((c) => c.name).join(', ')} ohne Barcode${pole ? ` · Länge ≈ ${pole} cm` : ''}`, expanded: poleCats.length > 1 ? menu === 'poles' : undefined }
-      : { on: false, reason: `Keine Kategorie ‚Stöcke‘ angelegt (${menuPath('kategorien')})` },
+      : { on: false, reason: `Keine Kategorie ‚Stöcke‘ angelegt (${menuPath('kategorien')})`, hide: true }, // Einrichtung, kein kurzfristiger Zustand
     'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Tauschen: tauschen,
     Verlängern: verlaengern,
@@ -2014,7 +2024,7 @@ export default function Desk() {
     Rabatt: items.length
       ? { on: true, fn: () => (menu === 'disc' ? closeMenu() : setMenu('disc')), title: '– Gesamtrabatt und Rabatt pro Umsatzart', expanded: menu === 'disc' }
       : { on: false, reason: 'Noch keine Artikel im neuen Verleih' },
-    'Manuelle Preisvergabe': preis,
+    'Preis ändern': preis,
     Analyse: customer ? { on: true, fn: () => setLists('an'), title: '– Kundenverlauf' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Service: serviceTile,
     'Guthaben auszahlen': credit0 ? (profile.pay ? { on: true, fn: () => openRef.current() } : { on: false, reason: NO_PAY }) : { on: false, reason: 'Kein Guthaben' },
@@ -2071,7 +2081,7 @@ export default function Desk() {
    * Menüleiste und Befehlssuche (MENUE-SPEC §5.3): dieselben Objekte wie Werkzeugleiste, Kacheln und F-Tasten – kein
    * eigener Ablauf. Kassieren wie der Knopf der Unterleiste; Guthaben auszahlen = Kassieren mit Erstattung (SPEC §6.2).
    */
-  useMenuActions({
+  useMenuActions(hideOff({
     ...printActs,
     'verleih.storno': storno,
     'kunde.zurueck': histBack,
@@ -2104,7 +2114,7 @@ export default function Desk() {
     'reservierung.uebernehmen': tiles.Reservierungen,
     // now: ohne Verzögerung (Menüleiste vor einem Dialog – der merkt sich so das Scanfeld als Rückkehrziel)
     'fokus.scan': { on: true, fn: focusScan, now: () => !document.querySelector(OVERLAY) && scanRef.current?.focus({ preventScroll: true }) }
-  });
+  }));
 
   /* ---------------- Arbeitsplatz und Theke & Warnungen (MENUE-SPEC §8.2/§8.3) ---------------- */
   const live = useRef({});
@@ -2267,9 +2277,12 @@ export default function Desk() {
     />
   );
 
-  // Werkzeugleiste und Schnellknöpfe der Arbeitsplatz-Rolle (System › Ansicht anpassen)
-  const toolItems = withSeps(view.tools.map((id) => WERKZEUGE.find((x) => x.id === id)).filter(Boolean));
-  const tileItems = view.tiles.map((id) => KACHELN.find((x) => x.id === id)).filter(Boolean);
+  // Werkzeugleiste und Schnellknöpfe der Arbeitsplatz-Rolle (System › Ansicht anpassen). Leere Theke: gesperrte Knöpfe und
+  // Kacheln entfallen (Drucken ▾, wenn kein Eintrag druckbar ist); Zeitraum bleibt (Vorbelegung für den nächsten Verleih)
+  const toolState = (it) => (it.id === 'wz.drucken' ? { on: druckenFor(profile.role, profile.bon).some((x) => usable(printActs[x.id])) } : tools[it.label]);
+  const toolItems = withSeps(view.tools.map((id) => WERKZEUGE.find((x) => x.id === id)).filter((it) => it && !gone(toolState(it))));
+  const tileAll = view.tiles.map((id) => KACHELN.find((x) => x.id === id)).filter((it) => it && !tiles[it.label]?.hide);
+  const tileItems = tileAll.filter((it) => !gone(tiles[it.label]));
   /** Verleihschein unterschreiben (§10 B3): Druckfenster sofort öffnen (Popup-Sperre), Unterschrift speichern, dann drucken */
   const saveSignature = async (sig) => {
     const r = signFor;
@@ -2342,7 +2355,7 @@ export default function Desk() {
             }}
           />
         </div>
-        <QuickTiles list={tileItems} tiles={tiles}>
+        <QuickTiles list={tileItems} tiles={tiles} rows={Math.ceil(tileAll.length / 3)} more={tileAll.length > tileItems.length}>
           <Popover open={menu === 'service'} onClose={closeMenu} align="right" width={420} className="dk-menu dk-tile-pop dk-svc">
             <ServicePanel />
           </Popover>

@@ -399,6 +399,9 @@ input[type='number'] { -moz-appearance: textfield; }
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 [data-theme='dark'] :is(.kbd, kbd) { color: var(--text-2); background: rgb(255 255 255 / 7%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 13%); }
+/* Tastenkürzel als Kappen (ui.jsx Keys): „Strg+K“ → [Strg] + [K] – in Menü, Suche, Kopf und F1-Hilfe gleich */
+.keys { display: inline-flex; align-items: center; gap: 3px; flex: none; white-space: nowrap; }
+.keys > i { font-style: normal; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
 
 /* =====================================================================
    Material: EINE Regel für alle Karten (hell Glas, dunkel Graphit)
@@ -530,6 +533,9 @@ input[type='number'] { -moz-appearance: textfield; }
 .mi-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-k { flex: none; margin-left: 12px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mi-k .kbd { height: 20px; min-width: 20px; padding: 0 5px; }
+.mi:is([data-hi], :focus-visible):not([aria-disabled='true']) .mi-k :is(.kbd, i) { color: inherit; }
+.mi:is([data-hi], :focus-visible):not([aria-disabled='true']) .mi-k .kbd { background: rgb(255 255 255 / 16%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 30%); }
 .mi[data-hi], .mi:focus-visible { background: var(--menu-hi-bg); color: var(--menu-hi-tx); }
 .mi[data-hi] :is(.mi-ico, .mi-sub), .mi:focus-visible :is(.mi-ico, .mi-sub) { color: var(--menu-hi-tx); }
 .mi[data-hi] .mi-sub { opacity: 0.85; }
@@ -574,7 +580,10 @@ input[type='number'] { -moz-appearance: textfield; }
   border-radius: 12px; color: #fff; background: rgb(255 255 255 / 16%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 26%);
   font-size: var(--fs); font-weight: 500; transition: background var(--ease), color var(--ease);
 }
-.tb-search .kbd { margin-left: auto; background: rgb(255 255 255 / 18%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 25%); color: #fff; }
+.tb-search .keys { margin-left: auto; }
+.tb-search .keys > i { color: rgb(255 255 255 / 75%); }
+.tb-search .kbd { background: rgb(255 255 255 / 18%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 25%); color: #fff; }
+[data-theme='dark'] .tb-search .keys > i { color: var(--muted); }
 .tb-search:hover { background: rgb(255 255 255 / 24%); }
 [data-theme='dark'] .tb-search { color: var(--muted); background: #141920; box-shadow: inset 0 0 0 1px var(--line-2); }
 [data-theme='dark'] .tb-search .kbd { background: rgb(255 255 255 / 7%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 13%); color: var(--text-2); }
@@ -630,7 +639,7 @@ input[type='number'] { -moz-appearance: textfield; }
   .avatar-btn { width: 28px; height: 28px; font-size: 12px; }
 }
 @media (max-width: 1600px) {
-  .tb-search .kbd { display: none; }
+  .tb-search .keys { display: none; }
   .tb-draft-n { display: none; }
 }
 
@@ -660,6 +669,9 @@ input[type='number'] { -moz-appearance: textfield; }
 .menu-row svg { color: var(--text-2); flex: none; }
 .menu-row:hover svg, .menu-row:focus-visible svg { color: var(--menu-hi-tx); }
 .menu-row .kbd { margin-left: auto; background: transparent; box-shadow: none; padding: 0; font-weight: 500; color: var(--muted); }
+.menu-row .keys { margin-left: auto; gap: 1px; }
+.menu-row .keys .kbd { margin-left: 0; min-width: 0; }
+.menu-row:hover .keys > i, .menu-row:focus-visible .keys > i { color: inherit; }
 .menu-row:hover .kbd, .menu-row:focus-visible .kbd { color: color-mix(in srgb, var(--menu-hi-tx) 85%, transparent); }
 .menu-row.strong { font-weight: 600; }
 .popover .menu-row:is(:hover, :focus-visible):not(:disabled) :is(em, small, span, b, svg, .kbd) { color: inherit; }
@@ -1222,7 +1234,7 @@ button.av-chip:disabled { cursor: default; }
 .sr-item.quiet .sr-main b { color: var(--text-2); font-weight: 550; }
 .sr-item > .badge { flex: none; }
 .sr-item.quiet > .badge { background: var(--track); color: var(--muted); }
-.sr-item > .kbd { flex: none; }
+.sr-item > .kbd, .sr-item > .keys { flex: none; }
 /* Aktion: in jeder Zeile als leises Wort, auf der gewählten Zeile als Knopf mit ↵ – feste Spalte, damit nichts springt */
 .sr-go { flex: none; min-width: 156px; display: flex; justify-content: flex-end; }
 .sr-act { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; transition: background var(--ease), color var(--ease); }
@@ -1242,6 +1254,7 @@ button.av-chip:disabled { cursor: default; }
 /* Funktionen (Strg+K): einzeilig, Aktion nur auf der gewählten Zeile – sonst reicht die Taste */
 .sr-item.k-nav { min-height: 50px; }
 .sr-item.k-nav > .kbd { order: 2; min-width: 30px; }
+.sr-item.k-nav > .keys { order: 2; }
 .sr-item.k-nav .sr-go { min-width: 0; }
 .sr-item.k-nav:not(.sel) .sr-act { display: none; }
 .sr-none { display: flex; flex-direction: column; gap: 3px; padding: 18px 16px 14px 64px; color: var(--muted); font-size: 14px; }
@@ -2302,6 +2315,8 @@ p.set-note { margin-top: 16px; }
 .dk {
   /* Dichte L (DESIGN-B §3.1) – die alten --dk-*-Namen bleiben, damit der JSX unverändert bleibt */
   --dk-fs: var(--fs); --dk-fs-s: var(--fs-s); --dk-fs-xs: var(--fs-xs);
+  /* Mindestschrift für lesbare Beschriftungen (DESIGN-B §0.9): 13 px bei L, 12,5 px bei S – Einheiten, Zähler, Nebenzeilen */
+  --dk-fs-min: 13px;
   --dk-fh: 34px; --dk-fh2: 44px; --dk-fgap: 6px; --dk-lab: 62px;
   --dk-row: 44px; --dk-sec: 36px; --dk-th: 36px;
   --dk-tbh: var(--bar-h); --dk-btn: 38px;
@@ -2488,7 +2503,7 @@ textarea.dk-in.dk-note {
 }
 textarea.dk-in.dk-note:focus { overflow: auto; display: block; }
 textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-fill) 28%, transparent); color: var(--note-tx); font-weight: 600; }
-.dk-u { flex: none; font-size: var(--dk-fs-xs); color: var(--muted); font-style: normal; white-space: nowrap; }
+.dk-u { flex: none; font-size: var(--dk-fs-min); color: var(--muted); font-style: normal; white-space: nowrap; }
 .dk-u.lab { font-size: var(--dk-fs-s); padding-left: 2px; }
 .dk-unit { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 5px; }
 .dk-unit > .dk-in { flex: 1; }
@@ -2554,9 +2569,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   max-width: calc(100% - 21px); padding: 0 6px; overflow: hidden; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.dk-sugg-l { display: grid; justify-items: end; line-height: 1.08; }
-.dk-sugg-l small { font-size: 10px; font-weight: 600; }
-.dk-sugg-l b { font-size: 12.5px; font-weight: 700; }
+/* „+ 280,00“ in Mindestschrift (L und S gleich); das € des Feldes tritt zurück, solange der Vorschlag steht. Links bleibt ein
+   schmaler Streifen des Feldes frei: Klick dorthin (oder Tab aus „Kaution Art“) für einen eigenen Betrag */
+.dk-sugg { max-width: calc(100% - 12px); }
+.dk-sugg-s { display: inline-flex; align-items: center; gap: 4px; font-size: var(--dk-fs-min); font-weight: 700; }
+.dk .dk-dep-amt:has(.dk-sugg) .dk-money > i { visibility: hidden; }
 .dk-sugg:hover { background: var(--accent-fill); color: var(--on-accent); }
 .dk-sugg:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
 /* eigener Betrag: Klick links ins Feld (beim €) oder Tab aus „Kaution Art“ – solange das Feld den Fokus hat, tritt der Vorschlag zurück */
@@ -2619,8 +2636,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 /* Zahl der neuen Positionen: hinter dem Vornamen; am Chip nur mit Kürzel als Plakette rechts oben – wird nie gekürzt */
 .dk-chip-c { flex: none; font-size: var(--fs-s); color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
 .dk-chip.ini .dk-chip-c {
-  position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px;
-  background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--line-2); font-size: 10px; line-height: 15px; text-align: center;
+  position: absolute; top: -4px; right: -5px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 10px;
+  background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--line-2); font-size: var(--dk-fs-min); line-height: 19px; text-align: center;
 }
 .dk-ini {
   flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
@@ -2744,7 +2761,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-tl-in:disabled { color: var(--faint); background: transparent; cursor: default; }
 .dk-tl:has(.dk-tl-in:disabled) { cursor: default; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 /* die Zahl schrumpft nie; wird es eng, tritt die Einheit zurück (abgeschnitten bzw. bei S ausgeblendet) */
-.dk-tl-u { flex: 0 1 auto; min-width: 0; overflow: hidden; font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.dk-tl-u { flex: 0 1 auto; min-width: 0; overflow: hidden; font-style: normal; font-size: var(--dk-fs-min); font-weight: 500; color: var(--muted); white-space: nowrap; }
 .dk-tl-in:placeholder-shown + .dk-tl-u { display: none; }
 .dk-tl-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; line-height: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
 .dk-tl-sel { width: 100%; padding-right: 14px; appearance: none; -webkit-appearance: none; cursor: pointer; background-image: var(--chev); background-repeat: no-repeat; background-position: right 0 center; }
@@ -2869,8 +2886,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-tile-sub em.danger { color: var(--danger); }
 .dk-badges { position: absolute; top: -8px; right: -6px; display: flex; gap: 2px; }
 .dk-badge {
-  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center;
-  background: var(--accent-fill); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; display: inline-grid; place-items: center;
+  background: var(--accent-fill); color: #fff; font-size: var(--dk-fs-min); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 2px #fff;
 }
 [data-theme='dark'] .dk-badge { box-shadow: 0 0 0 2px #1a2029; }
@@ -2892,6 +2909,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 [data-theme='dark'] .dk-tile[aria-disabled='true'] .dk-tile-ico { background: none; color: var(--faint); }
 .dk-tile[aria-disabled='true'] .dk-tile-l { color: var(--muted); font-weight: 550; }
 .dk-tile[aria-disabled='true'] .dk-tile-sub { color: var(--faint); }
+/* leere Theke: die gesperrten Kacheln entfallen; in der letzten freien Zeile ein leiser Hinweis */
+.dk-tiles-more {
+  grid-column: 1 / -1; align-self: center; justify-self: center; margin: 0; padding: 0 8px;
+  font-size: var(--fs-s); font-weight: 500; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
 
 /* ---------------- 3 Positionsraster ---------------- */
 .dk-gridcard {
@@ -2994,7 +3016,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-warn { color: var(--warn); font-weight: 600; }
 .dk-code { color: var(--text-2); letter-spacing: 0.01em; }
 .dk-per { gap: 8px; }
-.dk-per .dk-ini { width: 24px; height: 24px; font-size: 10.5px; letter-spacing: -0.02em; }
+.dk-per .dk-ini { width: 24px; height: 24px; font-size: 11px; letter-spacing: -0.02em; }
 .dk-per[data-target] { font-weight: 650; color: var(--text); }
 .dk-bez svg { flex: none; color: var(--muted); }
 .dk-bez b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
@@ -3028,7 +3050,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 }
 .dk-gf-l { display: flex; align-items: center; gap: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dk-gf-per { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
-.dk-gf-per .dk-ini { width: 20px; height: 20px; font-size: 9.5px; }
+.dk-gf-per .dk-ini { width: 22px; height: 22px; font-size: 11px; }
 .dk-gf-per b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
 .dk-gf-keys, .dk-gf-r { display: flex; align-items: center; gap: 14px; flex: none; }
 .dk-gf-keys > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -3516,6 +3538,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
     --dk-lab: 46px; --dk-row: 34px; --dk-sec: 28px; --dk-th: 28px; --dk-btn: 32px;
     --dk-pad: 12px; --dk-bar-h: 74px;
     --dk-tile-gap: 6px; --dk-r-tile: 12px;
+    --dk-fs-min: 12.5px;
   }
   [data-theme='dark'] .dk { --dk-r-tile: 10px; }
   body:has(.dk) .toasts { bottom: calc(74px + 8px + 16px); }
@@ -3541,10 +3564,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-chip { padding: 0 7px 0 4px; gap: 4px; }
   .dk-chip.ini { padding: 0 9px 0 4px; }
   .dk-chip.ini:not(:has(.dk-chip-c)) { padding: 0 4px; }
-  .dk-chip .dk-ini { width: 18px; height: 18px; font-size: 10px; }
+  .dk-chip .dk-ini { width: 20px; height: 20px; font-size: 11px; }
   .dk-chip-n { max-width: 60px; }
-  .dk-chip-c { font-size: 11.5px; }
-  .dk-chip.ini .dk-chip-c { top: 0; right: 0; min-width: 14px; height: 14px; line-height: 14px; font-size: 9.5px; }
+  .dk-chip-c { font-size: var(--dk-fs-min); }
+  .dk-chip.ini .dk-chip-c { top: -4px; right: -5px; min-width: 18px; height: 18px; line-height: 18px; font-size: var(--dk-fs-min); }
   .dk-chip-more { padding: 0 5px 0 7px; }
   .dk-gh .dk-gh-del { width: 22px; height: 22px; }
   .dk-gh .dk-gh-add { width: 22px; padding: 0; justify-content: center; }
@@ -3565,17 +3588,17 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-tl-l { font-size: 12.5px; line-height: 15px; }
   .dk-tl-v { height: 21px; }
   .dk-tl-in, .dk-tl-n { height: 21px; font-size: 16px; line-height: 21px; }
-  .dk-tl-u { font-size: 11.5px; }
+  .dk-tl-u { font-size: var(--dk-fs-min); }
   .dk-tl-sel { padding-right: 11px; background-size: 10px; }
   .dk-tl:has(.dk-tl-in.is-changed)::after { top: 5px; right: 5px; }
   .dk-tl-calc { top: 2px; right: 2px; width: 18px; height: 18px; }
   /* Einheiten als Suffix im Feld */
-  .dk-unit > .dk-u { position: absolute; right: 5px; pointer-events: none; font-size: 10.5px; }
+  .dk-unit > .dk-u { position: absolute; right: 5px; pointer-events: none; font-size: var(--dk-fs-min); }
   /* links nur 3 px: rechtsbündige Werte wie „355“ mm oder „42,5“ EU brauchen die volle Breite (sonst „3…“) */
-  .dk-unit > .dk-in.w-num { padding-left: 3px; padding-right: 21px; }
+  .dk-unit > .dk-in.w-num { padding-left: 3px; padding-right: 24px; }
   /* breite Einheiten: 3 px Luft zwischen Zahl und Einheit („265 mm“, „160 cm“) – EU und kg bleiben, damit „42,5“ Platz hat */
-  .dk-unit[data-u='mm'] > .dk-in.w-num { padding-right: 25px; }
-  .dk-unit[data-u='cm'] > .dk-in.w-num { padding-right: 24px; }
+  .dk-unit[data-u='mm'] > .dk-in.w-num { padding-right: 29px; }
+  .dk-unit[data-u='cm'] > .dk-in.w-num { padding-right: 27px; }
   .dk-pole { display: none; }
   /* Kacheln S: Kreis 24, Symbol 14, Text 12 – die Kachelwörter (bis „Bindungs-Text“) passen einzeilig in 124 px */
   .dk-tiles { padding: 7px; }
@@ -3587,21 +3610,21 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-tile-l { font-size: 12px; letter-spacing: 0; }
   .dk-tile-sub { display: none; }
   .dk-badges { top: -6px; right: -5px; }
-  .dk-badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10.5px; }
+  .dk-badge { min-width: 18px; height: 18px; padding: 0 4px; font-size: var(--dk-fs-min); }
   /* Raster S */
   .dk-gbar { height: 36px; padding: 0 12px 0 16px; gap: 10px; }
   .dk-lg { height: 24px; border-radius: 12px; padding: 0 9px; gap: 6px; }
   .dk-st { height: 22px; padding: 0 8px; }
   .dk-st-pill { height: 20px; padding: 0 8px; }
   .dk-sym { width: 9px; height: 9px; }
-  .dk-per .dk-ini { width: 22px; height: 22px; font-size: 9.5px; }
+  .dk-per .dk-ini { width: 24px; height: 24px; font-size: 11px; }
   .dk-ghost { height: 32px; }
   .dk-gfoot { height: 28px; padding: 0 16px; gap: 10px; }
   .dk-gf-keys, .dk-gf-r { gap: 10px; }
   .dk-gfoot kbd { height: 18px; min-width: 18px; }
   .dk-gf-keys .wide { display: none; }
   .dk-trow > span:first-child, .dk-thead > span:first-child { padding-left: 16px; }
-  .dk-tc .dk-ini { width: 24px; height: 24px; font-size: 10px; }
+  .dk-tc .dk-ini { width: 24px; height: 24px; font-size: 11px; }
   .dk .td-act.dk-ab { height: 26px; border-radius: 8px; padding: 0 10px; }
   /* Dock S */
   .dk-bar { grid-template-columns: minmax(300px, 1fr) 190px 116px 136px 304px 262px; padding: 7px 8px 7px 12px; }
@@ -3620,11 +3643,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-enter { display: none; }
   .dk-z, .dk-bv { height: 40px; }
   .dk-z { gap: 10px; }
-  .dk-zc small { font-size: 11.5px; }
+  .dk-zc small { font-size: var(--dk-fs-min); }
   .dk-big { font-size: 28px; }
   .dk-bx-n .dk-bv { gap: 7px; }
-  .dk-bsub { font-size: 11.5px; }
-  .dk-sum-side { min-width: 0; font-size: 11.5px; }
+  .dk-bsub { font-size: var(--dk-fs-min); }
+  .dk-sum-side { min-width: 0; font-size: var(--dk-fs-min); }
   .dk-cta { height: 52px; padding: 0 12px 0 16px; gap: 10px; font-size: 14.5px; border-radius: 15px; }
   [data-theme='dark'] .dk-cta { border-radius: 11px; }
   .dk-dd.results { width: 600px; bottom: calc(100% + 10px + 16px); }
@@ -3698,9 +3721,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   /* Kautionsvorschlag im schmalen Betragsfeld: „+ 180,00“ mit Abstand nach dem Plus; das € des Feldes tritt zurück, solange
      der Vorschlag steht (der Knopf zeigt den Betrag ganz, „€“ steht in title und aria-label) – nie „€+280,00“. Links bleibt
      ein schmaler Streifen des Feldes frei: Klick dorthin (oder Tab aus „Kaution Art“) für einen eigenen Betrag */
-  .dk .dk-dep-amt:has(.dk-sugg) .dk-money > i { visibility: hidden; }
   .dk-sugg { right: 2px; top: 2px; bottom: 2px; max-width: calc(100% - 10px); padding: 0 4px; }
-  .dk-sugg .dk-sugg-s { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; }
   .dk-in.w-dep { flex-basis: 78px; width: 78px; padding-left: 6px; }
   /* Auswahlfelder: schmaler Pfeil, damit „AT“, „Ausweis“ und Stufen ungekürzt bleiben */
   select.dk-in { padding-right: 17px; background-position: right 5px center; }
