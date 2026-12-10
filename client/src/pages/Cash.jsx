@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Printer, Download, Plus, Minus, ReceiptEuro, ChevronRight } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
@@ -42,6 +43,14 @@ export default function Cash() {
     F10: { label: 'Einlage', fn: einlage, disabled: !can('manager') },
     F11: { label: 'Entnahme', fn: entnahme, disabled: !can('manager') },
     F12: { label: 'Zeitraum', fn: () => setRangeOpen((v) => !v) }
+  });
+  // Menüleiste (MENUE-SPEC §5.3): Tagesabschluss, Einlage/Entnahme (Leitung), Kassenbuch-Export des gewählten Zeitraums
+  const lead = (fn) => (can('manager') ? { on: true, fn } : { on: false, reason: 'Nur Leitung' });
+  useMenuActions({
+    'kasse.drucken': { on: true, fn: print },
+    'kasse.einlage': lead(einlage),
+    'kasse.entnahme': lead(entnahme),
+    'export.kassenbuch': lead(() => api.download(`/payments/export.csv?from=${from}&to=${to}`))
   });
 
   const rows = useMemo(() => {

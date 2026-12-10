@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Save, Plus, Download, Copy, DatabaseBackup } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
@@ -10,19 +11,29 @@ import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, Catego
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon from '../components/CatIcon.jsx';
 
+/*
+ * Gliederung (MENUE-SPEC §8.1) – gleiche Bereiche wie das Menü „System“; ?bereich=<Schlüssel> öffnet einen Bereich direkt.
+ * Firmendaten, Verleihregeln und Texte auf Ausdrucken sind drei Teile derselben Ladeneinstellungen (ein Speichern je Teil).
+ * Noch nicht gebaute Bereiche (Darstellung, Ansicht anpassen, Theke & Warnungen, Zahlungsarten, Leistungen) erscheinen erst,
+ * wenn es sie gibt.
+ */
 const SECTIONS = [
-  { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern'], ['station', 'Arbeitsplatz', 'Name dieses PCs, Ansicht']] },
-  { group: 'Verleih', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe …']] },
-  { group: 'Team', role: 'manager', items: [['users', 'Benutzer', 'Mitarbeiter, Rollen, PIN']] },
-  { group: 'System', role: 'admin', items: [['company', 'Firma & Regeln', 'Adresse, AGB, Gebühren'], ['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Protokoll', 'Wer hat was geändert']] }
+  { group: 'Persönlich', items: [['account', 'Mein Konto', 'Passwort ändern']] },
+  { group: 'Arbeitsplatz', items: [['station', 'Dieser Arbeitsplatz', 'Name dieses PCs']] },
+  { group: 'Laden', role: 'admin', items: [['company', 'Firmendaten', 'Name, Adresse, UID'], ['rules', 'Verleihregeln', 'Rückgabezeit, Kulanz, Bruchschutz'], ['texts', 'Texte auf Ausdrucken', 'Verleihbedingungen']] },
+  { group: 'Sortiment', role: 'manager', items: [['prices', 'Preise', 'Preislisten & Saisonzeiten'], ['categories', 'Kategorien', 'Ski, Bikes, Schuhe …']] },
+  { group: 'Team', role: 'manager', items: [['users', 'Benutzer & Rechte', 'Mitarbeiter, Rollen, PIN']] },
+  { group: 'Daten', role: 'admin', items: [['backup', 'Datensicherung', 'Sicherungen & Download'], ['audit', 'Änderungsprotokoll', 'Wer hat was geändert']] }
 ];
+/** Teile der Ladeneinstellungen und ihr Wortlaut in der Rückfrage „Änderungen verwerfen?“ */
+const SHOP_PARTS = { company: 'an den Firmendaten', rules: 'an den Verleihregeln', texts: 'an den Texten' };
 /** ruhige Auswahl an Kategoriefarben (dieselben Töne wie die vorhandenen Kategorien) */
 const SWATCHES = ['#2563eb', '#3b82f6', '#06b6d4', '#14b8a6', '#10b981', '#22c55e', '#84cc16', '#eab308', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#8b5cf6', '#64748b'];
 
 /** Rückfrage vor dem Verwerfen ungespeicherter Eingaben – gleicher Wortlaut wie in der Kundenmaske */
 const discardAsk = (what) => ({ title: 'Änderungen verwerfen?', message: `Die Änderungen ${what} sind noch nicht gespeichert.`, ok: 'Verwerfen', danger: true });
 
-/** Bereich meldet „ungespeicherte Eingaben“ an die Stammdaten-Seite; beim Verlassen des Bereichs wieder frei */
+/** Bereich meldet „ungespeicherte Eingaben“ an die Einstellungsseite; beim Verlassen des Bereichs wieder frei */
 function useReportDirty(dirty, onDirty) {
   useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
@@ -31,9 +42,14 @@ function useReportDirty(dirty, onDirty) {
 export default function SettingsPage() {
   const { can } = useAuth();
   const confirm = useConfirm();
+  const [params, setParams] = useSearchParams();
   const sections = SECTIONS.filter((s) => !s.role || can(s.role));
-  const [tab, setTab] = useState(can('manager') ? 'prices' : 'account');
-  // Preise und Firmendaten melden ungespeicherte Eingaben: Bereichswechsel fragt dann nach, Neuladen/Schließen ebenso
+  const keys = sections.flatMap((s) => s.items.map(([k]) => k));
+  const [tab, setTab] = useState(() => {
+    const w = params.get('bereich');
+    return w && keys.includes(w) ? w : can('manager') ? 'prices' : 'account';
+  });
+  // Preise und Ladeneinstellungen melden ungespeicherte Eingaben: Bereichswechsel fragt dann nach, Neuladen/Schließen ebenso
   const [dirty, setDirty] = useState(false);
   const current = sections.flatMap((s) => s.items).find(([k]) => k === tab);
   useEffect(() => {
@@ -44,18 +60,26 @@ export default function SettingsPage() {
   }, [dirty]);
   const go = async (k) => {
     if (k === tab) return;
-    if (dirty && !(await confirm(discardAsk(tab === 'company' ? 'an den Firmendaten' : 'an der Preisliste')))) return;
+    if (dirty && !(await confirm(discardAsk(SHOP_PARTS[tab] || 'an der Preisliste')))) return;
     setDirty(false);
     setTab(k);
   };
+  // ?bereich=<Schlüssel> (Menü „System“, „Artikel & Lager › Kategorien“): Bereich öffnen – ohne Rolle der erste erlaubte
+  const want = params.get('bereich');
+  useEffect(() => {
+    if (!want) return;
+    setParams({}, { replace: true });
+    go(keys.includes(want) ? want : keys[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want]);
   return (
     <div className="page fill">
       {/* Kopf wie bei den Listen: Titel mit dem gewählten Bereich – keine eigene Überschrift-Zeile darunter */}
       <div className="toolbar">
-        <span className="title">Stammdaten <span className="mono">· {current?.[1]}</span></span>
+        <span className="title">Einstellungen <span className="mono">· {current?.[1]}</span></span>
       </div>
       <div className="settings-layout">
-        <nav className="settings-nav card scroll-fade" aria-label="Bereiche der Stammdaten">
+        <nav className="settings-nav card scroll-fade" aria-label="Bereiche der Einstellungen">
           {sections.map((s) => (
             <div key={s.group} className="col">
               <div className="nav-group">{s.group}</div>
@@ -71,7 +95,7 @@ export default function SettingsPage() {
         <div className={`settings-main ${tab === 'audit' ? 'is-fill' : 'scroll-fade'}`}>
           {tab === 'account' && <Account />}
           {tab === 'station' && <Station />}
-          {tab === 'company' && <Company onDirty={setDirty} />}
+          {SHOP_PARTS[tab] && <Company key={tab} part={tab} onDirty={setDirty} />}
           {tab === 'prices' && <Prices onDirty={setDirty} />}
           {tab === 'categories' && <Categories />}
           {tab === 'users' && <Users />}
@@ -139,7 +163,8 @@ function SaveActs({ dirty, bad, note, busy, onSave, onUndo }) {
   );
 }
 
-function Company({ onDirty }) {
+/** Ladeneinstellungen, ein Teil je Bereich: part = 'company' | 'rules' | 'texts' (gespeichert wird immer der ganze Satz) */
+function Company({ part, onDirty }) {
   const toast = useToast();
   const { reloadSettings } = useAuth();
   const { data } = useApi('/settings');
@@ -174,8 +199,33 @@ function Company({ onDirty }) {
   const f = (k, type) => ({ type, value: s[k] ?? '', onChange: (e) => setS({ ...s, [k]: type === 'number' ? Number(e.target.value) : e.target.value }) });
   // Prozente mit Komma („7,5“) als Text halten, erst beim Speichern lesen; außerhalb 0–100 oder unlesbar → Speichern gesperrt
   const pct = (k) => ({ value: s[k] ?? '', inputClassName: badPct(s[k]) ? 'bad' : '', 'aria-invalid': badPct(s[k]) || undefined, onChange: (v) => setS({ ...s, [k]: v }) });
+  const acts = <SaveActs dirty={dirty} bad={pctBad && 'USt. und Bruchschutz nur 0–100 %'} busy={busy} onSave={save} onUndo={undo} />;
+  if (part === 'rules') {
+    return (
+      <Card title="Verleihregeln" actions={acts}>
+        <div className="form-grid rules">
+          <Field label="USt.-Satz Miete"><PercentInput {...pct('tax_rate')} /></Field>
+          <Field label="Rückgabe bis"><span className="unit-in"><Input {...f('return_hour', 'number')} /><i>Uhr</i></span></Field>
+          <Field label="Kulanzzeit Rückgabe"><span className="unit-in"><Input {...f('grace_minutes', 'number')} /><i>Min.</i></span></Field>
+          <Field label="Bruchschutz vom Mietpreis"><PercentInput {...pct('insurance_percent')} /></Field>
+          <Field label="Laufkunde (Kundennummer)" span={2} hint="Knopf „Laufkunde“ an der Theke: Verleih ohne Kundendaten auf dieses Konto – leer = aus">
+            <Input {...f('walkin_customer_no')} placeholder="K-…" aria-label="Laufkunde (Kundennummer)" />
+          </Field>
+        </div>
+      </Card>
+    );
+  }
+  if (part === 'texts') {
+    return (
+      <Card title="Texte auf Ausdrucken" actions={acts}>
+        <Field label="Verleihbedingungen (erscheinen auf dem Verleihschein)">
+          <textarea className="input" rows={10} {...f('contract_terms')} />
+        </Field>
+      </Card>
+    );
+  }
   return (
-    <Card title="Firmendaten & Verleihregeln" actions={<SaveActs dirty={dirty} bad={pctBad && 'USt. und Bruchschutz nur 0–100 %'} busy={busy} onSave={save} onUndo={undo} />}>
+    <Card title="Firmendaten" actions={acts}>
       <div className="form-grid">
         <Field label="Firmenname"><Input {...f('company_name')} /></Field>
         <Field label="Adresse" span={2}><Input {...f('company_address')} /></Field>
@@ -183,19 +233,6 @@ function Company({ onDirty }) {
         <Field label="E-Mail"><Input {...f('company_email')} /></Field>
         <Field label="UID-Nummer"><Input {...f('company_uid')} /></Field>
       </div>
-      <div className="frm-sec">Verleihregeln</div>
-      <div className="form-grid rules">
-        <Field label="USt.-Satz Miete"><PercentInput {...pct('tax_rate')} /></Field>
-        <Field label="Rückgabe bis"><span className="unit-in"><Input {...f('return_hour', 'number')} /><i>Uhr</i></span></Field>
-        <Field label="Kulanzzeit Rückgabe"><span className="unit-in"><Input {...f('grace_minutes', 'number')} /><i>Min.</i></span></Field>
-        <Field label="Bruchschutz vom Mietpreis"><PercentInput {...pct('insurance_percent')} /></Field>
-        <Field label="Laufkunde (Kundennummer)" span={2} hint="Knopf „Laufkunde“ an der Theke: Verleih ohne Kundendaten auf dieses Konto – leer = aus">
-          <Input {...f('walkin_customer_no')} placeholder="K-…" aria-label="Laufkunde (Kundennummer)" />
-        </Field>
-      </div>
-      <Field label="Verleihbedingungen (erscheinen auf dem Verleihschein)" className="mt">
-        <textarea className="input" rows={6} {...f('contract_terms')} />
-      </Field>
     </Card>
   );
 }
@@ -595,7 +632,7 @@ const AUDIT_ACTION = {
   delete: 'Gelöscht', anonymize: 'Anonymisiert', bulk_create: 'Serienanlage', status: 'Status geändert', cancel: 'Storniert',
   extend: 'Verlängert', return: 'Rückgabe', return_all: 'Alle zurück', remove_item: 'Artikel entfernt', swap: 'Artikel getauscht', backup: 'Sicherung'
 };
-const AUDIT_ENTITY = { rental: 'Verleih', reservation: 'Reservierung', customer: 'Kunde', article: 'Artikel', user: 'Benutzer', price_list: 'Preisliste', settings: 'Stammdaten', service_order: 'Werkstatt' };
+const AUDIT_ENTITY = { rental: 'Verleih', reservation: 'Reservierung', customer: 'Kunde', article: 'Artikel', user: 'Benutzer', price_list: 'Preisliste', settings: 'Einstellungen', service_order: 'Werkstatt' };
 const AUDIT_KEY = {
   barcode: 'Barcode', from: 'von', to: 'nach', count: 'Anzahl', status: 'Status', file: 'Datei', article_id: 'Artikel-ID',
   discount_percent: 'Rabatt', insurance: 'Bruchschutz', late_fee: 'Verspätung', notes: 'Notiz', signature: 'Unterschrift', prices: 'Preise', persons: 'Personen', reason: 'Grund'

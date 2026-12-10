@@ -28,7 +28,7 @@ export default function Login() {
       const res = await api.post('/auth/login', form);
       login(res);
       // Standardpasswort noch aktiv: der Person sagen, die es ändern kann – statt es allen an der Theke zu zeigen
-      if (form.username === 'admin' && form.password === 'admin') toast.warn('Standardpasswort aktiv – bitte unter Stammdaten › Mein Konto ändern');
+      if (form.username === 'admin' && form.password === 'admin') toast.warn('Standardpasswort aktiv – bitte unter System › Mein Konto ändern');
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -78,7 +78,7 @@ export default function Login() {
                 </div>
               </>
             )}
-            {firstRun && <p className="login-hint"><Info size={14} /><span><span>Erstanmeldung: <b>admin</b> / <b>admin</b></span><small>Danach das Passwort unter Stammdaten ändern.</small></span></p>}
+            {firstRun && <p className="login-hint"><Info size={14} /><span><span>Erstanmeldung: <b>admin</b> / <b>admin</b></span><small>Danach das Passwort unter System › Mein Konto ändern.</small></span></p>}
           </form>
         </main>
         <div className="login-foot"><i /> Läuft lokal auf Ihrem Server – keine Cloud</div>

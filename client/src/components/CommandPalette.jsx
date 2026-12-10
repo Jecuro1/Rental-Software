@@ -1,34 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, ScanLine, Undo2, Users, CalendarDays, CalendarPlus, FileText, Package, Wallet, BarChart3, Settings, UserPlus } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { canLeave } from '../lib/leaveGuard.js';
 import { useAuth } from '../lib/auth.jsx';
+import { flatItems, textOf } from '../lib/menu.js';
+import { useMenuRunner } from '../lib/menuActions.jsx';
 import { useToast, usePauseModalLock } from './ui.jsx';
+import { ICONS } from './menuIcons.js';
 import CustomerModal from './CustomerModal.jsx';
 import { useUniSearch, UniResults, Hi, newCustomerFrom, LIMITS_LOW } from './UniSearch.jsx';
 
-/** Funktionen: gleiche Namen und Tasten wie die Menüzeile; Stichworte finden sie auch unter anderem Namen */
-const FUNCS = [
-  ['Theke', '/', 'F2', ScanLine, 'verleih scannen heute start'],
-  ['Rückgabe', '/rueckgabe', 'F3', Undo2, 'rücknahme zurück'],
-  ['Kunden', '/kunden', 'F4', Users, 'kundenakte'],
-  ['Reservierungen', '/reservierungen', 'F5', CalendarDays, 'abholung'],
-  ['Verleihe', '/vertraege', 'F6', FileText, 'verleihe'],
-  ['Artikel', '/inventar', 'F7', Package, 'inventar lager'],
-  ['Kasse', '/kasse', 'F8', Wallet, 'zahlung tagesabschluss'],
-  ['Statistik', '/auswertungen', null, BarChart3, 'auswertung umsatz', 'manager'],
-  ['Stammdaten', '/einstellungen', null, Settings, 'einstellungen preise kategorien'],
-  ['Neuer Kunde', null, null, UserPlus, 'kunde anlegen'],
-  ['Reservierung anlegen', '/reservierungen?neu=1', null, CalendarPlus, 'neue reservierung']
-];
+/** Suchtext eines Menüeintrags: Text, Stichwörter (auch Begriffe der Vorlage wie „kassa“, „vls“) und Menüname */
+const hay = ({ item, menu, path }, ctx) => `${textOf(item.label, ctx)} ${item.words || ''} ${menu.label} ${path}`.toLowerCase();
 
 /** Suche Strg+K: dieselben Treffer und Aktionen wie das große Feld der Theke, dazu die Funktionen */
-export default function CommandPalette({ onClose }) {
+export default function CommandPalette({ onClose, ctx }) {
   const nav = useNavigate();
   const loc = useLocation();
   const toast = useToast();
   const { can } = useAuth();
+  const { state, run } = useMenuRunner();
   const [q, setQ] = useState('');
   const term = q.trim();
   const [newCust, setNewCust] = useState(null);
@@ -47,17 +39,31 @@ export default function CommandPalette({ onClose }) {
     if (!newCust) inputRef.current?.focus();
   }, [newCust]);
 
+  /*
+   * Gruppe „Menü“: jeder sichtbare Menüeintrag (MENUE-SPEC §6.1) – ohne Suchtext die kurze Startliste (Masken, Neuer Kunde,
+   * Neue Reservierung). Gesperrte erscheinen gedämpft mit Grund; Enter zeigt den Grund, die Suche bleibt offen.
+   */
+  const path = loc.pathname;
   const funcs = useMemo(() => {
     const t = term.toLowerCase();
-    return FUNCS.filter(([label, , , , words, role]) => (!role || can(role)) && (!t || `${label} ${words}`.toLowerCase().includes(t))).map(([label, to, key, Icon]) => ({
-      kind: 'nav', key: `f-${label}`, group: 'Funktionen',
-      lead: <span className="sr-ico"><Icon size={18} /></span>,
-      title: <Hi text={label} q={term} />,
-      side: key ? <kbd className="kbd">{key}</kbd> : null,
-      action: !to || to.includes('neu=') ? 'Anlegen' : 'Öffnen',
-      go: to ? { path: to, home: to === '/' } : { create: '' }
-    }));
-  }, [term, can]);
+    return flatItems(can, ctx)
+      .filter((f) => (t ? hay(f, ctx).includes(t) : f.item.start))
+      .map((f) => {
+        const { item } = f;
+        const st = state(item, path);
+        const Icon = ICONS[textOf(item.icon, ctx)];
+        const label = textOf(item.label, ctx);
+        return {
+          kind: 'nav', key: `f-${item.id}`, group: 'Menü', quiet: !st.on,
+          lead: <span className="sr-ico">{Icon && <Icon size={18} />}</span>,
+          title: <Hi text={label} q={term} />,
+          sub: st.on ? f.path : `${f.path} · ${st.reason}`,
+          side: st.keys ? <kbd className="kbd">{st.keys}</kbd> : null,
+          action: st.on ? (item.id === 'neuerKunde' || item.id === 'neueReservierung' ? 'Anlegen' : item.to ? 'Öffnen' : 'Ausführen') : 'Gesperrt',
+          go: { menu: item, on: st.on, reason: st.reason }
+        };
+      });
+  }, [term, can, ctx, state, path]);
   const s = useUniSearch(term, LIMITS_LOW, funcs);
 
   // Wechsel in eine andere Maske: hat die offene Maske eine Verlassen-Sperre (Rückgabe oder Theke mit offenem Geld bzw.
@@ -82,6 +88,13 @@ export default function CommandPalette({ onClose }) {
   };
   const exec = async (g) => {
     if (!g) return;
+    if (g.menu) {
+      // Menüeintrag: gesperrt → Grund, Suche bleibt offen; „Neuer Kunde“ → Neukunde-Dialog wie bisher hier in der Suche
+      if (!g.on) return toast.info(g.reason);
+      if (g.menu.id === 'neuerKunde') return setNewCust(newCustomerFrom(''));
+      onClose();
+      return run(g.menu, ctx);
+    }
     if (g.expand) return s.expand(g.expand);
     if (g.create != null) return setNewCust(newCustomerFrom(g.create));
     if (g.customer) return go(`/?customer=${g.customer.id}`);

@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useLive } from '../lib/live.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, customerName, parseNum, round2, STATUS } from '../lib/format.js';
 import { setLeaveGuard } from '../lib/leaveGuard.js';
@@ -429,6 +430,14 @@ export default function Returns() {
     F12: rental
       ? { label: 'Nächster Kunde', fn: leave }
       : { label: damage.on ? 'Schaden AUS' : 'Schaden', fn: () => (damage.on || Date.now() - leftAt.current >= 800) && toggleDamage() },
+  });
+  // Menüleiste (MENUE-SPEC §5.3): dieselben Funktionen wie F9/F10/F12 dieser Maske
+  const noRental = 'Zuerst einen Verleih scannen';
+  useMenuActions({
+    'theke.kassieren': !rental ? { on: false, reason: noRental } : busy ? { on: false, reason: 'Wird gebucht …' } : due <= 0.009 && !refund ? { on: false, reason: 'Nichts zu kassieren' } : { on: true, fn: lateSoon ? payEarly : refund ? payBack : pay },
+    'kasse.guthaben': refund && !busy ? { on: true, fn: payBack } : { on: false, reason: 'Kein Guthaben' },
+    'rueckgabe.alle': !rental ? { on: false, reason: noRental } : open.length && !busy ? { on: true, fn: returnAll } : { on: false, reason: 'Keine offenen Geräte' },
+    'vorgang.schliessen': rental ? { on: true, fn: leave } : { on: false, reason: 'Nichts geöffnet' }
   });
 
   useEffect(() => {

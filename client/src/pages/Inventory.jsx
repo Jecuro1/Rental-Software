@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Download, Tags, ScanLine, Layers, Package, ChevronRight, X } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -78,6 +79,15 @@ export default function Inventory() {
     F10: { label: 'Neuer Artikel', fn: newArticle, disabled: !can('manager') },
     F11: { label: 'Etiketten', fn: printLabels, disabled: !labelIds.length },
     F12: { label: 'Lager-Scan', fn: () => setScanMode(true) }
+  });
+  // Menüleiste (MENUE-SPEC §5.3): dieselben Funktionen wie Knöpfe und F-Tasten dieser Maske
+  useMenuActions({
+    'artikel.neu': can('manager') ? { on: true, fn: newArticle } : { on: false, reason: 'Nur Leitung' },
+    'artikel.serie': can('manager') ? { on: true, fn: () => setBulk(true) } : { on: false, reason: 'Nur Leitung' },
+    'artikel.etiketten': labelIds.length ? { on: true, fn: printLabels } : { on: false, reason: 'Artikel in der Liste wählen' },
+    'artikel.lagerscan': { on: true, fn: () => setScanMode(true) },
+    'artikel.defekte': { on: true, fn: () => setStatus('defect') },
+    'artikel.service': { on: true, fn: () => setStatus('service') }
   });
 
   const tot = (cats || []).reduce((s, c) => ({ total: s.total + c.total, available: s.available + c.available }), { total: 0, available: 0 });

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Undo2, Printer, RefreshCw, ChevronRight, FileText } from 'lucide-react';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { fmtMoney, customerName } from '../lib/format.js';
 import { toDate, dayDiff, since, useNow } from '../lib/when.js';
 import { Badge, StatusBadge, SearchBox, Segmented, TBMenu, EmptyState, Kbd } from '../components/ui.jsx';
@@ -71,6 +72,14 @@ export default function Rentals() {
     F10: { label: 'Neuer Verleih', fn: () => nav('/') },
     F11: { label: 'Rücknehmen', fn: () => giveBack(cur), disabled: !curOpen },
     F12: { label: 'Zeitraum', fn: () => setRangeOpen((v) => !v) }
+  });
+  // Menüleiste (MENUE-SPEC §5.3): Drucken des gewählten Verleihs
+  const pick = (q) => (cur ? { on: true, fn: () => openPrint(`/print/contract/${cur.id}${q}`) } : { on: false, reason: 'Verleih wählen' });
+  useMenuActions({
+    'druck.verleihschein': pick(''),
+    'druck.duplikat': pick('?copy=1'),
+    'druck.beides': pick('?doc=rechnung'),
+    'druck.rechnung': pick('?doc=rechnung&nurBelege=1')
   });
 
   const sum = rows.reduce((s, r) => ({ total: s.total + (r.status === 'cancelled' ? 0 : r.total), open: s.open + Math.max(0, r.total - r.paid), items: s.items + r.items }), { total: 0, open: 0, items: 0 });

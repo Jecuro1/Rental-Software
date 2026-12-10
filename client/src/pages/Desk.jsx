@@ -24,6 +24,7 @@ import { useApi, useMedia } from '../lib/hooks.js';
 import { getDraft, dropDraft, findDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
 import { isoDay, toDate } from '../lib/when.js';
 import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental, applyArticle, articleTarget, moveItem, suggestPersonAfterReturn } from '../lib/rental/model.js';
@@ -1765,7 +1766,7 @@ export default function Desk() {
   const printQ = menu?.startsWith('print:') ? menu.slice(6) : null;
   const printPop = (
     <Popover open={printQ != null} onClose={closeMenu} align="left" width={340} className="dk-menu">
-      <div className="pop-sub">{printQ === '?doc=rechnung' ? 'Rechnung' : printQ === '?copy=1' ? 'Duplikat' : 'Verleihschein'} – Verleih wählen</div>
+      <div className="pop-sub">{printQ?.includes('nurBelege') ? 'Rechnung A4' : printQ === '?doc=rechnung' ? 'Rechnung' : printQ === '?copy=1' ? 'Duplikat' : 'Verleihschein'} – Verleih wählen</div>
       {shownList.map((r) => (
         <button key={r.id} type="button" className="menu-row" onClick={() => { closeMenu(); openPrint(`/print/contract/${r.id}${printQ}`); }}>
           <b>{r.contract_no}</b>
@@ -1842,7 +1843,7 @@ export default function Desk() {
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
     Stöcke: poleCats.length
       ? { on: true, fn: () => (poleCats.length === 1 ? openPicker(poleCats[0].id) : menu === 'poles' ? closeMenu() : setMenu('poles')), sub: pole ? `Länge ≈ ${pole} cm` : undefined, title: `– ${poleCats.map((c) => c.name).join(', ')} ohne Barcode${pole ? ` · Länge ≈ ${pole} cm` : ''}`, expanded: poleCats.length > 1 ? menu === 'poles' : undefined }
-      : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Stammdaten › Kategorien)' },
+      : { on: false, reason: 'Keine Kategorie ‚Stöcke‘ angelegt (Artikel & Lager › Kategorien)' },
     'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Tauschen: tauschen,
     Verlängern: verlaengern,
@@ -1899,6 +1900,42 @@ export default function Desk() {
   // Kassieren-Knopf: gesperrt, wenn es nichts zu kassieren gibt (kein neuer Verleih, keine Salden, keine Kaution zurück)
   const nothing = !items.length && !shownRentals.some((r) => r.status !== 'cancelled' && Math.abs(balanceOf(r)) > 0.009) && !depBackList.length;
   const ctaReason = nothing ? NOTHING : items.length && !walkinAsk ? reasonNow : null;
+  /*
+   * Menüleiste und Befehlssuche (MENUE-SPEC §5.3): dieselben Objekte wie Werkzeugleiste, Kacheln und F-Tasten – kein
+   * eigener Ablauf. Kassieren wie der Knopf der Unterleiste; Guthaben auszahlen = Kassieren mit Erstattung (SPEC §6.2).
+   */
+  const credit = shownRentals.some((r) => r.status !== 'cancelled' && balanceOf(r) < -0.009);
+  useMenuActions({
+    'druck.verleihschein': tools.Verleihschein,
+    'druck.duplikat': tools.Duplikat,
+    'druck.beides': tools.Rechnung,
+    'druck.rechnung': printTool('?doc=rechnung&nurBelege=1', 'Rechnung'),
+    'theke.kassieren': { on: !ctaReason, reason: ctaReason, fn: openCheckout },
+    'theke.person': tiles['Person hinzufügen'],
+    'theke.ohneBarcode': tools['Ohne Barcode'],
+    'theke.stoecke': tiles['Stöcke'],
+    'theke.zeitraum': tools.Zeitraum,
+    'vorgang.parken': tools.Parken,
+    'vorgang.verwerfen': tools.Verwerfen,
+    'vorgang.schliessen': tiles['Schließen'],
+    'rueckgabe.alle': tiles['Alle zurück'],
+    'verleih.tauschen': tauschen,
+    'verleih.schaden': schaden,
+    'verleih.verlaengern': verlaengern,
+    'kasse.rabatt': tiles.Rabatt,
+    'kasse.preis': preis,
+    'kasse.guthaben': credit ? { on: true, fn: openCheckout } : { on: false, reason: 'Kein Guthaben' },
+    'kunde.suchen': tools['Kunde suchen'],
+    'kunde.neu': tools['Neuer Kunde'],
+    'kunde.speichern': tools['Kunde speichern'],
+    'kunde.akte': tools['Kundenakte öffnen'],
+    'kunde.analyse': tiles.Analyse,
+    'kunde.reservierung': customer
+      ? { on: true, sub: customerName(customer), fn: async () => { if (await canLeave()) nav(`/reservierungen?neu=1&customer=${customer.id}`); } }
+      : { on: false, reason: 'Zuerst einen Kunden laden' },
+    'reservierung.uebernehmen': tiles.Reservierungen,
+    'fokus.scan': { on: true, fn: focusScan }
+  });
   // Leisten über dem Raster: fremde Verträge (§3.1) und fehlende Live-Verbindung (§7.5)
   const foreign = [...dev.foreignTouched.values()];
   const strips = (

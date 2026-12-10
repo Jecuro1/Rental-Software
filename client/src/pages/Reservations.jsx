@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarPlus, CalendarDays, Plus, Trash2, PackageCheck, BarChart3, Pencil, UserX, XCircle, CheckCircle2, FileText, AlertTriangle } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { useLive } from '../lib/live.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
@@ -104,6 +105,8 @@ export default function Reservations() {
     F11: { label: 'Bearbeiten', fn: editCur, disabled: !active },
     F12: { label: showAvail ? 'Verfügbarkeit aus' : 'Verfügbarkeit ein', fn: () => setShowAvail((v) => !v) }
   });
+  // Menüleiste (MENUE-SPEC §5.3): Verfügbarkeit einschalten (nicht umschalten – das Menü sagt „prüfen“)
+  useMenuActions({ 'reservierung.verfuegbarkeit': { on: true, fn: () => setShowAvail(true) } });
 
   return (
     <div className="page fill">

@@ -1,9 +1,12 @@
 import { FKeyBar } from '../lib/fkeys.jsx';
+import { useAuth } from '../lib/auth.jsx';
+import { MENUS, shortcutList, pageKeyItems, keyParts, textOf } from '../lib/menu.js';
 import { Kbd, Modal } from './ui.jsx';
 
 /*
  * F1-Hilfe: alle gültigen Tasten nach Kontext. Quelle ist der Code der Masken:
- * App.jsx (F1–F8, Strg+K), pages/Desk.jsx (Theke '/': Verleih, Rückgabe und Kassieren auf einem Schirm, SPEC §10),
+ * Tasten der Menüeinträge kommen aus dem gemeinsamen Menümodell (lib/menu.js: F1–F8, Strg+K, Strg+B, Theke F9–F12/Strg+S),
+ * die übrigen aus pages/Desk.jsx (Theke '/': Verleih, Rückgabe und Kassieren auf einem Schirm, SPEC §10),
  * Returns (Rückgabe), fkeys.jsx useRowNav (Listen), ListKit (Zeitraum). „In dieser Maske“ zeigt die gerade belegten
  * F9–F12 – nur dort, wo die Maske keinen eigenen festen Abschnitt hat (Theke/Rückgabe stehen rechts schon ausführlich).
  * here: 'verleih' (Theke '/') | 'rueckgabe' | 'listen' | null – der passende Abschnitt wird markiert.
@@ -33,16 +36,19 @@ function Sec({ title, sub, on, children }) {
   );
 }
 
-/** Abschnitt „Theke“ des Hauptbildschirms (SPEC §10 Tasten, §4.2/§4.3 Scanregeln kurz) – gleiche Wörter wie useFKeys in Desk.jsx */
+/** Zusatz zum Menütext in der Hilfe (gleiche Wörter wie das Menü, SPEC §10) */
+const HELP_EXTRA = { kassieren: ' – im Kassieren: ausführen', kundeSpeichern: ' bzw. anlegen' };
+const PAGE_ORDER = ['F9', 'F10', 'F11', 'F12', 'Strg+S'];
+
+/** Abschnitt „Theke“ des Hauptbildschirms (SPEC §10 Tasten, §4.2/§4.3 Scanregeln kurz) – Tasten F9–F12/Strg+S aus dem Menümodell */
 function DeskHelp({ on }) {
+  const keys = pageKeyItems().sort((a, b) => PAGE_ORDER.indexOf(a.keys) - PAGE_ORDER.indexOf(b.keys));
   return (
     <>
       <Sec title="Theke" sub="Verleih · Rückgabe · Kassieren" on={on}>
-        <K keys={['F9']}>Kassieren – im Kassieren: ausführen</K>
-        <K keys={['F10']}>Person hinzufügen</K>
-        <K keys={['F11']}>Artikel ohne Barcode</K>
-        <K keys={['F12']}>Schließen / nächster Kunde</K>
-        <K keys={['Strg', 'S']}>Kunde speichern bzw. anlegen</K>
+        {keys.map((it) => (
+          <K key={it.id} keys={keyParts(it.keys)}>{textOf(it.label)}{it.sub && typeof it.sub === 'string' ? ` – ${it.sub}` : ''}{HELP_EXTRA[it.id] || ''}</K>
+        ))}
         <K keys={['Strg', '↑', '/', '↓']}>Vorherige / nächste Person</K>
         <K keys={['↑', '/', '↓']}>Leeres Scanfeld: ins Raster bzw. Heute</K>
         <K keys={['Enter']}>Rasterzeile: Aktionen · Feld: übernehmen</K>
@@ -58,8 +64,15 @@ function DeskHelp({ on }) {
   );
 }
 
-export default function HelpDialog({ open, onClose, modules, here = null }) {
+/** Zeile „Menüleiste“: Alt + Zugriffsbuchstaben der Menüs aus dem Modell */
+const MENU_LETTERS = MENUS.map((m) => `${m.label} ${m.mn.toUpperCase()}`).join(', ');
+
+export default function HelpDialog({ open, onClose, here = null }) {
+  const { can } = useAuth();
   const ownSection = here === 'verleih' || here === 'rueckgabe';
+  const all = shortcutList().filter((k) => !k.role || can(k.role));
+  const masks = all.filter((k) => /^F\d$/.test(k.keys));
+  const other = all.filter((k) => !/^F\d$/.test(k.keys));
   return (
     <Modal open={open} onClose={onClose} title="Hilfe & Tastenkürzel" width={1040}>
       <div className="help-grid">
@@ -67,13 +80,23 @@ export default function HelpDialog({ open, onClose, modules, here = null }) {
           <section className="help-sec">
             <h4>Überall</h4>
             <div className="hk-mods">
-              <span><Kbd>F1</Kbd> Hilfe</span>
-              {modules.map(([fk, , label]) => <span key={fk}><Kbd>{fk}</Kbd> {label}</span>)}
+              {masks.map((m) => <span key={m.id}><Kbd>{m.keys}</Kbd> {m.label}</span>)}
             </div>
             <p className="hk-note">Theke (F2) führt zum leeren Schirm – ein angefangener Verleih wird geparkt („In Arbeit“).</p>
-            <K keys={['Strg', 'K']}>Suche: Kunde, Verleih, Barcode oder Funktion</K>
+            {other.map((m) => (
+              <K key={m.id} keys={keyParts(m.keys)}>{m.id === 'suchen' ? 'Suche: Kunde, Verleih, Barcode oder Funktion' : m.label}</K>
+            ))}
+            <K keys={['Alt']}>Menüleiste – antippen, oder mit Buchstabe direkt ins Menü ({MENU_LETTERS})</K>
             <K keys={['Esc']}>Dialog, Menü oder Suche schließen</K>
           </section>
+
+          <Sec title="Menüleiste" sub="Alt antippen oder Alt + Buchstabe">
+            <K keys={['←', '/', '→']}>Menü wechseln</K>
+            <K keys={['↑', '/', '↓']}>Eintrag wählen</K>
+            <K keys={['Enter']}>Ausführen</K>
+            <K keys={['Esc']}>Schließen</K>
+            <p className="hk-note">Gesperrte Einträge nennen den Grund.</p>
+          </Sec>
 
           <Sec title="Listen" sub="Verleihe · Kunden · Reservierungen · Artikel" on={here === 'listen'}>
             <K keys={['↑', '/', '↓']}>Zeile wählen, auch aus dem Suchfeld</K>

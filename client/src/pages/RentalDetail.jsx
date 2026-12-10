@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useFKeys } from '../lib/fkeys.jsx';
+import { useMenuActions } from '../lib/menuActions.jsx';
 import { fmtMoney, fmtDin, numText, customerName, round2, SKIER_TYPES } from '../lib/format.js';
 import { toDate, dayTime, dueText, dayDiff, useNow } from '../lib/when.js';
 import { DEFAULT_SKIER_TYPE } from '../lib/din.js';
@@ -74,6 +75,20 @@ export default function RentalDetail() {
     F11: { label: 'Rücknehmen', fn: () => nav(`/?vertrag=${r.id}`), disabled: !isOpen },
     F12: { label: 'Artikel hinzufügen', fn: openAdd, disabled: !isOpen },
   } : {});
+  // Menüleiste (MENUE-SPEC §5.3): Drucken, Unterschrift, Storno (nur Leitung), Verlängern, Kundenakte dieses Verleihs
+  // „Verleih stornieren“ entsteht erst nach dem Laden (unten) – über einen Verweis, damit die Meldung immer gilt
+  const cancelRef = useRef(null);
+  const doc = (q) => (r ? { on: true, fn: () => openPrint(`/print/contract/${r.id}${q}`) } : { on: false, reason: 'Wird geladen …' });
+  useMenuActions(r ? {
+    'druck.verleihschein': doc(''),
+    'druck.duplikat': doc('?copy=1'),
+    'druck.beides': doc('?doc=rechnung'),
+    'druck.rechnung': doc('?doc=rechnung&nurBelege=1'),
+    'druck.unterschreiben': { on: true, fn: () => setModal('sign') },
+    'verleih.storno': r.status === 'cancelled' ? { on: false, reason: 'Schon storniert' } : can('manager') ? { on: true, fn: () => cancelRef.current?.() } : { on: false, reason: 'Nur Leitung' },
+    'verleih.verlaengern': isOpen ? { on: true, fn: extend } : { on: false, reason: 'Keine offenen Geräte' },
+    'kunde.akte': r.customer_id ? { on: true, fn: () => nav(`/kunden/${r.customer_id}`) } : { on: false, reason: 'Kein Kunde' }
+  } : {});
 
   useEffect(() => {
     const h = (e) => {
@@ -127,6 +142,7 @@ export default function RentalDetail() {
   const late = isOpen && toDate(r.end_at) < now;
   const dueToday = isOpen && !late && dayDiff(now, toDate(r.end_at)) === 0;
   const cancel = async () => (await confirm({ title: 'Verleih stornieren?', message: 'Alle Artikel werden wieder verfügbar.', danger: true, ok: 'Stornieren' })) && act(() => api.post(`/rentals/${r.id}/cancel`), 'Verleih storniert');
+  cancelRef.current = cancel;
   const sum = r.items.reduce((s, i) => s + i.price, 0);
   const groups = groupByPerson(r, true);
   const returnOne = (i) => act(async () => (await api.post('/rentals/return', { barcode: i.barcode })).rental, `${i.barcode} zurückgenommen`);
