@@ -523,7 +523,7 @@ export default function Returns() {
           <section className="today surface">
             <header className="td-head">
               <h2>Offene Verleihe <span>· {q.trim() ? `Treffer für „${q.trim()}“` : `${itemsOut} Artikel unterwegs`}</span></h2>
-              <Segmented value={filter} onChange={setFilter} items={[['due', 'Fällig', lists.due.length, null, null, 'Bis heute fällig: überfällige und heute fällige Verleihe'], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />
+              <Segmented value={filter} onChange={setFilter} items={[['due', 'Bis heute', lists.due.length, null, null, 'Bis heute fällig: überfällige und heute fällige Verleihe'], ['overdue', 'Überfällig', lists.overdue.length, 'red'], ['all', 'Alle', lists.all.length]]} />
               <span className="td-date" title={`${dateLine}${dueLine}`}><b>{dateLine}</b>{dueLine}</span>
             </header>
             <div className="td-body scroll-fade" onKeyDown={(e) => rowKeys(e, () => scanRef.current?.focus())}>

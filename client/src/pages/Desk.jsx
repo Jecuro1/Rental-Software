@@ -1644,9 +1644,13 @@ export default function Desk() {
     'Rückgaben heute': {
       on: true,
       fn: () => setLists('ret'),
-      sub: retToday.due || retToday.over ? <>{retToday.due} fällig{retToday.over ? <> · <em className="danger">{retToday.over} überfällig</em></> : null}</> : 'keine fällig',
+      // „heute“ = heute fällig (wie „3 heute · 1 verspätet“ bei Reservierungen); eine 0 entfällt (nie „0 fällig“ neben
+      // den Überfälligen). Nur heute fällige → „3 heute fällig“. Längere Fassung passt bei L nicht in die Kachel (title nennt alles).
+      sub: retToday.due || retToday.over
+        ? <>{retToday.due ? `${retToday.due} heute${retToday.over ? '' : ' fällig'}` : null}{retToday.due && retToday.over ? ' · ' : null}{retToday.over ? <em className="danger">{retToday.over} überfällig</em> : null}</>
+        : 'keine fällig',
       badges: [retToday.due && [retToday.due, 'neutral'], retToday.over && [retToday.over, 'danger']].filter(Boolean),
-      title: `– ${retToday.due} heute fällig${retToday.over ? `, ${retToday.over} überfällig` : ''}`
+      title: `– ${[retToday.due && `${retToday.due} heute fällig`, retToday.over && `${retToday.over} überfällig`].filter(Boolean).join(', ') || 'keine fällig'}`
     },
     'Alle zurück': devOpen ? { on: true, fn: allBackMany, sub: `${devOpen} offen`, title: `– ${devOpen} Geräte zurückbuchen` } : { on: false, reason: 'Keine offenen Geräte' },
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },

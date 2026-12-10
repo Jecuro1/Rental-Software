@@ -2789,13 +2789,21 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-list-dlg .modal-body { display: flex; flex-direction: column; gap: 12px; }
 .dk-list-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dk-list-head .searchbox { flex: 1 1 280px; min-width: 220px; }
-.dk-list-scroll { max-height: min(56vh, 520px); overflow: auto; overscroll-behavior: contain; border-radius: 12px; }
-.dk-list-table { table-layout: auto; }
+.dk-list-scroll { max-height: min(56vh, 520px); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; }
+/* Feste Spalten: Nr./Zeitpunkt/Betrag fest, Name und Artikel teilen sich den Rest (Ellipse + title) – kein waagerechter Überlauf */
+.dk-list-table { table-layout: fixed; width: 100%; }
+.dk-list-table col.dk-c-no { width: 160px; }
+.dk-list-table col.dk-c-when { width: 240px; }
+.dk-list-table col.dk-c-dev { width: 132px; }
+.dk-list-table col.dk-c-amt { width: 124px; }
+.dk-list-table col.dk-c-bal { width: 164px; }
+.table.t2.dk-list-table td { overflow: hidden; text-overflow: ellipsis; }
 .dk-list-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); }
 .table.t2.dk-list-table td { height: 44px; padding-top: 0; padding-bottom: 0; }
 /* Nummern (R-/V-…) mit normalen Ziffern, gleichbreit nur Beträge (td.num) und Zeitpunkte */
 .table.t2.dk-list-table td.dk-list-when { font-variant-numeric: tabular-nums; }
-.dk-list-ell { max-width: 280px; }
+.dk-list-ell { max-width: 100%; }
+.table.t2.dk-list-table td.dk-list-paid { color: var(--text-2); }
 .dk-list-sub { color: var(--muted); font-size: 13px; }
 .dk-list-late { color: var(--warn); font-weight: 600; }
 .dk-list-over { color: var(--danger); font-weight: 600; }
@@ -2811,8 +2819,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .table.t2.dk-list-table td { height: 38px; }
   .dk-list-scroll, .dk-list-dlg .cc-hist { max-height: min(52vh, 420px); }
   .modal.dk-list-dlg { max-width: 880px !important; }
-  .dk-list-ell { max-width: 190px; }
-  .dk-list-table td:nth-child(4) .dk-list-ell { max-width: 140px; }
+  .dk-list-table col.dk-c-no { width: 160px; }
+  .dk-list-table col.dk-c-when { width: 244px; }
+  .dk-list-table col.dk-c-dev { width: 120px; }
+  .dk-list-table col.dk-c-amt { width: 112px; }
+  .dk-list-table col.dk-c-bal { width: 148px; }
 }
 
 /* =====================================================================

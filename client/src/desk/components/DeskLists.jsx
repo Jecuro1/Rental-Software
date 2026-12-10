@@ -1,7 +1,10 @@
 /**
  * Listen-Dialoge der Schnellknöpfe (SPEC §8.1, DESIGN §2.13):
  * - T1 „Reservierungen“: offene/bestätigte Reservierungen bis morgen, Umschalter „Nur <Kunde>“, Übernehmen (takeOver, §4.4)
- * - T2 „Rückgaben“: offene Verleihe (Live), Fällig / Überfällig / Alle, Tippen filtert, Laden = Kunde laden + Verleih anheften
+ * - T2 „Rückgaben“: offene Verleihe (Live), Bis heute (≤ heute, also auch überfällige) / Überfällig / Alle, Tippen filtert,
+ *   Laden = Kunde laden + Verleih anheften
+ * Beide Tabellen mit festen Spalten (colgroup): Name/Artikel teilen sich den Rest mit Ellipse, Beträge stehen immer sichtbar
+ * rechts – nie waagerecht scrollen.
  * - T9 „Kundenverlauf“: Verlauf (HistoryList), Verleihe/Umsatz, offene Reservierungen, „Akte öffnen“
  * Tastatur in den Listen: Tippen im Suchfeld filtert, ↑/↓ (Bild ↑/↓ je 10) wählen, Enter bzw. Doppelklick übernimmt.
  * Ein Scan ins Suchfeld wird erkannt (useScanGuard) und wartet bis nach dem Dialog (onScan → Warteschlange, §4.10).
@@ -99,16 +102,17 @@ export function ReservationListDialog({ open, onClose, customer, onTake, onScan 
       </div>
       <div className="dk-list-scroll" ref={tableRef}>
         <table className="table t2 dk-list-table">
-          <thead><tr><th>Nr.</th><th className="col-grow">Name</th><th>Abholung</th><th>Artikel</th><th className="num">Anzahlung</th></tr></thead>
+          <colgroup><col className="dk-c-no" /><col /><col className="dk-c-when" /><col /><col className="dk-c-amt" /></colgroup>
+          <thead><tr><th>Nr.</th><th>Name</th><th>Abholung</th><th>Artikel</th><th className="num">Anzahlung</th></tr></thead>
           <tbody>
             {list.map((r, i) => {
               const late = toDate(r.start_at) < now;
               return (
                 <tr key={r.id} className={`clickable ${i === cur ? 'sel' : ''}`} onClick={() => setSel(i)} onDoubleClick={() => onTake(r)} title={`${r.reservation_no} übernehmen (Doppelklick)`}>
                   <td className="nowrap"><b>{r.reservation_no}</b></td>
-                  <td><div className="dk-ell dk-list-ell">{customerName(r)}{r.phone ? <span className="dk-list-sub"> · {r.phone}</span> : null}</div></td>
+                  <td><div className="dk-ell dk-list-ell" title={[customerName(r), r.phone].filter(Boolean).join(' · ')}>{customerName(r)}{r.phone ? <span className="dk-list-sub"> · {r.phone}</span> : null}</div></td>
                   <td className={`nowrap dk-list-when ${late ? 'dk-list-late' : ''}`}>{when(r.start_at)}{late ? ' · verspätet' : ''}</td>
-                  <td><div className="dk-ell dk-list-ell">{r.summary || `${r.qty} Artikel`}</div></td>
+                  <td><div className="dk-ell dk-list-ell" title={r.summary || undefined}>{r.summary || `${r.qty} Artikel`}</div></td>
                   <td className="num nowrap">{Number(r.prepaid) > 0 ? fmtMoney(r.prepaid) : '–'}</td>
                 </tr>
               );
@@ -175,14 +179,15 @@ export function ReturnListDialog({ open, onClose, onLoad, onScan }) {
       <div className="dk-list-head">
         <SearchBox value={q} onChange={setQ} onKeyDown={onKeyDown} autoFocus placeholder="Nr., Name, Hotel, Telefon …" />
         <Segmented value={seg} onChange={setSeg} items={[
-          ['due', 'Fällig', n.due],
+          ['due', 'Bis heute', n.due, null, null, 'Bis heute fällig: überfällige und heute fällige Verleihe'],
           ['late', 'Überfällig', n.late, 'red'],
           ['all', 'Alle', n.all]
         ]} />
       </div>
       <div className="dk-list-scroll" ref={tableRef}>
         <table className="table t2 dk-list-table">
-          <thead><tr><th>Verleih</th><th className="col-grow">Name</th><th>Fällig</th><th>Geräte</th><th className="num">Offen</th></tr></thead>
+          <colgroup><col className="dk-c-no" /><col /><col className="dk-c-when" /><col className="dk-c-dev" /><col className="dk-c-bal" /></colgroup>
+          <thead><tr><th>Verleih</th><th>Name</th><th>Fällig am</th><th>Geräte</th><th className="num">Betrag offen</th></tr></thead>
           <tbody>
             {list.map((r, i) => {
               const late = isLate(r);
@@ -190,17 +195,18 @@ export function ReturnListDialog({ open, onClose, onLoad, onScan }) {
               return (
                 <tr key={r.id} className={`clickable ${i === cur ? 'sel' : ''}`} onClick={() => setSel(i)} onDoubleClick={() => onLoad(r)} title={`${r.contract_no} – Kunde laden (Doppelklick)`}>
                   <td className="nowrap"><b>{r.contract_no}</b></td>
-                  <td><div className="dk-ell dk-list-ell">{customerName(r)}{r.hotel || r.phone ? <span className="dk-list-sub"> · {r.hotel || r.phone}</span> : null}</div></td>
+                  <td><div className="dk-ell dk-list-ell" title={[customerName(r), r.hotel || r.phone].filter(Boolean).join(' · ')}>{customerName(r)}{r.hotel || r.phone ? <span className="dk-list-sub"> · {r.hotel || r.phone}</span> : null}</div></td>
                   <td className={`nowrap dk-list-when ${late ? 'dk-list-over' : ''}`}>{when(r.end_at)}{late ? ' · überfällig' : ''}</td>
                   <td className="nowrap">{r.items_out < r.items ? `${r.items_out} von ${r.items} offen` : `${r.items_out} offen`}</td>
-                  <td className="num nowrap">{bal > 0.009 ? fmtMoney(bal) : bal < -0.009 ? `Guthaben ${fmtMoney(-bal)}` : '–'}</td>
+                  {/* Saldo des Verleihs; 0 → „bezahlt“ (ein „–“ war neben „Geräte … offen“ missverständlich) */}
+                  <td className={`num nowrap ${bal > 0.009 ? '' : 'dk-list-paid'}`}>{bal > 0.009 ? fmtMoney(bal) : bal < -0.009 ? `Guthaben ${fmtMoney(-bal)}` : 'bezahlt'}</td>
                 </tr>
               );
             })}
             {!list.length && (
               <tr className="empty-row">
                 <td colSpan={5}>
-                  {loading && !data ? <Spinner /> : <EmptyState icon={Undo2} compact title={seg === 'late' ? 'Nichts überfällig' : seg === 'due' ? 'Heute nichts fällig' : 'Kein offener Verleih'} />}
+                  {loading && !data ? <Spinner /> : <EmptyState icon={Undo2} compact title={seg === 'late' ? 'Nichts überfällig' : seg === 'due' ? 'Bis heute nichts fällig' : 'Kein offener Verleih'} />}
                 </td>
               </tr>
             )}
