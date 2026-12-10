@@ -3,7 +3,7 @@
  *
  * - Arbeitsplatz-Profil (je PC, localStorage 'alpinrent.station.profil'): Rolle, Startansicht, Kassieren, Bondrucker, Töne,
  *   Zeitgeber. Der Name des Platzes bleibt unter 'alpinrent.station' (wie bisher).
- * - Ansicht je Rolle (localStorage 'alpinrent.view.<rolle>'): Werkzeugleiste und Schnellknöpfe aus den festen Listen.
+ * - Ansicht je Rolle (localStorage 'alpinrent.view.<rolle>'): Werkzeugleiste, Schnellknöpfe und Rasterspalten aus den festen Listen.
  * - Darstellung je Benutzer (localStorage 'alpinrent.look.<userId>'): Hell/Dunkel und einer von 5 Akzenten.
  * - Zuletzt bediente Kunden (localStorage 'alpinrent.recent', je PC, höchstens 8).
  * - Ladenweite Schalter (Server-Einstellungen, PUT /settings): Theke & Warnungen, Zahlungsarten, Texte auf Ausdrucken.
@@ -90,16 +90,32 @@ export const TILES_DEFAULT = {
   einstellplatz: ['k.reservierungen', 'k.rueckgaben', 'k.service', 'k.stoecke', 'k.ohneBarcode', 'k.person', 'k.tauschen', 'k.schaden', 'k.bindung', 'k.zwert', 'k.verlaengern', 'k.analyse']
 };
 export const MAX_TILES = 12;
+/** Spalten des Positionsrasters je Rolle (Kennungen aus SPALTEN in lib/menu.js) – passt bei 1366 px ohne waagrechtes Rollen */
+const COLS_STD = ['per', 'nr', 'art', 'z', 'zeit', 'tage', 'pl', 'rp', 'betrag', 'schutz', 'offen', 'anm'];
+export const COLS_DEFAULT = { kasse: COLS_STD, einstellplatz: COLS_STD };
+/** Pflichtspalten (immer gezeigt, in der Häkchenliste gesperrt) */
+export const COLS_NEED = ['art', 'betrag'];
+/** Spaltenauswahl bereinigen: unbekannte und doppelte Kennungen fallen weg, fehlende Pflichtspalten kommen an ihren Platz der Vorgabe */
+export function cleanCols(list, known) {
+  const out = [...new Set(list)].filter((id) => !known || known.includes(id));
+  for (const id of COLS_NEED) {
+    if (out.includes(id) || (known && !known.includes(id))) continue;
+    const before = COLS_STD.slice(0, COLS_STD.indexOf(id)).filter((x) => out.includes(x)).at(-1);
+    out.splice(before ? out.indexOf(before) + 1 : 0, 0, id);
+  }
+  return out;
+}
 export const viewKey = (role) => `alpinrent.view.${role === 'einstellplatz' ? 'einstellplatz' : 'kasse'}`;
 /** Ansicht einer Rolle; unbekannte Kennungen (alte Stände) fallen weg */
 export function getView(role, known = {}) {
   const r = role === 'einstellplatz' ? 'einstellplatz' : 'kasse';
-  const v = readJson(viewKey(r), { tools: null, tiles: null });
+  const v = readJson(viewKey(r), { tools: null, tiles: null, cols: null });
   const okTool = (id) => !known.tools || known.tools.includes(id);
   const okTile = (id) => !known.tiles || known.tiles.includes(id);
   const tools = Array.isArray(v.tools) ? v.tools.filter(okTool) : TOOLS_DEFAULT[r];
   const tiles = Array.isArray(v.tiles) ? v.tiles.filter(okTile).slice(0, MAX_TILES) : TILES_DEFAULT[r];
-  return { tools, tiles, custom: Array.isArray(v.tools) || Array.isArray(v.tiles) };
+  const cols = cleanCols(Array.isArray(v.cols) ? v.cols : COLS_DEFAULT[r], known.cols);
+  return { tools, tiles, cols, custom: Array.isArray(v.tools) || Array.isArray(v.tiles) || Array.isArray(v.cols) };
 }
 export const setView = (role, v) => writeJson(viewKey(role), v);
 export const resetView = (role, part) => {

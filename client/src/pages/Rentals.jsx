@@ -84,7 +84,7 @@ export default function Rentals() {
     'druck.beides': pick('?doc=rechnung'),
     'druck.rechnung': pick('?doc=rechnung&nurBelege=1'),
     'druck.bon': pick('?doc=rechnung&nurBelege=1&format=bon'),
-    'druck.bindung': String(settings.print_binding_text || '').trim() ? pick('?zusatz=bindung') : { on: false, reason: `Bindungs-Text fehlt (${menuPath('texte')})` }
+    'druck.bindung': String(settings.print_binding_text || '').trim() ? pick('?zusatz=bindung') : { on: false, reason: `Text fehlt – ${menuPath('texte')}` }
   });
 
   const sum = rows.reduce((s, r) => ({ total: s.total + (r.status === 'cancelled' ? 0 : r.total), open: s.open + Math.max(0, r.total - r.paid), items: s.items + r.items }), { total: 0, open: 0, items: 0 });

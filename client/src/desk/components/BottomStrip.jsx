@@ -109,6 +109,8 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
   const credit = amount < -0.009;
   const hasAlt = Math.abs(alt) > 0.009;
   const ToneIcon = TONE_ICON[status?.tone] || Info;
+  // newAmount null: Zeitraum ungültig (Rückgabe vor der Ausgabe) – kein Betrag, bis er korrigiert ist
+  const newMoney = newAmount == null ? '–' : fmtMoney(newAmount);
   return (
     <div className="dk-bar dk-card">
       <div className="dk-bx dk-bx-scan">
@@ -122,8 +124,8 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         {scan}
       </div>
       <div className="dk-bx dk-bx-z">
-        {/* S: kurze Beschriftung – die Mini-Beschriftungen darunter nennen Z-Wert/Sohle/Stock schon, der Name bleibt lesbar */}
-        <div className="dk-bl"><span className="dk-bl-t"><span className="dk-s-hide">Z-Wert · Sohle · Stock</span><span className="dk-s-only">Z · Sohle · Stock</span></span>{z.name ? <b className="dk-bl-who" data-pc={z.pc} title={z.name}>{firstName(z.name)}</b> : null}</div>
+        {/* L und S dieselbe Beschriftung (keine Kürzel wie „Z“); bei S kürzt höchstens der Personenname mit „…“ */}
+        <div className="dk-bl"><span className="dk-bl-t">Z-Wert · Sohle · Stock</span>{z.name ? <b className="dk-bl-who" data-pc={z.pc} title={z.name}>{firstName(z.name)}</b> : null}</div>
         <output className="dk-z" aria-label="Z-Wert / Sohle / Stock">
           {z.none ? (
             <span className="dk-znote" title={z.cat ? `kein Z-Wert nötig · ${z.cat}` : 'kein Z-Wert nötig'}>
@@ -147,7 +149,7 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Neu</span></div>
-        <div className="dk-bv"><Big label="Neu" value={newCount} tone="acc" /><span className="dk-bsub" title={newCount ? `${fmtMoney(newAmount)} neu` : undefined}>{newCount ? fmtMoney(newAmount) : ''}</span></div>
+        <div className="dk-bv"><Big label="Neu" value={newCount} tone="acc" /><span className="dk-bsub" title={newCount ? (newAmount == null ? 'Zeitraum ungültig – noch kein Betrag' : `${fmtMoney(newAmount)} neu`) : undefined}>{newCount ? newMoney : ''}</span></div>
       </div>
       <div className="dk-bx dk-bx-sum">
         <div className="dk-bl"><span>{credit ? 'Guthaben (EUR)' : 'Betrag offen (EUR)'}</span></div>
@@ -156,12 +158,12 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
           <span className="dk-sum-side">
             {newCount || hasAlt ? (
               <span className="dk-sum-pair">
-                {newCount ? <span className="dk-sum-part"><span className="dk-s-hide">davon </span>neu {fmtMoney(newAmount)}</span> : null}
+                {newCount ? <span className="dk-sum-part"><span className="dk-s-hide">davon </span>neu {newMoney}</span> : null}
                 {newCount && hasAlt ? <span className="dk-s-only"> · </span> : null}
                 {hasAlt ? <span className="dk-sum-part"><span className="dk-s-hide">davon </span>offen {fmtMoney(alt)}</span> : null}
               </span>
             ) : null}
-            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)}<span className="dk-s-hide"> Verspätung</span><span className="dk-s-only"> Versp.</span><span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
+            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)}<span> Verspätung</span><span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
             {depBack ? <span className="dk-sum-dep">{depBack}</span> : null}
           </span>
           <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'} data-credit={credit || undefined} data-long={fmtAmount(amount).length > 6 || undefined}>

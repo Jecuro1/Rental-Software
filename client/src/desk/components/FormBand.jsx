@@ -32,13 +32,12 @@ const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
 export { firstName };
 /**
  * Maße der Chip-Reihe je Dichte (px, passend zu styles.css „Gruppe (G3)“): Breite der Reihe zwischen ‹ und ›, „+n“-Knopf,
- * Abstand; Chip nur mit Kürzel (Zahl als Plakette am Kreis) und Mehrbreite mit Vornamen (Zeichen × Zeichenbreite, höchstens
- * die max-width des Namens, dazu die Zahl hinter dem Namen). Die Schätzung darf knapp daneben liegen: der Name kürzt dann mit
- * „…“, Kürzel und Zahl nie.
+ * Abstand; Chip = Kürzel + Vorname (Zeichen × Zeichenbreite, höchstens die max-width des Namens) + Zahl im Chip; lv = Platz
+ * des Mitfahrer-Angebots. Die Schätzung darf knapp daneben liegen: der Name kürzt dann mit „…“, Kürzel und Zahl nie.
  */
 const CHIPS = {
-  L: { max: 4, budget: 228, more: 42, gap: 4, ini: 36, iniEmpty: 30, char: 7.4, nameMax: 84, named: 4, count: 12 },
-  S: { max: 3, budget: 159, more: 26, gap: 4, ini: 31, iniEmpty: 26, char: 6.9, nameMax: 60, named: 4, count: 11 }
+  L: { max: 4, budget: 228, more: 42, gap: 4, ini: 36, iniEmpty: 30, char: 7.4, nameMax: 84, named: 4, count: 12, lv: 96 },
+  S: { max: 3, budget: 159, more: 26, gap: 4, ini: 31, iniEmpty: 26, char: 6.9, nameMax: 52, named: 4, count: 11, lv: 66 }
 };
 const chipDims = (persons, c) => ({
   ...c,
@@ -554,11 +553,13 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
 
   const canRemove = !!p && !p.is_customer && n > 1;
   const inis = personInitials(persons);
-  const lay = chipLayout(n, i, chipDims(persons, narrow ? CHIPS.S : CHIPS.L));
   const who = (x, k) => x.name || `Person ${k + 1}`;
   const chipTitle = (x, k) => `${who(x, k)}${x.birth_year ? ` · Jg. ${x.birth_year}` : ''} · ${x.items.length === 1 ? '1 neue Position' : `${x.items.length} neue Positionen`}`;
-  // Mitfahrer vom letzten Mal (SPEC §2.4): Angebot in der Chip-Reihe
+  // Mitfahrer vom letzten Mal (SPEC §2.4): Angebot in der Chip-Reihe – es nimmt dort Platz, die Chips bekommen den Rest
   const lv = lastVisitOffer(d.s, d.lastVisit);
+  // jede sichtbare Person mit Vornamen und Zahl im Chip (nie ein Kürzel mit schwebender Hochzahl); was nicht passt → „+n“
+  const dims = narrow ? CHIPS.S : CHIPS.L;
+  const lay = chipLayout(n, i, { ...chipDims(persons, dims), allNamed: true, budget: dims.budget - (lv ? dims.lv : 0) });
 
   return (
     <section className="dk-grp dk-group" role="group" aria-label="Gruppe">
@@ -590,8 +591,7 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
             <div className="dk-chiprow">
               {n ? lay.chips.map(({ idx: k, named: wide }) => {
                 const x = persons[k];
-                // mit dem Mitfahrer-Angebot nur das Kürzel – das Angebot braucht den Platz für die Namen
-                const named = wide && !lv;
+                const named = wide;
                 return (
                   <button key={x.key} type="button" className={`dk-chip ${named ? '' : 'ini'}`} data-pc={(k % 6) + 1} aria-pressed={k === i} onClick={() => go(k)} title={chipTitle(x, k)}>
                     <span className="dk-ini" data-pc={(k % 6) + 1} aria-hidden="true">{inis[k]}</span>
@@ -686,7 +686,7 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
 
 /* ---------------------------------------------------------------- G4 Verleih */
 function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanCode, onTakeOver, onResList, backToScan }) {
-  const { days, minDays, s, totals, resHint } = d;
+  const { days, minDays, s, totals, resHint, badPeriod } = d;
   const { insurance, discount, reservation, end } = s;
   const pct = settings?.insurance_percent;
   const res = reservation;
@@ -694,18 +694,19 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
     <section className="dk-grp" aria-label="Verleih">
       <header className="dk-gh">
         <span className="dk-gh-t">Verleih</span>
-        <span className="dk-gh-meta" title="Rückgabe">bis {dayLabel(end)} {fmtTime(end)}</span>
+        <span className={`dk-gh-meta ${badPeriod ? 'dk-bad' : ''}`} title={badPeriod ? 'Rückgabe liegt vor der Ausgabe – Dauer oder Zeitraum korrigieren' : 'Rückgabe'}>bis {dayLabel(end)} {fmtTime(end)}</span>
       </header>
       <div className="dk-rows">
         <Row label="Dauer" htmlFor="dk-days">
           <span className="dk-stepper">
             <button type="button" className="dk-ib" aria-label="Einen Tag weniger" aria-disabled={days <= minDays || undefined} title={days <= minDays ? 'Kürzer geht nicht' : 'Einen Tag weniger'} onClick={() => days > minDays && onDays(days - 1)}><Minus size={15} /></button>
-            <input id="dk-days" className="dk-in w-days" aria-label="Dauer" inputMode="numeric" autoComplete="off" value={days}
+            <input id="dk-days" className={`dk-in w-days ${badPeriod ? 'is-warn dk-bad-in' : ''}`} aria-label="Dauer" aria-invalid={badPeriod || undefined} inputMode="numeric" autoComplete="off" value={days}
+              title={badPeriod ? 'Rückgabe liegt vor der Ausgabe – Tage eingeben oder +' : undefined}
               onChange={(e) => { const v = parseInt(e.target.value, 10); if (v > 0 && v < 100) onDays(v, true); }}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())}
               onFocus={(e) => e.target.select()} />
             <button type="button" className="dk-ib" aria-label="Einen Tag mehr" title="Einen Tag mehr" onClick={() => onDays(days + 1)}><Plus size={15} /></button>
-            <span className="dk-days-t">{tage(days)}</span>
+            {badPeriod ? <span className="dk-days-t dk-bad dk-days-bad">Ende vor<br />Beginn</span> : <span className="dk-days-t">{tage(days)}</span>}
           </span>
         </Row>
         <Row label="Schnell">
@@ -737,7 +738,7 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())} />
           </span>
         </Row>
-        <Row label={<><span className="dk-s-hide">Reserv.</span><span className="dk-s-only" title="Reservierung">Res.</span></>} htmlFor="dk-res" className="dk-r-res">
+        <Row label={<span title="Reservierung">Reserv.</span>} htmlFor="dk-res" className="dk-r-res">
           {res ? (
             <>
               <span className="dk-ro-wrap grow">

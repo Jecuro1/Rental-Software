@@ -92,6 +92,31 @@ export const KACHELN = [
   { id: 'k.zwert', label: 'Z-Wert-Rechner', short: 'Z-Wert', icon: 'Gauge', cmd: 'zwert', kat: 'a' }
 ];
 
+/**
+ * Spalten des Positionsrasters der Theke – feste Liste; Auswahl und Reihenfolge je Rolle: lib/station.js COLS_DEFAULT,
+ * „Ansicht anpassen › Spalten“. Status (Symbol) und Aktionen (⋯) stehen immer am Rand und sind hier nicht aufgeführt.
+ * need = Pflicht (immer gezeigt), std = in der Vorgabe; head = Kopftext im Raster (sonst label), r = rechtsbündig.
+ * Breiten: CSS-Variablen --w-<id> in styles.css (je L und S); „art“ nimmt den Rest (minmax(--w-art, 1fr)).
+ */
+export const SPALTEN = [
+  { id: 'per', label: 'Person', icon: 'Users', std: true },
+  { id: 'nr', label: 'Art.-Nr.', icon: 'ScanLine', std: true },
+  { id: 'art', label: 'Artikel', sub: 'Modell, darunter Größe und Kategorie', icon: 'Package', need: true },
+  { id: 'z', label: 'Z-Wert', icon: 'Gauge', std: true, r: true },
+  { id: 'zeit', label: 'Beginn / Ende', icon: 'CalendarDays', std: true },
+  { id: 'tage', label: 'Tage', icon: 'Clock', std: true, r: true },
+  { id: 'pl', label: 'Preisliste', icon: 'Tags', std: true },
+  { id: 'menge', label: 'Menge', icon: 'Layers', r: true },
+  { id: 'lp', label: 'Listenpreis', icon: 'Tag', r: true },
+  { id: 'rp', label: 'Rabatt %', head: 'R %', icon: 'Percent', std: true, r: true },
+  { id: 'betrag', label: 'Betrag', icon: 'Banknote', need: true, r: true },
+  { id: 'schutz', label: 'Schutz', sub: 'Bruchschutz anteilig je Zeile', icon: 'CircleDollarSign', std: true, r: true },
+  { id: 'offen', label: 'Offen', sub: 'noch zu zahlen, anteilig je Zeile', icon: 'Wallet', std: true, r: true },
+  { id: 'anm', label: 'Anmerkung', sub: 'nur, wenn eine Zeile eine hat', icon: 'PenLine', std: true },
+  { id: 'ben', label: 'Benutzer', icon: 'UserCog' },
+  { id: 'vtr', label: 'Verleih-Nr.', icon: 'FileText' }
+];
+
 const SYS = (id, label, sub, icon, bereich, role, kat = 'a', more = {}) => ({
   id, label, sub, icon, to: `/einstellungen?bereich=${bereich}`, role, kat, ...more, words: `einstellungen stammdaten system ${more.words || ''}`.trim()
 });
@@ -258,7 +283,7 @@ export const MENUS = [
       {
         group: 'Arbeitsplatz', col: 1, items: [
           SYS('arbeitsplatz', 'Dieser Arbeitsplatz', 'Rolle, Start, Töne, Drucker', 'Monitor', 'station', undefined, 'a', { words: 'arbeitsplatz pc kasse name station rolle einstellplatz töne sound bondrucker timer abmelden' }),
-          SYS('ansicht', 'Ansicht anpassen', 'Werkzeugleiste, Knöpfe', 'LayoutGrid', 'view', 'manager', 'a', { words: 'layout toolbar quickbar kacheln schnellknöpfe werkzeugleiste' }),
+          SYS('ansicht', 'Ansicht anpassen', 'Leiste, Knöpfe, Spalten', 'LayoutGrid', 'view', 'manager', 'a', { words: 'layout toolbar quickbar kacheln schnellknöpfe werkzeugleiste spalten raster' }),
           SYS('darstellung', 'Darstellung', 'Hell/Dunkel, Akzentfarbe', 'Palette', 'look', undefined, 'a', { words: 'farbe farbeinstellungen akzent hell dunkel' })
         ]
       },

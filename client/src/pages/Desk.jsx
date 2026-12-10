@@ -25,7 +25,7 @@ import { getDraft, dropDraft, findDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys, useSaveKey } from '../lib/fkeys.jsx';
 import { useMenuActions, useMenuRunner } from '../lib/menuActions.jsx';
-import { WERKZEUGE, KACHELN, druckenFor, menuPath } from '../lib/menu.js';
+import { WERKZEUGE, KACHELN, SPALTEN, druckenFor, menuPath } from '../lib/menu.js';
 import { getProfile, getView, withSeps, getRecent, pushRecent, saveRecent, opt, missingRequired, nameCase, birthdayToday, secs } from '../lib/station.js';
 import { useLocalVersion } from '../lib/useLocal.js';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
@@ -92,7 +92,7 @@ const reasonsBody = (reasons, tail) => (
 /** Verleih-Nr. im Text einer Rückfrage: neutrales Etikett, bricht nie am Bindestrich um (DESIGN 2.13) */
 const VNr = ({ no }) => (no ? <span className="dk-tag dk-tag-in">{no}</span> : null);
 /** feste Listen für die Ansicht je Rolle (unbekannte Kennungen alter Stände fallen weg) */
-const KNOWN = { tools: WERKZEUGE.map((x) => x.id), tiles: KACHELN.map((x) => x.id) };
+const KNOWN = { tools: WERKZEUGE.map((x) => x.id), tiles: KACHELN.map((x) => x.id), cols: SPALTEN.map((x) => x.id) };
 const NO_PAY = 'An diesem Platz wird nicht kassiert';
 /** Raster „Leistungen“ der Kachel Service (MENUE-SPEC §10 B9): Gruppe aus einem Stichwort im Namen */
 const SERVICE_GROUPS = [
@@ -152,7 +152,7 @@ export default function Desk() {
   const loc = useLocation();
   const toast = useToast();
   const confirm = useConfirm();
-  const { settings, can } = useAuth();
+  const { settings, can, user } = useAuth();
   const manager = can('manager');
   // Arbeitsplatz-Profil, Ansicht je Rolle und Verlauf „Zuletzt bediente Kunden“ – lokal auf diesem PC (System › Arbeitsplatz)
   const localVer = useLocalVersion();
@@ -1873,7 +1873,12 @@ export default function Desk() {
     setLists(null);
     enqueueJob(fn);
   };
-  const periodTool = { on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), title: 'Ausgabe und Rückgabe ändern', popup: 'dialog', expanded: menu === 'period' };
+  // Rückgabe vor der Ausgabe bzw. unlesbares Datum: Datums-Chip rot (Beträge zeigen „–“, Kassieren ist gesperrt)
+  const periodBad = d.badPeriod || d.dateBad;
+  const periodTool = {
+    on: true, fn: () => (menu === 'period' ? closeMenu() : setMenu('period')), popup: 'dialog', expanded: menu === 'period', bad: periodBad,
+    title: d.dateBad ? `Zeitraum – ${DATE_HINT}` : d.badPeriod ? 'Zeitraum – Rückgabe liegt vor der Ausgabe, bitte korrigieren' : 'Ausgabe und Rückgabe ändern'
+  };
   /* ---------------- Erweiterungen Schritt 5 (MENUE-SPEC §10) ---------------- */
   // Drucken ▾ (§7.1): dieselben Ziele wie das Menü „Datei“; Bindungs-Text nur, wenn er unter System › Texte auf Ausdrucken steht
   const bindText = String(opt(settings, 'print_binding_text') || '').trim();
@@ -1887,7 +1892,8 @@ export default function Desk() {
     'druck.bon': printTool('?doc=rechnung&nurBelege=1&format=bon', 'Rechnung Bon'),
     'druck.duplikat': printTool('?copy=1', 'Duplikat'),
     'druck.unterschreiben': signTool,
-    'druck.bindung': bindText ? printTool('?zusatz=bindung', 'Verleihschein mit Bindungs-Text') : { on: false, reason: `Bindungs-Text fehlt (${menuPath('texte')})` }
+    // die Zeile darüber heißt schon „… mit Bindungs-Text“: kurzer Einrichtungshinweis, passt ungekürzt ins Menü
+    'druck.bindung': bindText ? printTool('?zusatz=bindung', 'Verleihschein mit Bindungs-Text') : { on: false, reason: `Text fehlt – ${menuPath('texte')}` }
   };
   // Storno (§10 B4): gewählte Zeile „neu“/„reserviert“ entfernen – wie Entf im Raster. Auf der Theke wird dabei kein
   // Verleih storniert: Menü und Suche zeigen deshalb „Position entfernen“ (Entf) ohne Gefahr-Rot (danger: false)
@@ -1957,7 +1963,7 @@ export default function Desk() {
     Duplikat: printActs['druck.duplikat'],
     Rechnung: printActs['druck.beides'],
     Zeitraum: periodTool,
-    Rückgabezeit: { ...periodTool, title: 'Rückgabezeit – Zeitraum ändern' },
+    Rückgabezeit: { ...periodTool, title: periodBad ? periodTool.title : 'Rückgabezeit – Zeitraum ändern' },
     'Kunde suchen': {
       on: true,
       fn: () => {
@@ -2062,7 +2068,8 @@ export default function Desk() {
   /* ---------------- Unterleiste (§6.1) ---------------- */
   const shownRentals = dev.shown.map((x) => x.rental);
   const alt = round2(shownRentals.filter((r) => r.status !== 'cancelled').reduce((t, r) => t + balanceOf(r), 0));
-  const neuAmount = items.length ? totals.toPay : 0;
+  // Zeitraum ungültig: der neue Verleih hat noch keinen Betrag (Anzeige „–“, Kassieren gesperrt)
+  const neuAmount = items.length && !periodBad ? totals.toPay : 0;
   const amount = round2(alt + neuAmount);
   const lateSoon = round2(openList.filter((r) => !dev.waived.has(r.id)).reduce((t, r) => t + (Number(lateMap.get(r.id)) || 0), 0));
   const devContracts = dev.list.filter((r) => isOpen(r));
@@ -2415,6 +2422,10 @@ export default function Desk() {
           strips={strips}
           narrow={narrow}
           stale={stale}
+          cols={view.cols}
+          plOf={(at) => priceListFor(priceLists, at)?.name || ''}
+          userName={user?.display_name || user?.username || ''}
+          periodBad={periodBad}
         />
       )}
 
@@ -2427,7 +2438,7 @@ export default function Desk() {
         devWhere={devWhere}
         hasCustomer={!!s.customer}
         newCount={items.length}
-        newAmount={totals.toPay}
+        newAmount={periodBad ? null : totals.toPay}
         alt={alt}
         amount={amount}
         lateSoon={lateSoon}

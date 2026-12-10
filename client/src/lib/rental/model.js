@@ -4,7 +4,7 @@
  * und sie mit `node --test` (client/test) geprüft werden kann. Darf nur lib/format.js und lib/din.js importieren.
  */
 import { calculateDin, ageFrom, oddMeasures, DEFAULT_SKIER_TYPE } from '../din.js';
-import { toInput, addDays, customerName, numOrEmpty, numText, parseNum, round2, SKIER_TYPES } from '../format.js';
+import { toInput, addDays, daysBetween, customerName, numOrEmpty, numText, parseNum, round2, SKIER_TYPES } from '../format.js';
 
 /*
  * Zähler als Modulvariablen: müssen über das Neu-Einhängen der Seite hinweg eindeutig bleiben – Entwürfe „In Arbeit“
@@ -190,6 +190,24 @@ export function dayLabel(v, now = new Date()) {
 export function firstReturn(start, hour) {
   const e = addDays(start, 0, hour);
   return e < new Date(start) ? addDays(start, 1, hour) : e;
+}
+
+/**
+ * Zeitraum beim Übernehmen einer Reservierung. Pünktlich (Abholung noch nicht vorbei): wie reserviert. Verspätet: Beginn
+ * jetzt; reicht das reservierte Ende nicht mehr für die reservierte Dauer (Kalendertage), wird es verschoben – Ende =
+ * neuer Beginn + ursprüngliche Tage − 1 zur Rückgabestunde, nie vor der frühesten Rückgabe (abends: Folgetag). So liegt das
+ * Ende nie vor dem Beginn (sonst zeigte die Theke „Do 10.12. – Mo 07.12.“ und rechnete 1 Tag).
+ * Ergebnis { start, end } als Eingabewerte, days (Kalendertage), moved (Ende angepasst).
+ */
+export function reservationPeriod(r, now = new Date(), hour = 17) {
+  const s0 = new Date(String(r.start_at).replace(' ', 'T'));
+  const e0 = new Date(String(r.end_at).replace(' ', 'T'));
+  if (!(now > s0)) return { start: toInput(s0), end: toInput(e0), days: daysBetween(s0, e0), moved: false };
+  const start = toInput(now);
+  const want = Math.max(daysBetween(s0, e0), daysBetween(start, firstReturn(start, hour)));
+  if (e0 >= firstReturn(start, hour) && daysBetween(start, e0) >= want) return { start, end: toInput(e0), days: daysBetween(start, e0), moved: false };
+  const end = toInput(addDays(start, want - 1, hour));
+  return { start, end, days: want, moved: true };
 }
 
 /**
@@ -486,7 +504,7 @@ export function personInitials(persons) {
  * Den Vornamen zeigt immer die gewählte Person, die übrigen der Reihe nach, solange die Schätzung ins Budget passt.
  * Ergebnis: { chips: [{ idx, named }], hidden: Zahl der Personen im „+n“ }.
  */
-export function chipLayout(n, active, { max, budget, more, gap, base, extra }) {
+export function chipLayout(n, active, { max, budget, more, gap, base, extra, allNamed = false }) {
   if (!n) return { chips: [], hidden: 0 };
   const a = Math.min(Math.max(0, active), n - 1);
   let idx = [...Array(n).keys()];
@@ -494,6 +512,15 @@ export function chipLayout(n, active, { max, budget, more, gap, base, extra }) {
     const slots = Math.max(1, max - 1);
     idx = idx.slice(0, slots);
     if (a >= slots) idx[slots - 1] = a;
+  }
+  // allNamed: jede sichtbare Person mit Vornamen (nie ein Kürzel allein) – was nicht passt, wandert ins „+n“ (gewählte Person bleibt)
+  if (allNamed) {
+    const cost = (ids) => ids.reduce((t, k) => t + base(k) + extra(k), 0) + (ids.length - 1) * gap + (n > ids.length ? more + gap : 0);
+    while (idx.length > 1 && cost(idx) > budget) {
+      const drop = idx.findLastIndex((k) => k !== a);
+      idx = idx.filter((_, j) => j !== drop);
+    }
+    return { chips: idx.map((k) => ({ idx: k, named: true })), hidden: n - idx.length };
   }
   const hidden = n - idx.length;
   let used = idx.reduce((t, k) => t + base(k), 0) + (idx.length - 1) * gap + (hidden ? more + gap : 0) + extra(a);

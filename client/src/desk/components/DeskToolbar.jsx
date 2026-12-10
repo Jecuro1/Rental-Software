@@ -53,6 +53,7 @@ function Tool({ name, icon: Icon, t = {}, label, icoA, kbd, keys, children }) {
       aria-pressed={t.pressed ?? undefined}
       aria-haspopup={t.popup || undefined}
       aria-expanded={t.popup ? !!t.expanded : undefined}
+      data-bad={t.bad || undefined}
       title={title}
       onClick={() => (t.on || t.clickable ? t.fn?.() : t.reason && toast.info(t.reason))}
     >
@@ -235,7 +236,7 @@ export default function DeskToolbar({ items: all, tools, print, printActs, perio
                 </Tool>
               ) : (
                 <Tool key={z.id} name="Rückgabezeit" icon={ICONS.Clock} t={tools['Rückgabezeit']}>
-                  <span className="lbl dk-val"><span className="lbl-l"><span className="dk-tool-pre">Rückgabe</span> {returnTime}</span><span className="lbl-s">{returnTime}</span></span>
+                  <span className="lbl dk-val"><span className="dk-tool-pre">Rückgabe</span> {returnTime}</span>
                 </Tool>
               )))}
               {periodPop}

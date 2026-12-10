@@ -102,3 +102,17 @@ test('Quelltext: die Warnungen rufen beep() mit der Art „error“ auf', async 
   assert.equal((ret.match(/beep\(660, 140, 'error'\)/g) || []).length, 2);
   assert.doesNotMatch(ret, /beep\(660, 140\)/);
 });
+
+test('Rasterspalten: Vorgabe mit Offen/Schutz/Preisliste, Pflichtspalten kommen immer dazu, Unbekanntes fällt weg', async () => {
+  const { SPALTEN } = await import('../src/lib/menu.js');
+  const { COLS_DEFAULT, COLS_NEED, cleanCols } = await import('../src/lib/station.js');
+  const known = SPALTEN.map((x) => x.id);
+  for (const r of ['kasse', 'einstellplatz']) {
+    assert.ok(COLS_DEFAULT[r].every((id) => known.includes(id)));
+    for (const id of ['offen', 'schutz', 'pl', 'nr']) assert.ok(COLS_DEFAULT[r].includes(id), `${r}: ${id}`);
+  }
+  assert.ok(COLS_NEED.every((id) => SPALTEN.find((x) => x.id === id)?.need));
+  assert.deepEqual(getView('kasse', { cols: known }).cols, COLS_DEFAULT.kasse);
+  assert.deepEqual(cleanCols(['per', 'xx', 'offen', 'per'], known), ['per', 'art', 'betrag', 'offen']);
+  assert.deepEqual(cleanCols(['betrag', 'nr'], known), ['betrag', 'nr', 'art']);
+});

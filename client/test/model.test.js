@@ -293,7 +293,7 @@ test('depositAmountPatch: Betrag setzt „Bar“ automatisch und nimmt es wieder
 });
 
 /* ---------- Gruppe: Chips und Vorschlag nach Rückgabe (Runde 1 Band) ---------- */
-import { firstName, personInitials, chipLayout, suggestPersonAfterReturn } from '../src/lib/rental/model.js';
+import { firstName, personInitials, chipLayout, suggestPersonAfterReturn, reservationPeriod } from '../src/lib/rental/model.js';
 
 test('firstName: Vorname, Platzhalter bleibt', () => {
   assert.equal(firstName('Max Müller'), 'Max');
@@ -325,6 +325,41 @@ test('chipLayout: höchstens max Chips, gewählte Person immer sichtbar und mit 
   // S: max 3 → ab der 4. Person „+n“
   assert.equal(chipLayout(4, 0, { ...dims, max: 3 }).hidden, 2);
   assert.deepEqual(chipLayout(0, 0, dims), { chips: [], hidden: 0 });
+});
+
+test('chipLayout allNamed: jede sichtbare Person mit Namen, was nicht passt, geht ins „+n“ – die gewählte bleibt', () => {
+  const dims = { max: 4, budget: 160, more: 26, gap: 4, base: () => 31, extra: () => 40, allNamed: true };
+  // 2 × 71 + 4 = 146 ≤ 160: beide sichtbar und benannt
+  let l = chipLayout(2, 1, dims);
+  assert.deepEqual(l.chips.map((c) => [c.idx, c.named]), [[0, true], [1, true]]);
+  assert.equal(l.hidden, 0);
+  // 3 Personen passen nicht: die letzte nicht gewählte wandert ins „+n“, nie ein Chip ohne Namen
+  l = chipLayout(3, 2, dims);
+  assert.ok(l.chips.every((c) => c.named));
+  assert.ok(l.chips.some((c) => c.idx === 2));
+  assert.equal(l.chips.length + l.hidden, 3);
+  // sehr knapp: nur noch die gewählte Person + „+n“
+  l = chipLayout(3, 0, { ...dims, budget: 90 });
+  assert.deepEqual(l.chips.map((c) => c.idx), [0]);
+  assert.equal(l.hidden, 2);
+});
+
+test('reservationPeriod: pünktlich wie reserviert, verspätet mit ursprünglicher Dauer – Ende nie vor dem Beginn', () => {
+  const r = { start_at: '2026-12-04 10:00:00', end_at: '2026-12-07 17:00:00' }; // 4 Kalendertage
+  // pünktlich: unverändert
+  let p = reservationPeriod(r, new Date(2026, 11, 4, 9, 0), 17);
+  assert.deepEqual([p.start, p.end, p.moved], ['2026-12-04T10:00', '2026-12-07T17:00', false]);
+  // am selben Tag etwas später: Beginn jetzt, Ende bleibt (4 Tage reichen noch)
+  p = reservationPeriod(r, new Date(2026, 11, 4, 14, 30), 17);
+  assert.deepEqual([p.start, p.end, p.moved, p.days], ['2026-12-04T14:30', '2026-12-07T17:00', false, 4]);
+  // Tage später (nach dem reservierten Ende): Ende = neuer Beginn + 4 Tage − 1 um 17:00
+  p = reservationPeriod(r, new Date(2026, 11, 10, 21, 44), 17);
+  assert.equal(p.start, '2026-12-10T21:44');
+  assert.ok(p.end > p.start);
+  assert.deepEqual([p.end, p.moved, p.days], ['2026-12-13T17:00', true, 4]);
+  // 1-Tages-Reservierung, abends abgeholt: frühestens am Folgetag zurück
+  p = reservationPeriod({ start_at: '2026-12-04 09:00:00', end_at: '2026-12-04 17:00:00' }, new Date(2026, 11, 6, 18, 0), 17);
+  assert.deepEqual([p.end, p.moved, p.days], ['2026-12-07T17:00', true, 2]);
 });
 
 test('suggestPersonAfterReturn: nur fremde Person des Altvertrags, nicht Kunde, nicht schon in der Gruppe', () => {

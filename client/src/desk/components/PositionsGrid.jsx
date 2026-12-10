@@ -16,7 +16,8 @@ import { dinOf, oddOf, readPrice, moveItem, personInitials, rowFlags } from '../
 import { Popover, useToast } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { firstName } from './FormBand.jsx';
-import { HeadRow, OldRow, StCell, pcOf } from './ContractRows.jsx';
+import { HeadRow, OldRow, StCell, pcOf, gridCols, headCells, cellsOf, Two, money, oldShares } from './ContractRows.jsx';
+import { spread } from '../../lib/rental/money.js';
 
 const when = (v) => (v ? `${shortDay(toDate(v))} ${fmtTime(v)}` : '–');
 const posLabel = (n) => `${n} ${n === 1 ? 'Position' : 'Positionen'}`;
@@ -77,7 +78,22 @@ export function draftRows(persons) {
   return rows;
 }
 
-export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit, focusScan, onPickWanted, onWithoutBarcode, note, onNoteClose, old = [], late, waived, reissued, manager, flashOld, onRow, onHead, strips, narrow, stale }) {
+/**
+ * Geld der neuen Zeilen wie angezeigt: Betrag nach Rabatt (rowMoney) – der Rabatt-Restcent (Summe der Zeilen ≠ Summe nach
+ * Rabatt) geht auf die letzte Zeile der letzten Person mit Artikeln, damit Σ Zeilen = Σ Personen = Summe. Dazu Schutz und
+ * Offen anteilig (centgenau, spread). → Map item.id → { ...rowMoney, net (bereinigt), schutz, offen }
+ */
+export function draftMoney(persons, totals, catDiscount) {
+  const items = persons.flatMap((p) => p.items);
+  const ms = items.map((it) => rowMoney(totals, catDiscount, it));
+  const netSum = round2(totals.subtotal - totals.discountAmt);
+  if (ms.length) ms.at(-1).net = round2(ms.at(-1).net + round2(netSum - ms.reduce((t, m) => t + m.net, 0)));
+  const schutz = spread(totals.insuranceFee, ms.map((m) => m.net));
+  const offen = spread(totals.toPay, ms.map((m, i) => m.net + schutz[i]));
+  return new Map(items.map((it, i) => [it.id, { ...ms[i], schutz: schutz[i], offen: offen[i] }]));
+}
+
+export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit, focusScan, onPickWanted, onWithoutBarcode, note, onNoteClose, old = [], late, waived, reissued, manager, flashOld, onRow, onHead, strips, narrow, stale, cols: colsIn = [], plOf = () => '', userName = '', periodBad }) {
   const { s, totals, days } = d;
   const { persons, active, start, end, reservation, catDiscount } = s;
   const rows = draftRows(persons);
@@ -92,15 +108,21 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
     if (r.kind === 'head') groups.push({ head: r, rows: [] });
     else groups.at(-1)?.rows.push(r);
   }
+  // Geld je neuer Zeile (bereinigter Restcent, Schutz, Offen) – Zeilen, Personensummen und Summe passen auf den Cent
+  const dm = draftMoney(persons, totals, catDiscount);
   // Personensummen mit Vornamen wie Personenspalte und Chips (DESIGN 2.7: „Max € 190,00 · Lena € 171,00 · Summe …“)
   // Summen nach Rabatt (Zeilenbeträge wie angezeigt)
-  const sums = persons.map((p, i) => [firstName(pName(p, i)), round2(p.items.reduce((t, it) => t + rowMoney(totals, catDiscount, it).net, 0)), p.items.length, i]).filter(([, , n]) => n);
+  const sums = persons.map((p, i) => [firstName(pName(p, i)), round2(p.items.reduce((t, it) => t + dm.get(it.id).net, 0)), p.items.length, i]).filter(([, , n]) => n);
   const netSum = round2(totals.subtotal - totals.discountAmt);
   const inis = personInitials(persons);
   // Spalte „Anmerkung“ nur, wenn eine Zeile eine hat (Preis von Hand, veralteter Preis, Schaden) – sonst fällt sie weg
   const manual = (it) => it.price_override != null && it.price_override !== '';
   const hasAnm = rows.some((r) => r.kind === 'neu' && (stale?.get(r.id) || manual(r.it)))
     || old.some((r) => r.kind !== 'head' && rowFlags(r.it, r.r, reissued).damage);
+  // Spalten nach „Ansicht anpassen › Spalten“ (Rolle); ein gemeinsames Template für Kopf und alle Zeilen
+  const cols = colsIn.filter((id) => id !== 'anm' || hasAnm);
+  const shares = new Map(groups.map(({ head }) => [head.r.id, oldShares(head.r)]));
+  const plNew = plOf(start);
 
   // gescannte/getroffene Zeile in Sicht rollen (rein optisch). Abstand zu Fade und Hinweisband regelt scroll-padding von
   // .dk-gwrap (styles.css). Erscheint das Band erst danach (z. B. Reservierungshinweis), wird die Zeile erneut gerollt.
@@ -127,11 +149,36 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
     // ganz unten geht es nicht weiter: dann die angeschnittene Zeile ganz zeigen (die Zielzeile rückt höchstens eine Zeile tiefer)
     if (w.scrollTop - before < b.bottom - edge - 1) w.scrollTop = before - Math.ceil(edge - b.top);
   };
+  // Nur rollen, wenn die Zeile nicht ganz frei sichtbar ist: unter dem klebenden Spaltenkopf und einem gerade klebenden
+  // Verleihkopf, über dem Fade bzw. dem Hinweisband (gleiche Abstände wie scroll-padding in styles.css)
+  const visible = (el) => {
+    const w = wrapRef.current;
+    const wb = w.getBoundingClientRect();
+    let top = wb.top + (w.querySelector('.dk-ghead')?.offsetHeight || 0);
+    for (const sec of w.querySelectorAll('.dk-sec')) {
+      const b = sec.getBoundingClientRect();
+      if (b.top <= top + 1.5 && b.bottom > top) top = b.bottom;
+    }
+    const bottom = wb.bottom - parseFloat(getComputedStyle(w).scrollPaddingBottom || '0');
+    const b = el.getBoundingClientRect();
+    return b.top >= top - 1 && b.bottom <= bottom + 1;
+  };
   const toView = (key) => {
     const el = wrapRef.current?.querySelector(`[data-row="${key}"]`);
-    if (!el) return;
+    if (!el || visible(el)) return;
     el.scrollIntoView({ block: 'nearest' });
     snap();
+  };
+  // Klick auf „n überfällig: …“ im Verleihkopf: zur ersten überfälligen Zeile rollen und sie wählen
+  const jumpOver = (head) => {
+    const first = old.find((r) => r.kind === 'out' && r.r.id === head.r.id);
+    const el = first && wrapRef.current?.querySelector(`[data-row="${first.key}"]`);
+    if (!el) return;
+    setSel(first.key);
+    if (!visible(el)) {
+      el.scrollIntoView({ block: 'nearest' });
+      snap();
+    }
   };
   useEffect(() => {
     if (flash) toView((lastHit.current = `n${flash.id}`));
@@ -201,22 +248,10 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
       </div>
       {strips}
       <div className="dk-gwrap scroll-fade fade-b" ref={wrapRef}>
-        <div className={`dk-grid ${hasAnm ? '' : 'no-anm'}`} role="grid" aria-label="Positionen" aria-rowcount={rows.length + old.length + 1}>
+        <div className="dk-grid" role="grid" aria-label="Positionen" aria-rowcount={rows.length + old.length + 1} style={{ '--dk-cols': gridCols(cols) }}>
           <div className="dk-ghead" role="row">
             <span className="dk-th dk-c-st" role="columnheader" aria-label="Status" title="Status" />
-            <span className="dk-th" role="columnheader">Person</span>
-            <span className="dk-th" role="columnheader">Art.-Nr.</span>
-            <span className="dk-th" role="columnheader">Bezeichnung</span>
-            <span className="dk-th" role="columnheader">Größe</span>
-            <span className="dk-th r" role="columnheader">Z-Wert</span>
-            <span className="dk-th dk-c-kat" role="columnheader">Kategorie</span>
-            <span className="dk-th dk-c-beg" role="columnheader">Beginn</span>
-            <span className="dk-th" role="columnheader">Ende</span>
-            <span className="dk-th r" role="columnheader">Tage</span>
-            <span className="dk-th r" role="columnheader">R %</span>
-            <span className="dk-th r" role="columnheader">Betrag</span>
-            <span className="dk-th dk-c-anm" role="columnheader">Anmerkung</span>
-            <span className="dk-th dk-c-vtr" role="columnheader">Verleih</span>
+            {headCells(cols)}
             <span className="dk-th" role="columnheader"><span className="sr-only">Aktionen</span></span>
           </div>
           {groups.map(({ head, rows: rs }) => (
@@ -231,12 +266,16 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                 late={late?.get(head.r.id)}
                 waived={!!waived?.has(head.r.id)}
                 onHead={(k, r) => { setMenu(null); onHead(k, r); }}
+                onJump={() => jumpOver(head)}
                 narrow={narrow}
               />
               {rs.map((r) => (
                 <OldRow
                   key={r.key}
                   row={r}
+                  cols={cols}
+                  share={shares.get(head.r.id)?.get(r.it.id)}
+                  plName={plOf(head.r.start_at)}
                   sel={sel === r.key}
                   onSelect={() => setSel(r.key)}
                   onKey={onKey(r)}
@@ -261,8 +300,10 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   <span>{tage(days)}</span>
                   {reservation && <><i className="dk-dot" /><span>aus Reservierung {reservation.reservation_no}{count.res ? ` (${count.res} ${count.res === 1 ? 'Platz' : 'Plätze'} offen)` : ''}</span></>}
                   <span className="dk-sp" />
-                  {totals.insuranceFee > 0 && <span className="dk-amt dk-amt-n" title="Bruchschutz kommt beim Kassieren dazu">+ Schutz {fmtMoney(totals.insuranceFee)}</span>}
-                  <span className="dk-amt sum" title={totals.discountAmt > 0 ? `${fmtMoney(totals.subtotal)} − Rabatt ${fmtMoney(totals.discountAmt)}` : undefined}>Summe {fmtMoney(netSum)}</span>
+                  {periodBad ? <span className="dk-amt sum dk-bad" title="Zeitraum ungültig – noch kein Betrag">Summe –</span> : <>
+                    {totals.insuranceFee > 0 && <span className="dk-amt dk-amt-n" title="Bruchschutz kommt beim Kassieren dazu">+ Schutz {fmtMoney(totals.insuranceFee)}</span>}
+                    <span className="dk-amt sum" title={totals.discountAmt > 0 ? `${fmtMoney(totals.subtotal)} − Rabatt ${fmtMoney(totals.discountAmt)}` : undefined}>Summe {fmtMoney(netSum)}</span>
+                  </>}
                 </div>
               </div>
               {rows.map((r) => (
@@ -270,6 +311,11 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   key={r.key}
                   r={r}
                   d={d}
+                  cols={cols}
+                  m={r.kind === 'neu' ? dm.get(r.id) : null}
+                  plName={plNew}
+                  userName={userName}
+                  periodBad={periodBad}
                   sel={sel === r.key}
                   target={r.pi === tIdx}
                   start={start}
@@ -304,42 +350,41 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
       <GridFoot>
         {sums.length > 1 ? sums.map(([n, v, , k]) => (
           // Schlüssel über den Personen-Index: Vornamen können sich wiederholen
-          <span key={k} className="dk-gf-per"><span className="dk-ini" data-pc={pcOf(k)} aria-hidden="true">{inis[k]}</span>{n} <b>{fmtMoney(v)}</b></span>
+          <span key={k} className="dk-gf-per"><span className="dk-ini" data-pc={pcOf(k)} aria-hidden="true">{inis[k]}</span>{n} <b>{periodBad ? '–' : fmtMoney(v)}</b></span>
         )) : <span>{posLabel(rows.length + old.filter((r) => r.kind !== 'head').length)}</span>}
       </GridFoot>
     </div>
   );
 }
 
-function Row({ r, d, sel, target, start, end, days, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan, stale }) {
+function Row({ r, d, cols, m, plName, userName, periodBad, sel, target, start, end, days, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan, stale }) {
   const { p, pi } = r;
   const persons = d.s.persons;
   const name = pName(p, pi);
   const short = firstName(name);
   // Kürzel wie die Personen-Chips (DESIGN §2.15): „Mi“/„Ma“ bei gleichem Anfangsbuchstaben, Namenlose „P“ bzw. „P2“
   const ini = personInitials(persons)[pi] || name.trim().charAt(0).toUpperCase();
+  const per = [<><span className="dk-ini" data-pc={pcOf(pi)}>{ini}</span><span className="dk-ell" title={name}>{short}</span></>, 'dk-per', { 'data-target': target || undefined }];
+  const zeit = [<Two top={when(start)} sub={when(end)} />, `dk-zeit ${periodBad ? 'dk-bad' : ''}`, { title: periodBad ? 'Ende liegt vor dem Beginn – Zeitraum ändern' : `Beginn ${when(start)} · Ende ${when(end)}` }];
   if (r.kind === 'res') {
     const w = r.w;
+    const cells = {
+      per,
+      nr: ['–', 'dk-mut'],
+      art: [<><CatIcon name={w.category_name} size={16} /><Two top={<span className="dk-ell">{w.category_name} – reservierter Platz</span>} sub="passenden Artikel scannen oder wählen" /></>, 'dk-bez res'],
+      zeit: [zeit[0], `${zeit[1]} dk-mut`, zeit[2]],
+      tage: [days, 'dk-mut'],
+      pl: [plName || '–', 'dk-mut dk-ell'],
+      // „Wählen“ in der (bei Plätzen leeren) Betrag-Spalte: breiter als die schmale Aktionsspalte
+      betrag: [<button type="button" tabIndex={-1} className="dk-pick" onClick={(e) => { e.stopPropagation(); onPickWanted(pi, w.category_id); }}>Wählen</button>],
+      ben: [userName, 'dk-mut dk-ell'],
+      vtr: ['neu', 'dk-mut']
+    };
     return (
       <div className="dk-row" data-st="res" data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1} onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey}
         title="Reserviert – passenden Artikel scannen oder „Wählen“ · Entf streicht den Platz">
         <StCell st="res" label="reserviert" />
-        <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini" data-pc={pcOf(pi)}>{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
-        <span className="dk-td dk-mut" role="gridcell">–</span>
-        <span className="dk-td dk-bez res" role="gridcell"><CatIcon name={w.category_name} size={16} /><span className="dk-ell">{w.category_name} – reservierter Platz</span></span>
-        <span className="dk-td" role="gridcell" />
-        <span className="dk-td r" role="gridcell" />
-        <span className="dk-td dk-c-kat dk-mut" role="gridcell">{w.category_name}</span>
-        <span className="dk-td dk-c-beg dk-mut" role="gridcell">{when(start)}</span>
-        <span className="dk-td dk-c-end dk-mut" role="gridcell">{when(end)}</span>
-        <span className="dk-td r dk-mut" role="gridcell">{days}</span>
-        <span className="dk-td r" role="gridcell" />
-        {/* „Wählen“ in der (bei Plätzen leeren) Betrag-Spalte: 100/88 px statt der 36/32 px schmalen Aktionsspalte */}
-        <span className="dk-td r" role="gridcell">
-          <button type="button" tabIndex={-1} className="dk-pick" onClick={(e) => { e.stopPropagation(); onPickWanted(pi, w.category_id); }}>Wählen</button>
-        </span>
-        <span className="dk-td dk-c-anm" role="gridcell" />
-        <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
+        {cellsOf(cols, cells)}
         <span className="dk-td dk-act" role="gridcell" />
       </div>
     );
@@ -351,32 +396,34 @@ function Row({ r, d, sel, target, start, end, days, flash, editing, setEditing, 
   const size = [it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ');
   const model = [it.brand, it.model].filter(Boolean).join(' ');
   const overridden = it.price_override != null && it.price_override !== '';
-  const m = rowMoney(d.totals, d.s.catDiscount, it);
   const price = m.price;
   const pctTitle = m.pct > 0 ? [m.cat && `Umsatzart ${fmtPct(m.cat)} %`, m.glob && `Gesamtrabatt ${fmtPct(m.glob)} %`].filter(Boolean).join(' · ') : 'kein Rabatt';
   const setPrice = (v) => d.updatePerson(pi, { items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) });
+  const bad = ['–', 'dk-bad', { title: 'Zeitraum ungültig – noch kein Betrag' }];
+  const cells = {
+    per,
+    nr: [it.barcode, 'dk-code'],
+    art: [<><CatIcon name={it.category_name} size={16} /><Two top={<b className="dk-ell">{model || it.category_name}</b>} sub={[size, model ? it.category_name : ''].filter(Boolean).join(' · ')} /></>, 'dk-bez',
+      { title: [model || it.category_name, size, it.category_name].filter(Boolean).join(' · ') }],
+    z: [z === '–' || z === 'prüfen' || z === 'fehlt' ? z : <span className="dk-zpill">{z}</span>, z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : '', { title: it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig' }],
+    zeit,
+    tage: [days, periodBad ? 'dk-bad' : ''],
+    pl: [plName || '–', plName ? 'dk-ell' : 'dk-mut'],
+    menge: ['1'],
+    lp: periodBad ? bad : [fmtMoney(d.totals.listOf(it)), 'dk-mut'],
+    rp: [m.pct > 0 ? fmtPct(m.pct) : '–', 'dk-mut', { title: pctTitle }],
+    betrag: periodBad ? bad : [<PriceEdit value={price} shown={m.net} base={m.base} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />],
+    schutz: periodBad ? bad : money(m.schutz),
+    offen: periodBad ? bad : money(m.offen, true),
+    anm: [stale || (overridden ? 'Preis von Hand' : ''), `dk-ell ${stale ? 'dk-over' : 'dk-mut'}`],
+    ben: [userName, 'dk-mut dk-ell'],
+    vtr: ['neu', 'dk-mut']
+  };
   return (
     <div className="dk-row" data-st="neu" data-stale={stale ? '1' : undefined} data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
       onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={stale ? `${it.barcode} – ${stale}` : `${it.barcode} · ${model || it.category_name} · neu`}>
       <StCell st="neu" label="neu" />
-      <span className="dk-td dk-per" role="gridcell" data-target={target || undefined}><span className="dk-ini" data-pc={pcOf(pi)}>{ini}</span><span className="dk-ell" title={name}>{short}</span></span>
-      <span className="dk-td dk-code" role="gridcell">{it.barcode}</span>
-      <span className="dk-td dk-bez" role="gridcell">
-        <CatIcon name={it.category_name} size={16} />
-        <span className="dk-ell"><b>{model || it.category_name}</b><span className="dk-bez-suffix"> · {it.category_name}</span></span>
-      </span>
-      <span className="dk-td dk-ell" role="gridcell">{size || '–'}</span>
-      <span className={`dk-td r ${z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : ''}`} role="gridcell" title={it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig'}>{z === '–' || z === 'prüfen' || z === 'fehlt' ? z : <span className="dk-zpill">{z}</span>}</span>
-      <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
-      <span className="dk-td dk-c-beg" role="gridcell">{when(start)}</span>
-      <span className="dk-td dk-c-end" role="gridcell">{when(end)}</span>
-      <span className="dk-td r" role="gridcell">{days}</span>
-      <span className="dk-td r dk-mut" role="gridcell" title={pctTitle}>{m.pct > 0 ? fmtPct(m.pct) : '–'}</span>
-      <span className="dk-td r" role="gridcell">
-        <PriceEdit value={price} shown={m.net} base={m.base} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />
-      </span>
-      <span className={`dk-td dk-c-anm dk-ell ${stale ? 'dk-over' : 'dk-mut'}`} role="gridcell">{stale || (overridden ? 'Preis von Hand' : '')}</span>
-      <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
+      {cellsOf(cols, cells)}
       <span className="dk-td dk-act" role="gridcell">
         <span className="pop-anchor">
           <button type="button" tabIndex={-1} className="dk-rowact" aria-label="Aktionen" aria-haspopup="menu" aria-expanded={menuOpen} onClick={(e) => { e.stopPropagation(); onSelect(); setMenu(!menuOpen); }}><MoreHorizontal size={16} /></button>

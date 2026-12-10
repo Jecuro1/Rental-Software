@@ -14,6 +14,8 @@ import { Popover } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { openItems, balanceOf, depositOpen, depositShort, isOpen, itemLabel } from '../contracts.js';
 import { hasDeposit } from '../../components/rental/leftOpen.js';
+import { SPALTEN } from '../../lib/menu.js';
+import { spread } from '../../lib/rental/money.js';
 import { firstName } from './FormBand.jsx';
 
 const when = (v) => (v ? `${shortDay(toDate(v))} ${fmtTime(v)}` : '–');
@@ -30,6 +32,41 @@ export function StCell({ st, label }) {
       <i className="dk-sym" data-st={st} aria-hidden="true" />
     </span>
   );
+}
+
+/* ---------------- Spalten (Ansicht anpassen › Spalten, lib/menu.js SPALTEN) ---------------- */
+
+const COL = Object.fromEntries(SPALTEN.map((c) => [c.id, c]));
+/** Grid-Template aus der Spaltenauswahl: Status + gewählte Spalten + Aktionen; „Artikel“ nimmt den Rest (Breiten: styles.css --w-<id>) */
+export const gridCols = (cols) => ['var(--w-st)', ...cols.map((id) => (id === 'art' ? 'minmax(var(--w-art), 1fr)' : `var(--w-${id})`)), 'var(--w-act)'].join(' ');
+/** Kopfzellen in Spaltenreihenfolge */
+export const headCells = (cols) => cols.map((id) => (
+  <span key={id} className={`dk-th dk-c-${id} ${COL[id]?.r ? 'r' : ''}`} role="columnheader" title={COL[id]?.head ? COL[id].label : undefined}>{COL[id]?.head || COL[id]?.label}</span>
+));
+/** Datenzellen in Spaltenreihenfolge: cells = { id: [Inhalt, Klasse?, Attribute?] } – fehlende Spalten bleiben leer */
+export function cellsOf(cols, cells) {
+  return cols.map((id) => {
+    const [content = null, cls = '', attrs] = cells[id] || [];
+    return <span key={id} className={`dk-td dk-c-${id} ${COL[id]?.r ? 'r' : ''} ${cls}`} role="gridcell" {...attrs}>{content}</span>;
+  });
+}
+/** zweizeilige Zelle (Artikel, Beginn/Ende): oben die Hauptzeile, darunter leise */
+export const Two = ({ top, sub }) => <span className="dk-two"><span className="dk-two-a">{top}</span>{sub != null && sub !== '' ? <span className="dk-two-b">{sub}</span> : null}</span>;
+/** Betrag oder leiser Strich */
+export const money = (v, strong) => (v > 0.004 ? [fmtMoney(v), strong ? 'dk-strong' : ''] : ['–', 'dk-mut']);
+
+/**
+ * Schutz und Offen eines Altverleihs anteilig je Position (centgenau): Bruchschutz r.insurance_fee nach Preis,
+ * offener Saldo (nur > 0) nach Preis der noch nicht zurückgegebenen Positionen (sonst aller). → Map item.id → { schutz, offen }
+ */
+export function oldShares(r) {
+  const items = r.items || [];
+  const price = items.map((it) => Number(it.price) || 0);
+  const schutz = spread(Number(r.insurance_fee) || 0, price);
+  const bal = r.status === 'cancelled' ? 0 : Math.max(0, balanceOf(r));
+  const open = items.map((it) => !it.returned_at);
+  const offen = spread(bal, open.some(Boolean) ? price.map((x, i) => (open[i] ? x || 0.01 : 0)) : price);
+  return new Map(items.map((it, i) => [it.id, { schutz: schutz[i], offen: offen[i] }]));
 }
 
 /** Zeilen der angezeigten Altverträge: Kopf + (bei 'full') Positionen in Serverreihenfolge */
@@ -128,12 +165,14 @@ function Menu({ open, setOpen, items, onPick, label = 'Aktionen' }) {
 }
 
 /** Vertragskopf */
-export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, waived, onHead, narrow, now = new Date() }) {
+export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, waived, onHead, onJump, narrow, now = new Date() }) {
   const { r, mode } = row;
   const items = r.items || [];
   const back = items.filter((i) => i.returned_at).length;
   const open = isOpen(r);
   const over = open && openItems(r).length > 0 && toDate(r.end_at) < now;
+  // überfällige Geräte beim Namen (der klebende Kopf verdeckt beim Rollen die Zeilen): Klick rollt zu ihnen
+  const overNames = over ? openItems(r).map((it) => [it.brand, it.model].filter(Boolean).join(' ') || it.category_name) : [];
   const bal = balanceOf(r);
   const lateBooked = Number(r.late_fee) || 0;
   const dep = hasDeposit(r);
@@ -154,7 +193,12 @@ export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, wa
         <b>{r.contract_no}</b>
         {!narrow && <span className="dk-mut">ausgegeben {when(r.start_at)}</span>}
         {r.status === 'cancelled' ? <span className="dk-tag danger">storniert</span>
-          : over ? <span className="dk-tag danger">überfällig seit {when(r.end_at)}</span>
+          : over ? (
+            <button type="button" tabIndex={-1} className="dk-tag danger dk-over-jump" title={`überfällig seit ${when(r.end_at)} – zu ${overNames.length === 1 ? 'der Zeile' : 'den Zeilen'}`}
+              onClick={(e) => { e.stopPropagation(); onJump?.(); }}>
+              {overNames.length} überfällig: {overNames.join(', ')}
+            </button>
+          )
             : open ? <span className="dk-mut">bis {when(r.end_at)}</span> : <span className="dk-tag">abgeschlossen</span>}
         {items.length > 0 && (
           <span className="dk-prog" title={`${back} von ${items.length} zurück`}>
@@ -173,8 +217,8 @@ export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, wa
   );
 }
 
-/** Positionszeile „verliehen“ / „zurück“ */
-export function OldRow({ row, sel, onSelect, onKey, menuOpen, setMenu, flash, manager, reissued, onRow, now = new Date() }) {
+/** Positionszeile „verliehen“ / „zurück“ – Spalten nach der Auswahl cols (gridCols), share = { schutz, offen } (oldShares) */
+export function OldRow({ row, cols, share, plName, sel, onSelect, onKey, menuOpen, setMenu, flash, manager, reissued, onRow, now = new Date() }) {
   const { r, it } = row;
   const p = personOf(r, it);
   const name = p?.name || 'Weitere Artikel';
@@ -188,31 +232,43 @@ export function OldRow({ row, sel, onSelect, onKey, menuOpen, setMenu, flash, ma
   const model = [it.brand, it.model].filter(Boolean).join(' ');
   const size = [it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ');
   const st = out ? 'verliehen' : backText(it.returned_at);
+  const cells = {
+    per: [<><span className="dk-ini" data-pc={p ? pcOf(pIdx) : '0'}>{ini}</span><span className="dk-ell" title={name}>{p ? firstName(name) : name}</span></>, 'dk-per'],
+    nr: [it.barcode, 'dk-code'],
+    art: [<>
+      <CatIcon name={it.category_name} size={16} />
+      <Two
+        top={<>
+          <b className="dk-ell">{model || it.category_name}</b>
+          {/* Abweichung als Pille hinter dem Namen (DESIGN-B §3.5): zurück bzw. überfällig */}
+          {!out ? <span className="dk-st-pill" data-st="back" aria-hidden="true">{st}</span> : over ? <span className="dk-st-pill" data-st="overdue" aria-hidden="true">überfällig</span> : null}
+          {flags.swapped && <span className="dk-tag">getauscht</span>}
+          {flags.damage && <span className="dk-tag danger">Schaden</span>}
+          {flags.reissued && <span className="dk-tag acc">wieder ausgegeben</span>}
+        </>}
+        sub={[size, model ? it.category_name : ''].filter(Boolean).join(' · ')}
+      />
+    </>, 'dk-bez', { title: [model || it.category_name, size, it.category_name].filter(Boolean).join(' · ') }],
+    z: [it.needs_din && it.din != null ? <span className="dk-zpill">{fmtDin(it.din)}</span> : it.needs_din ? fmtDin(it.din) : '–', it.din == null ? 'dk-mut' : ''],
+    zeit: [<Two top={when(it.issued_at || r.start_at)} sub={<>{out ? when(r.end_at) : when(it.returned_at)}{over ? <b className="dk-over-n">+{overDays} T</b> : null}</>} />, over ? 'dk-zeit dk-over' : 'dk-zeit',
+      { title: `Beginn ${when(it.issued_at || r.start_at)} · ${out ? 'Ende' : 'zurück'} ${out ? when(r.end_at) : when(it.returned_at)}${over ? ` · ${overDays} ${overDays === 1 ? 'Tag' : 'Tage'} überfällig` : ''}` }],
+    tage: [r.days],
+    pl: [plName || '–', plName ? 'dk-ell' : 'dk-mut'],
+    menge: ['1'],
+    lp: ['–', 'dk-mut', { title: 'Listenpreis wird beim Verleih nicht gespeichert' }],
+    rp: [Number(r.discount_percent) ? fmtPct(r.discount_percent) : '–', 'dk-mut'],
+    betrag: [fmtMoney(it.price), 'dk-amtc'],
+    schutz: money(share?.schutz),
+    offen: money(share?.offen, true),
+    anm: [flags.damage ? it.damage_note || 'Schaden' : '', 'dk-mut dk-ell'],
+    ben: [r.user_name || '–', 'dk-mut dk-ell'],
+    vtr: [r.contract_no, 'dk-mut']
+  };
   return (
-    <div className="dk-row" data-st={out ? 'out' : 'back'} data-row={row.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
+    <div className="dk-row" data-st={out ? 'out' : 'back'} data-over={over || undefined} data-row={row.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
       onClick={onSelect} onDoubleClick={() => setMenu(true)} onKeyDown={onKey} title={`${it.barcode} · ${model || it.category_name} · ${r.contract_no}`}>
       <StCell st={out ? (over ? 'overdue' : 'out') : 'back'} label={st} />
-      <span className="dk-td dk-per" role="gridcell"><span className="dk-ini" data-pc={p ? pcOf(pIdx) : '0'}>{ini}</span><span className="dk-ell" title={name}>{p ? firstName(name) : name}</span></span>
-      <span className="dk-td dk-code" role="gridcell">{it.barcode}</span>
-      <span className="dk-td dk-bez" role="gridcell">
-        <CatIcon name={it.category_name} size={16} />
-        <span className="dk-ell"><b>{model || it.category_name}</b><span className="dk-bez-suffix"> · {it.category_name}</span></span>
-        {/* Abweichung als Pille hinter dem Namen (DESIGN-B §3.5): zurück bzw. überfällig */}
-        {!out ? <span className="dk-st-pill" data-st="back" aria-hidden="true">{st}</span> : over ? <span className="dk-st-pill" data-st="overdue" aria-hidden="true">überfällig</span> : null}
-        {flags.swapped && <span className="dk-tag">getauscht</span>}
-        {flags.damage && <span className="dk-tag danger">Schaden</span>}
-        {flags.reissued && <span className="dk-tag acc">wieder ausgegeben</span>}
-      </span>
-      <span className="dk-td dk-ell" role="gridcell">{size || '–'}</span>
-      <span className={`dk-td r ${it.din == null ? 'dk-mut' : ''}`} role="gridcell">{it.needs_din && it.din != null ? <span className="dk-zpill">{fmtDin(it.din)}</span> : it.needs_din ? fmtDin(it.din) : '–'}</span>
-      <span className="dk-td dk-c-kat dk-mut dk-ell" role="gridcell">{it.category_name}</span>
-      <span className="dk-td dk-c-beg" role="gridcell">{when(it.issued_at || r.start_at)}</span>
-      <span className={`dk-td dk-c-end ${over ? 'dk-over' : ''}`} role="gridcell">{out ? when(r.end_at) : when(it.returned_at)}{over ? <b className="dk-over-n">+{overDays} T</b> : null}</span>
-      <span className="dk-td r" role="gridcell">{r.days}</span>
-      <span className="dk-td r dk-mut" role="gridcell">{Number(r.discount_percent) ? fmtPct(r.discount_percent) : '–'}</span>
-      <span className="dk-td r dk-amtc" role="gridcell">{fmtMoney(it.price)}</span>
-      <span className="dk-td dk-c-anm dk-mut dk-ell" role="gridcell">{flags.damage ? it.damage_note || 'Schaden' : ''}</span>
-      <span className="dk-td dk-c-vtr dk-mut" role="gridcell">{r.contract_no}</span>
+      {cellsOf(cols, cells)}
       <span className="dk-td dk-act" role="gridcell">
         <Menu open={menuOpen} setOpen={(v) => { onSelect(); setMenu(v); }} items={rowActions(row, { manager, reissued })} onPick={(k) => onRow(k, row)} label={`Aktionen ${it.barcode}`} />
       </span>

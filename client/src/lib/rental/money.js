@@ -93,3 +93,22 @@ export function rentalPayload(s, t) {
     })
   };
 }
+
+/**
+ * Betrag centgenau nach Gewichten auf Zeilen verteilen (Verfahren des größten Rests): Σ Ergebnis = Betrag auf den Cent.
+ * Für die Rasterspalten „Schutz“ und „Offen“ (anteilig je Zeile). Ohne Gewicht (alle 0) zu gleichen Teilen.
+ */
+export function spread(amount, weights) {
+  const n = weights.length;
+  if (!n) return [];
+  const cents = Math.round((Number(amount) || 0) * 100);
+  if (cents < 0) return spread(-amount, weights).map((v) => (v ? -v : 0));
+  const w = weights.map((x) => Math.max(0, Number(x) || 0));
+  const sum = w.reduce((t, x) => t + x, 0);
+  const raw = sum > 0 ? w.map((x) => (cents * x) / sum) : w.map(() => cents / n);
+  const out = raw.map(Math.floor);
+  let rest = cents - out.reduce((t, x) => t + x, 0);
+  const order = raw.map((r, i) => [r - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; rest > 0; k++, rest--) out[order[k % n][1]] += 1;
+  return out.map((c) => c / 100);
+}

@@ -9,10 +9,10 @@ import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtPct, parseNum, parsePct, badPct, numText, round2, ROLE_LABEL, STATUS, customerName } from '../lib/format.js';
 import { useNow } from '../lib/when.js';
 import { Button, Card, Field, Input, Select, Modal, Tabs, Badge, Spinner, CategoryChip, Avatar, EmptyState, Kbd, useToast, useConfirm, MoneyInput, PercentInput, Segmented, sound } from '../components/ui.jsx';
-import { WERKZEUGE, KACHELN, settingsSections } from '../lib/menu.js';
+import { WERKZEUGE, KACHELN, SPALTEN, settingsSections } from '../lib/menu.js';
 import { ICONS } from '../components/menuIcons.js';
 import {
-  ROLES, START_VIEWS, SOUNDS, getProfile, setProfile, secs, TOOLS_DEFAULT, TILES_DEFAULT, MAX_TILES, getView, setView, ACCENTS, getLook, setLook,
+  ROLES, START_VIEWS, SOUNDS, getProfile, setProfile, secs, TOOLS_DEFAULT, TILES_DEFAULT, COLS_DEFAULT, COLS_NEED, MAX_TILES, getView, setView, ACCENTS, getLook, setLook,
   REQUIRED_FIELDS, opt, PAY_ALL, activePay
 } from '../lib/station.js';
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
@@ -235,7 +235,7 @@ function Look() {
 }
 
 /** sortierbare Häkchenliste (Ansicht anpassen): list = gewählte Kennungen in Reihenfolge, all = feste Liste */
-function PickList({ all, list, onChange, max, label }) {
+function PickList({ all, list, onChange, max, label, locked = [] }) {
   const chosen = list.map((id) => all.find((x) => x.id === id)).filter(Boolean);
   const rest = all.filter((x) => !list.includes(x.id));
   const move = (i, d) => {
@@ -248,12 +248,15 @@ function PickList({ all, list, onChange, max, label }) {
   const row = (it, on, i) => {
     const Icon = ICONS[it.icon];
     const full = on ? false : max && list.length >= max;
+    // Pflicht (z. B. Spalten „Artikel“, „Betrag“): Häkchen bleibt gesetzt und gesperrt, verschieben geht
+    const need = locked.includes(it.id);
     return (
       <div key={it.id} className={`pk-row ${on ? 'on' : ''}`}>
-        <label className="check">
-          <input type="checkbox" checked={on} disabled={full} aria-label={it.label} onChange={(e) => onChange(e.target.checked ? [...list, it.id] : list.filter((x) => x !== it.id))} />
+        <label className="check" title={need ? 'Pflicht – immer gezeigt' : undefined}>
+          <input type="checkbox" checked={on} disabled={full || need} aria-label={it.label} onChange={(e) => onChange(e.target.checked ? [...list, it.id] : list.filter((x) => x !== it.id))} />
           <span className="pk-ico" aria-hidden="true">{Icon && <Icon size={16} />}</span>
           {it.label}{it.submenu === 'drucken' ? ' ▾' : it.submenu ? ' ▸' : ''}
+          {need ? <span className="muted pk-sub">Pflicht</span> : it.sub ? <span className="muted pk-sub">{it.sub}</span> : null}
         </label>
         {on && (
           <span className="pk-move">
@@ -273,20 +276,21 @@ function PickList({ all, list, onChange, max, label }) {
   );
 }
 
-/** Ansicht anpassen (MENUE-SPEC §7.4) je Rolle, lokal auf diesem PC: Werkzeugleiste und Schnellknöpfe der Theke */
+/** Ansicht anpassen (MENUE-SPEC §7.4) je Rolle, lokal auf diesem PC: Werkzeugleiste, Schnellknöpfe und Rasterspalten der Theke */
 function ViewSettings() {
   const toast = useToast();
   const [role, setRole] = useState(() => getProfile().role);
-  const known = { tools: WERKZEUGE.map((x) => x.id), tiles: KACHELN.map((x) => x.id) };
+  const known = { tools: WERKZEUGE.map((x) => x.id), tiles: KACHELN.map((x) => x.id), cols: SPALTEN.map((x) => x.id) };
   const [v, setV] = useState(() => getView(role, known));
   useEffect(() => setV(getView(role, known)), [role]); // eslint-disable-line react-hooks/exhaustive-deps
   const put = (patch) => {
     const n = { ...v, ...patch };
     setV(n);
-    setView(role, { tools: n.tools, tiles: n.tiles });
+    setView(role, { tools: n.tools, tiles: n.tiles, cols: n.cols });
   };
+  const STD = { tools: TOOLS_DEFAULT, tiles: TILES_DEFAULT, cols: COLS_DEFAULT };
   const reset = (part) => {
-    put({ [part]: part === 'tools' ? TOOLS_DEFAULT[role] : TILES_DEFAULT[role] });
+    put({ [part]: STD[part][role] });
     toast('Auf Standard zurückgesetzt');
   };
   const roleName = Object.fromEntries(ROLES)[role];
@@ -301,6 +305,10 @@ function ViewSettings() {
       </Card>
       <Card title={<>Schnellknöpfe <span className="head-sub muted">{roleName} · {v.tiles.length} von höchstens {MAX_TILES}</span></>} actions={<Button variant="quiet" icon={RotateCcw} onClick={() => reset('tiles')}>Standard</Button>}>
         <PickList label="Schnellknöpfe" all={KACHELN} list={v.tiles} max={MAX_TILES} onChange={(tiles) => put({ tiles })} />
+      </Card>
+      <Card title={<>Spalten <span className="head-sub muted">Positionen · {v.cols.length} von {SPALTEN.length}</span></>} actions={<Button variant="quiet" icon={RotateCcw} onClick={() => reset('cols')}>Standard</Button>}>
+        <PickList label="Spalten" all={SPALTEN} list={v.cols} locked={COLS_NEED} onChange={(cols) => put({ cols })} />
+        <p className="set-note">Status und Aktionen stehen immer am Rand. Mit der Vorgabe passt das Raster auch bei 1366 px Breite ohne waagrechtes Rollen.</p>
       </Card>
     </div>
   );

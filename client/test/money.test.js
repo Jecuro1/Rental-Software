@@ -3,7 +3,7 @@
 // rentalTotals und rentalPayload müssen für viele Kombinationen exakt dasselbe liefern.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rentalTotals, rentalPayload, blockReason, blockWarn, catPrice, PRICES_LOADING } from '../src/lib/rental/money.js';
+import { rentalTotals, rentalPayload, blockReason, blockWarn, catPrice, PRICES_LOADING, spread } from '../src/lib/rental/money.js';
 import { newPerson } from '../src/lib/rental/model.js';
 import { calculateDin, ageFrom, DEFAULT_SKIER_TYPE } from '../src/lib/din.js';
 import { parseNum, parsePct, numOrEmpty, round2, DATE_HINT } from '../src/lib/format.js';
@@ -267,4 +267,17 @@ test('Namenlose Person heißt im Body „Person n“, Maße mit Komma werden Zah
   assert.equal(body.persons[0].weight_kg, 72.5);
   assert.equal(body.persons[0].shoe_size, '');
   assert.equal(body.reservation_id, undefined);
+});
+
+test('spread: centgenau nach Gewichten, Summe stimmt immer (Schutz/Offen je Zeile)', () => {
+  const sum = (a) => Math.round(a.reduce((t, x) => t + x, 0) * 100);
+  assert.deepEqual(spread(10, [1, 1, 1]), [3.34, 3.33, 3.33]);
+  assert.deepEqual(spread(4.9, [61, 0]), [4.9, 0]);
+  assert.deepEqual(spread(0, [5, 5]), [0, 0]);
+  assert.deepEqual(spread(1, [0, 0]), [0.5, 0.5]);
+  assert.deepEqual(spread(5, []), []);
+  assert.deepEqual(spread(-1, [1, 2]), [-0.33, -0.67]);
+  for (const [amt, w] of [[123.45, [12.3, 45.6, 7.8]], [0.01, [1, 1, 1]], [99.99, [33, 33, 33]], [17.3, [48.8, 45, 0.5, 61]]]) {
+    assert.equal(sum(spread(amt, w)), Math.round(amt * 100));
+  }
 });

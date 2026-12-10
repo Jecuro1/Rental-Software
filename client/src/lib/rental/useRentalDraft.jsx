@@ -18,7 +18,7 @@ import { getDraft, putDraft, dropDraft, setActiveDraft, findDraft } from '../dra
 import { fmtMoney, fmtTime, toInput, toDateInput, addDays, daysBetween, customerName, articleLabel, parseNum, round2, STATUS } from '../format.js';
 import {
   newPerson, personFromCustomer, CARD_FIELDS, cardText, mergeCustomer, mergeDraftPersons, dinOf, oddOf, dayLabel, firstReturn,
-  blankRental, personsFromReservation, lastVisitPersons, takeLastVisitPersons, applyArticle, hasArticle, withoutWanted, withoutReservation, depositAmountPatch
+  blankRental, personsFromReservation, reservationPeriod, lastVisitPersons, takeLastVisitPersons, applyArticle, hasArticle, withoutWanted, withoutReservation, depositAmountPatch
 } from './model.js';
 import { rentalTotals, blockReason as blockReasonOf, blockWarn as blockWarnOf } from './money.js';
 import { beep, useToast, useConfirm } from '../../components/ui.jsx';
@@ -92,7 +92,11 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     // Personen der Reservierung (Kunde vorne, genau EINE Person trägt is_customer) – siehe personsFromReservation
     const ps = personsFromReservation(r);
     if (keep) mergeDraftPersons(ps, keep.persons, r.customer);
-    setNote(null);
+    const period = reservationPeriod(r, new Date(), returnHour);
+    setNote(period.moved ? {
+      tone: 'warn',
+      text: <>Reservierung <b>{r.reservation_no}</b> war bis {dayLabel(r.end_at.replace(' ', 'T'))} {fmtTime(r.end_at.replace(' ', 'T'))} – Zeitraum angepasst: {period.days} {period.days === 1 ? 'Tag' : 'Tage'} ab jetzt, bis {dayLabel(period.end)} {fmtTime(period.end)}.</>
+    } : null);
     setS({
       ...blank(),
       ...(keep && { id: keep.id, insurance: keep.insurance, deposit: keep.deposit, pay: { method: keep.pay.method, amount: null, given: '' } }),
@@ -102,8 +106,8 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       customer: r.customer,
       // von Hand geänderter Rabatt des angefangenen Verleihs bleibt (gleicher Kunde)
       discount: keep ? keep.discount : r.customer.discount_percent || 0,
-      start: toInput(new Date() > new Date(r.start_at.replace(' ', 'T')) ? new Date() : r.start_at),
-      end: toInput(r.end_at),
+      start: period.start,
+      end: period.end,
       notes: r.notes || keep?.notes || '',
       persons: ps
     });
