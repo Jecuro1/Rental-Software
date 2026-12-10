@@ -20,11 +20,11 @@ import { customerName } from '../lib/format.js';
 import { freshCustomer } from '../lib/rental/useRentalDraft.jsx';
 import { useToast, useConfirm } from '../components/ui.jsx';
 import {
-  BAND_FIELDS, formFrom, baseFrom, changedFields, isNewOf, putBody, conflicts, conflictLine, afterSave, liveMerge, takeTheirs, createBody, dupQueries,
+  BAND_FIELDS, formFrom, baseFrom, changedFields, isNewOf, newModeOf, putBody, conflicts, conflictLine, afterSave, liveMerge, takeTheirs, createBody, dupQueries,
   dupMatches, mergeIntoExisting, saveProblem, FIELD_LABEL
 } from './customer.js';
 
-const blank = () => ({ loaded: null, walkin: false, form: formFrom({ country: 'AT' }), base: baseFrom({}), remote: {} });
+const blank = () => ({ loaded: null, walkin: false, chosen: false, form: formFrom({ country: 'AT' }), base: baseFrom({}), remote: {} });
 
 export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, onSaved, focusField, askDuplicate } = {}) {
   const toast = useToast();
@@ -48,6 +48,8 @@ export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, o
   const changedOf = (s = ref.current, p = personRef.current) => (s.walkin || !s.loaded ? [] : changedFields(s.form, s.base, p));
   const changed = changedOf(st, person);
   const isNew = !st.walkin && isNewOf(st.form, !!st.loaded);
+  // Neukunde erfasst (§1.3): ein reiner Suchbegriff im Nachnamen ist noch keiner – erst ein weiteres Feld oder die Wahl
+  const newMode = !st.walkin && newModeOf(st.form, !!st.loaded, st.chosen);
 
   /** Bandfeld ändern (Laufkunde: schreibgeschützt) */
   const setField = (k, v) => {
@@ -59,9 +61,14 @@ export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, o
     if (ref.current.walkin) return;
     commit((s) => ({ form: { ...s.form, ...patch } }));
   };
+  /** Neukunde gewählt (§1.3: „… als neuen Kunden erfassen“, Werkzeug „Neuer Kunde“, Suche ohne Wahl verlassen) */
+  const markNew = () => {
+    if (ref.current.walkin || ref.current.loaded || ref.current.chosen) return;
+    commit(() => ({ chosen: true }));
+  };
   /** geladener Kunde (Laden, Fortsetzen, Anlegen); form optional (Fortsetzen mit Änderungen, Dublette übernehmen) */
   const loadFrom = (c, { walkin = false, form } = {}) =>
-    commit(() => ({ loaded: c, walkin, form: form || formFrom(c), base: baseFrom(c), remote: {} }));
+    commit(() => ({ loaded: c, walkin, chosen: false, form: form || formFrom(c), base: baseFrom(c), remote: {} }));
   /** Leerzustand */
   const reset = () => {
     setDateBad(false);
@@ -71,7 +78,7 @@ export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, o
   /** für den geparkten Entwurf (§1.2 s.cust) */
   const snapshot = () => {
     const s = ref.current;
-    return { form: s.form, base: s.base, isNew: isNewOf(s.form, !!s.loaded), loadedId: s.loaded?.id ?? null, walkin: s.walkin };
+    return { form: s.form, base: s.base, isNew: isNewOf(s.form, !!s.loaded), loadedId: s.loaded?.id ?? null, walkin: s.walkin, chosen: !!s.chosen };
   };
   /**
    * Fortsetzen (§7.2): Kunde frisch vom Server (fresh, oder null für Neukunde) + die geparkten Bandeingaben. Die Live-Regel
@@ -79,7 +86,8 @@ export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, o
    */
   const restore = (cust, fresh) => {
     if (!cust) return;
-    if (!fresh) return commit(() => ({ ...blank(), form: { ...blank().form, ...cust.form } }));
+    // ältere Entwürfe ohne chosen: ein geparkter Neukunde galt als erfasst
+    if (!fresh) return commit(() => ({ ...blank(), chosen: !!(cust.chosen ?? cust.isNew), form: { ...blank().form, ...cust.form } }));
     const parked = { loaded: fresh, walkin: !!cust.walkin, form: { ...formFrom(fresh), ...cust.form }, base: { ...baseFrom(fresh), ...cust.base }, remote: {} };
     const ch = changedFields(parked.form, parked.base, personRef.current);
     const m = liveMerge(parked, fresh, ch);
@@ -240,11 +248,13 @@ export function useDeskCustomer({ person = null, pickCustomer, setPersonPatch, o
     sRef: ref,
     changed,
     isNew,
+    newMode,
     busy,
     dateBad,
     setDateBad,
     setField,
     setForm,
+    markNew,
     loadFrom,
     reset,
     snapshot,

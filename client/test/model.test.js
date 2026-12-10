@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newPerson, personFromCustomer, cardText, isPlaceholder, isSelfName, mergeCustomer, mergeDraftPersons, hasMeasures, dinOf, oddOf,
-  ageOf, poleLength, dayLabel, firstReturn, readPrice, blankRental, personsFromReservation, lastVisitPersons, takeLastVisitPersons,
+  ageOf, poleLength, dayLabel, firstReturn, readPrice, blankRental, personsFromReservation, lastVisitPersons, takeLastVisitPersons, lastVisitOffer,
   hasArticle, applyArticle, articleTarget, moveItem, withoutWanted, withoutReservation, depositAmountPatch, nextDraftId
 } from '../src/lib/rental/model.js';
 import { toInput } from '../src/lib/format.js';
@@ -193,6 +193,25 @@ test('lastVisitPersons / takeLastVisitPersons: ohne Kunde, nur mit Artikeln; > 3
   assert.equal(alt.persons[1].height_cm, undefined);
   assert.equal(alt.persons[1].birth_year, 2016);
   assert.deepEqual(takeLastVisitPersons(jung.persons, { persons: lv, old: false }), {});
+});
+
+test('lastVisitOffer: Knopf „Mitfahrer übernehmen“ nur mit Kunde, ohne Reservierung/Laufkunde, ≤ 1 Person, solange Namen fehlen', () => {
+  const lv = { cid: kunde.id, date: new Date(2026, 0, 3), old: true, persons: [{ name: 'Lena' }, { name: 'Tom' }, { name: 'Person 3' }] };
+  const s = { customer: kunde, persons: [personFromCustomer(kunde)], reservation: null, walkin: false };
+  const o = lastVisitOffer(s, lv);
+  assert.equal(o.names, 'Lena, Tom, 1 weitere Person');
+  assert.match(o.title, /03\.01\.2026/);
+  assert.match(o.title, /Maße bitte neu fragen/);
+  assert.doesNotMatch(lastVisitOffer(s, { ...lv, old: false }).title, /neu fragen/);
+  assert.equal(lastVisitOffer({ ...s, customer: null }, lv), null);
+  assert.equal(lastVisitOffer({ ...s, walkin: true }, lv), null);
+  assert.equal(lastVisitOffer({ ...s, reservation: { id: 1 } }, lv), null);
+  assert.equal(lastVisitOffer({ ...s, persons: [...s.persons, newPerson({ name: 'X' })] }, lv), null);
+  assert.equal(lastVisitOffer(s, { ...lv, cid: kunde.id + 1 }), null);
+  assert.equal(lastVisitOffer(s, null), null);
+  // nur Namen, die noch fehlen
+  assert.equal(lastVisitOffer({ ...s, persons: [newPerson({ name: 'Lena' })] }, lv).names, 'Tom, 1 weitere Person');
+  assert.equal(lastVisitOffer({ ...s, persons: [] }, { ...lv, persons: [] }), null);
 });
 
 test('applyArticle: Platzhalter-Person, Klemmen, Reservierungsplatz, Doppelt-Prüfung', () => {

@@ -40,7 +40,11 @@ export function useScanRouting({ scanRef, rowSelector = ROW }) {
  * Scanner-Enter löste den Knopf noch einmal aus (Tage + → ein Tag mehr). Ein druckbares Zeichen holt deshalb den Fokus ins
  * Scanfeld – der Browser schreibt es dann schon dort hinein, ebenso die folgenden Zeichen und das Enter. Leertaste, Enter,
  * Pfeile und Entf allein bleiben, wo sie sind (Schalter, Knöpfe, Artikelzeile: Enter = Preis, Entf = entfernen).
- * In einer Auswahlliste (Art der Kaution, Scan-Ziel) erkennt die Scanner-Prüfung den Scan am Enter → onScan(code).
+ * In einer Auswahlliste (Staat, Art der Kaution, Können, Scan-Ziel) erkennt die Scanner-Prüfung den Scan am Enter → onScan(code).
+ * Enter ohne Scan in einer Auswahl → Scanfeld (wie jedes Bandfeld, SPEC §10): sonst öffnete Enter die native Liste, und
+ * die schluckt den nächsten Scan still (die Seite bekommt bei offener Liste keine Tasten). Eine Ziffer holt den Fokus gleich
+ * ins Scanfeld (langsamer Scanner) – keine Option beginnt mit einer Ziffer, die Buchstaben-Schnellwahl bleibt.
+ * Die Liste öffnet weiter mit Leertaste, Alt+↓ oder Maus.
  * enabled: nur solange die Maske scannt (Theke: Verleih offen); onType: bevor der Fokus wechselt (z. B. Popover schließen).
  */
 export function useScanCapture({ scanRef, enabled, onScan, onType, focusScan }) {
@@ -60,6 +64,17 @@ export function useScanCapture({ scanRef, enabled, onScan, onType, focusScan }) 
           e.stopPropagation();
           latest.current.onScan(hit.code);
           latest.current.focusScan?.();
+          return;
+        }
+        if (a.closest('.popover')) return;
+        if (e.key === 'Enter' && !e.shiftKey) {
+          // übernehmen und zurück ins Scanfeld – ohne preventDefault öffnete Chromium die Liste
+          e.preventDefault();
+          e.stopPropagation();
+          latest.current.focusScan?.();
+        } else if (/^\d$/.test(e.key)) {
+          latest.current.onType?.();
+          scanRef.current.focus();
         }
         return;
       }

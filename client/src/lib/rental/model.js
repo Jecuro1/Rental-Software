@@ -271,6 +271,25 @@ export function takeLastVisitPersons(persons, lv) {
   return add.length ? { persons: [...persons, ...add], active: persons.length } : {};
 }
 
+/**
+ * Knopf „Mitfahrer übernehmen (Lena, Tom)“ (SPEC §2.4, wie früher NR „Letztes Mal … dabei“): nur mit Kunde (kein
+ * Laufkunde), ohne Reservierung, bei höchstens einer Person und solange noch Namen fehlen. s: Entwurf, lv: lastVisit
+ * ({ cid, date, persons, old }). Ergebnis { names, title } oder null. Platzhalter „Person n“ heißen „1 weitere Person“.
+ */
+export function lastVisitOffer(s, lv) {
+  const { customer, walkin, reservation, persons = [] } = s || {};
+  if (!customer || walkin || reservation || persons.length > 1 || !lv || lv.cid !== customer.id) return null;
+  if (!takeLastVisitPersons(persons, lv).persons) return null;
+  const have = new Set(persons.map((p) => String(p.name || '').trim().toLowerCase()));
+  const missing = lv.persons.filter((p) => !have.has(String(p.name).trim().toLowerCase()));
+  const named = missing.filter((p) => !/^Person \d+$/.test(p.name.trim())).map((p) => p.name.trim());
+  const rest = missing.length - named.length;
+  const names = [...named, ...(rest ? [rest === 1 ? '1 weitere Person' : `${rest} weitere Personen`] : [])].join(', ');
+  const when = lv.date instanceof Date && !Number.isNaN(lv.date.getTime()) ? ` (${lv.date.toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric' })})` : '';
+  const what = lv.old ? 'Name, Jahrgang und Fahrkönnen – Maße bitte neu fragen (älter als 30 Tage)' : 'Name, Jahrgang, Maße und Fahrkönnen';
+  return { names, title: `Mitfahrer vom letzten Verleih${when} übernehmen: ${names} · ${what}` };
+}
+
 /** ist der Artikel (gleiche Id) schon im Entwurf? – Doppelscan */
 export const hasArticle = (state, id) => state.persons.some((p) => p.items.some((i) => i.id === id));
 

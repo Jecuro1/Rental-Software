@@ -297,7 +297,8 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
   const resDue = !!resHint && !reservation && new Date(resHint.r.start_at.replace(' ', 'T')) <= new Date() && items.some((it) => resHint.cats?.includes(it.category_id));
   const openWanted = persons.reduce((n, p) => n + p.wanted.length, 0);
   // Hauptbildschirm: Neukunde im Band (s.cust, SPEC §1.2) – auch ohne Artikel ein Vorgang, der „In Arbeit“ liegen kann
-  const custDirty = !!s.cust && ((!!s.cust.isNew && String(s.cust.form?.last_name ?? '').trim() !== '') || (s.cust.changed?.length || 0) > 0);
+  // (newMode: ein reiner Suchbegriff im Nachnamen ist noch kein Neukunde, §1.3 – ältere Entwürfe ohne newMode: isNew)
+  const custDirty = !!s.cust && ((!!(s.cust.newMode ?? s.cust.isNew) && String(s.cust.form?.last_name ?? '').trim() !== '') || (s.cust.changed?.length || 0) > 0);
   const dirty = !!customer || items.length > 0 || custDirty;
   const renting = !!customer || persons.length > 0 || !!reservation;
   // gleiche Prüfung wie der Server (Rückgabe nicht vor Ausgabe) – hier nur sichtbar gemacht, statt erst beim Abschließen zu scheitern

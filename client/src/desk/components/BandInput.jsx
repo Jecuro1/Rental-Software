@@ -90,8 +90,9 @@ function sureOf(list, term) {
  * onPick(kunde) lädt den Kunden; onCreate(eingabe) → Neukunde-Modus (Eingabe auf Vor-/Nachname/Telefon verteilt);
  * onScan(code) → Scanner-Eingabe (Feld behält den Wert davor). ↑/↓ wählen, Enter = gewählte Zeile, ohne Wahl nur ein
  * eindeutiger Treffer (sonst bleibt die Liste offen), ohne Treffer → Neukunde. Esc schließt die Liste, zweites Esc → Scanfeld.
+ * onLeave(blurEvent): Feld verlassen (die Seite entscheidet, ob das ohne Wahl den Neukunde-Modus startet).
  */
-export function LastNameCombo({ id, value, onChange, onPick, onCreate, onScan, focusScan, changed, remote, className = '', placeholder }) {
+export function LastNameCombo({ id, value, onChange, onPick, onCreate, onLeave, onScan, focusScan, changed, remote, className = '', placeholder }) {
   const toast = useToast();
   const lid = useId();
   const [open, setOpen] = useState(false);
@@ -202,7 +203,10 @@ export function LastNameCombo({ id, value, onChange, onPick, onCreate, onScan, f
           setSel(-1);
         }}
         onKeyDown={onKeyDown}
-        onBlur={() => setOpen(false)}
+        onBlur={(e) => {
+          setOpen(false);
+          onLeave?.(e);
+        }}
       />
       {showing && (
         <ul className="dk-cdrop" role="listbox" id={`${lid}-list`} aria-label="Kunden">

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BAND_FIELDS, formFrom, baseFrom, changedFields, isNewOf, putBody, conflicts, conflictLine, afterSave, liveMerge, takeTheirs, createBody, dupQueries,
+  BAND_FIELDS, formFrom, baseFrom, changedFields, isNewOf, newModeOf, putBody, conflicts, conflictLine, afterSave, liveMerge, takeTheirs, createBody, dupQueries,
   dupMatches, mergeIntoExisting, saveProblem, emailOdd, personPull, bandSnapshot
 } from '../src/desk/customer.js';
 import { nameKey, dirtyReasons, personFromRental, rowFlags, newPerson, personFromCustomer } from '../src/lib/rental/model.js';
@@ -27,6 +27,20 @@ test('geänderte Felder: Band gegen Stand, Maße der Kundenperson nur wenn nicht
   assert.deepEqual(changedFields(form, base, { ...p, weight_kg: '80,0' }), []); // gleiche Zahl
   assert.deepEqual(changedFields(form, base, null), []);
   assert.equal(BAND_FIELDS.length, 12);
+});
+
+test('Neukunde erfasst (§1.3): ein Suchbegriff im Nachnamen allein ist kein Neukunde – erst ein weiteres Feld oder die Wahl', () => {
+  const nur = { ...formFrom({ country: 'AT' }), last_name: 'Mü' };
+  assert.equal(isNewOf(nur, false), true); // anlegbar (Strg+S, F9) bleibt er
+  assert.equal(newModeOf(nur, false, false), false);
+  assert.equal(newModeOf(nur, false, true), true); // „als neuen Kunden erfassen“ / Suche ohne Wahl verlassen
+  assert.equal(newModeOf({ ...nur, first_name: 'Max' }, false, false), true);
+  assert.equal(newModeOf({ ...nur, country: 'DE' }, false, false), false); // Staat zählt nicht
+  assert.equal(newModeOf(nur, true, true), false); // geladener Kunde
+  assert.equal(newModeOf(formFrom({ country: 'AT' }), false, true), false); // gewählt, aber noch nichts eingetragen
+  // für „Vorgang offen“ gilt newMode: nur Suchbegriff → nicht dirty, mit Wahl → „neuer Kunde erfasst“
+  assert.deepEqual(dirtyReasons({ persons: [] }, { isNew: newModeOf(nur, false, false), form: nur }), []);
+  assert.deepEqual(dirtyReasons({ persons: [] }, { isNew: newModeOf(nur, false, true), form: nur }).map((r) => r.key), ['newCustomer']);
 });
 
 test('Neukunde-Modus, Prüfung vor dem Speichern, E-Mail-Warnung', () => {
@@ -181,6 +195,7 @@ test('personPull: Name und Jahrgang der Kundenperson ziehen mit, von Hand Geänd
 
 test('bandSnapshot: Form für s.cust', () => {
   const snap = bandSnapshot({ form: { last_name: 'Neu' }, base: {}, isNew: true, loaded: null, changed: [] });
-  assert.deepEqual(snap, { form: { last_name: 'Neu' }, base: {}, isNew: true, loadedId: null, walkin: false, changed: [] });
+  assert.deepEqual(snap, { form: { last_name: 'Neu' }, base: {}, isNew: true, loadedId: null, walkin: false, changed: [], chosen: false, newMode: false });
+  assert.equal(bandSnapshot({ form: { last_name: 'Neu' }, base: {}, isNew: true, chosen: true, newMode: true }).newMode, true);
   assert.equal(bandSnapshot({ form: {}, base: {}, loaded: { id: 7 }, changed: ['hotel'] }).loadedId, 7);
 });

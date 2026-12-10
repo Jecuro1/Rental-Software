@@ -186,10 +186,14 @@ export default function Desk() {
   });
   const custRef = useRef(cust);
   custRef.current = cust;
-  /** Band-Angaben für dirtyReasons (§1.2: Kunden-Änderungen, Neukunde mit Nachname) */
+  /**
+   * Band-Angaben für dirtyReasons (§1.2: Kunden-Änderungen, Neukunde mit Nachname). isNew = Neukunde erfasst (§1.3): ein
+   * reiner Suchbegriff im Nachnamen macht den Vorgang nicht „offen“ – Kundenkarte, Artikel des Besitzers (Fall b), Schließen
+   * und Parken verwerfen ihn still; angelegt werden kann er trotzdem (newOk, Strg+S, F9).
+   */
   const custInfo = () => {
     const C = custRef.current;
-    return { changed: C.changedOf(), isNew: C.isNew, form: C.sRef.current.form };
+    return { changed: C.changedOf(), isNew: C.newMode, form: C.sRef.current.form };
   };
   // Neukunde mit Nachname zählt wie ein Kunde (wird beim Kassieren angelegt, §6.3 Schritt 2)
   const newOk = !customer && cust.isNew && String(cust.form.last_name || '').trim() !== '';
@@ -248,7 +252,7 @@ export default function Desk() {
     if (snap.loadedId && snap.loadedId !== dRef.current.sRef.current.customer?.id) return;
     dRef.current.set({ cust: empty ? undefined : snap });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cust.form, cust.base, cust.isNew, cust.loaded, changedKey]);
+  }, [cust.form, cust.base, cust.isNew, cust.newMode, cust.chosen, cust.loaded, changedKey]);
 
   /* ---------------- Offene Geräte des Kunden (§5.1) ---------------- */
   // fremde Verträge, die beim Wechsel zu ihrem Kunden in dessen Vorgang übergehen (§4.4 Punkt 1)
@@ -349,6 +353,7 @@ export default function Desk() {
   const fillNew = (text) => {
     const init = newCustomerFrom(text);
     custRef.current.setForm({ first_name: init.first_name, last_name: init.last_name, phone: init.phone });
+    custRef.current.markNew();
     focusField(init.last_name ? 'first_name' : 'last_name');
   };
   /** „Kunde speichern“ / „Kunde anlegen“ / Strg+S */
@@ -1682,7 +1687,7 @@ export default function Desk() {
     Tauschen: tauschen,
     Schaden: schaden,
     Parken: d.renting || d.dirty ? { on: true, fn: () => { d.park(); toIdle(); } } : { on: false, reason: 'Nichts zu parken' },
-    Verwerfen: d.dirty || cust.isNew ? { on: true, fn: discardFlow } : { on: false, reason: 'Nichts zu verwerfen' },
+    Verwerfen: d.dirty || cust.newMode ? { on: true, fn: discardFlow } : { on: false, reason: 'Nichts zu verwerfen' },
     Hilfe: { on: true, fn: () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true })) }
   };
   const tiles = {
@@ -1831,6 +1836,7 @@ export default function Desk() {
                 await switchCustomer(full, { fromBand: true });
               },
               create: fillNew,
+              markNew: () => custRef.current.markNew(),
               save: saveBand
             }}
             idle={idle}

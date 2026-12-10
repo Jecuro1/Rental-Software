@@ -59,6 +59,15 @@ export function changedFields(form, base, person) {
 /** Neukunde-Modus: kein Kunde geladen, aber mindestens ein Bandfeld befüllt */
 export const isNewOf = (form, loaded) => !loaded && BAND_FIELDS.some((k) => k !== 'country' && norm(form?.[k]) !== '');
 
+/**
+ * Neukunde „erfasst“ (§1.3): nicht schon beim Suchbegriff im Nachnamen, sondern erst, wenn ein weiteres Bandfeld befüllt ist
+ * oder der Neukunde gewählt wurde (chosen: „… als neuen Kunden erfassen“, Enter ohne Treffer, Werkzeug „Neuer Kunde“,
+ * Nachname-Suche ohne Wahl in ein anderes Bandfeld verlassen). Nur dann zählt er für „Vorgang offen“ (Rückfragen, Parken)
+ * und zeigt „neu“. Anlegen (Strg+S, F9) geht schon ab dem Nachnamen (isNewOf).
+ */
+export const newModeOf = (form, loaded, chosen) =>
+  isNewOf(form, loaded) && (!!chosen || BAND_FIELDS.some((k) => k !== 'country' && k !== 'last_name' && norm(form?.[k]) !== ''));
+
 /** Wert, der für Feld k gesendet wird (Bandfeld aus form, Maß aus der Kundenperson) */
 const sendVal = (k, form, person) => (MEASURE_FIELDS.includes(k) ? measureVal(k, person?.[k]) : norm(form?.[k]));
 
@@ -231,12 +240,17 @@ export function personPull(prev, next, person) {
   return Object.keys(patch).length ? patch : null;
 }
 
-/** Stand des Bands für den geparkten Entwurf (§1.2 s.cust) – gleiche Form wie useDeskCustomer.snapshot, dazu changed */
-export const bandSnapshot = ({ form, base, isNew, loaded, walkin, changed }) => ({
+/**
+ * Stand des Bands für den geparkten Entwurf (§1.2 s.cust) – gleiche Form wie useDeskCustomer.snapshot, dazu changed;
+ * chosen/newMode: Neukunde gewählt bzw. erfasst (newModeOf) – ein reiner Suchbegriff macht den Entwurf nicht „offen“.
+ */
+export const bandSnapshot = ({ form, base, isNew, loaded, walkin, changed, chosen, newMode }) => ({
   form,
   base,
   isNew: !!isNew,
   loadedId: loaded?.id ?? null,
   walkin: !!walkin,
-  changed: changed || []
+  changed: changed || [],
+  chosen: !!chosen,
+  newMode: !!newMode
 });

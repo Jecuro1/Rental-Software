@@ -8,9 +8,9 @@
  * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen.
  */
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink, UserPlus } from 'lucide-react';
 import { fmtMoney, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
-import { dinOf, oddOf, ageOf, poleLength, dayLabel, firstName, personInitials, chipLayout } from '../../lib/rental/model.js';
+import { dinOf, oddOf, ageOf, poleLength, dayLabel, firstName, personInitials, chipLayout, lastVisitOffer } from '../../lib/rental/model.js';
 import { MoneyInput, PercentInput, Popover, useScanGuard } from '../../components/ui.jsx';
 import { useMedia } from '../../lib/hooks.js';
 import { COUNTRIES } from '../../components/CustomerModal.jsx';
@@ -57,6 +57,7 @@ function Row({ label, htmlFor, children, wide, className = '' }) {
  *   setField(k, v)  Bandfeld ändern (zieht Name/Jahrgang der Kundenperson mit)
  *   pick(kunde)     Treffer der Nachname-Suche laden
  *   create(text)    „„Eingabe“ als neuen Kunden erfassen“
+ *   markNew()       Nachname-Suche ohne Wahl in ein anderes Bandfeld verlassen → Neukunde-Modus (§1.3)
  *   save()          „Kunde speichern“ / „Kunde anlegen“ (wie Strg+S)
  */
 export default function FormBand({ d, cust, band, idle, priceList, settings, onScanCode, onCloseCustomer, onWalkin, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
@@ -96,12 +97,14 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
   const saveTitle = cust.busy ? 'Wird gespeichert …' : !canSave ? 'Keine Änderungen' : c ? `${cust.changedText()} speichern (Strg+S)` : 'Neuen Kunden anlegen (Strg+S)';
   const st = (k) => bandState({ changed: cust.changed.includes(k), remote: cust.remote?.[k] });
   const geb = st('birth_date');
+  // S: „Geb.“ steht nicht neben dem Feld (Platz für die Mobilnummer) – Platzhalter und title nennen es
+  const narrow = useMedia('(max-width: 1600px)');
   return (
     <section className="dk-grp" aria-label="Kunde">
       <header className="dk-gh">
         <span className="dk-gh-t">Kunde</span>
         {blocked ? <span className="dk-tag danger" title="Kunde ist gesperrt – kein neuer Verleih">gesperrt</span> : null}
-        {!c && cust.isNew ? <span className="dk-tag acc" title="Neuer Kunde – wird mit „Kunde anlegen“ (Strg+S) oder beim Kassieren angelegt">neu</span> : null}
+        {!c && cust.newMode ? <span className="dk-tag acc" title="Neuer Kunde – wird mit „Kunde anlegen“ (Strg+S) oder beim Kassieren angelegt">neu</span> : null}
         {c && cust.walkin ? <span className="dk-tag acc" title="Laufkunde – Kundendaten werden nicht gespeichert, Zahlung sofort (Karte oder Bar)">Laufkunde</span> : null}
         {cust.dateBad ? <span className="dk-tag warn" title={DATE_HINT}>Datum prüfen</span> : null}
         {notes ? (
@@ -143,7 +146,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
               id="dk-code"
               className="dk-in grow"
               aria-label="Kunden-Code"
-              placeholder={cust.isNew ? 'neu' : 'K-…'}
+              placeholder={cust.newMode ? 'neu' : 'K-…'}
               autoComplete="off"
               spellCheck={false}
               onKeyDown={(e) => {
@@ -159,7 +162,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
                 if (v) onScanCode(v);
                 else focusScan();
               }}
-              title={cust.isNew ? 'Neuer Kunde – die Kundennummer vergibt das Anlegen' : 'Kundennummer eingeben oder Karte scannen – Enter lädt den Kunden'}
+              title={cust.newMode ? 'Neuer Kunde – die Kundennummer vergibt das Anlegen' : 'Kundennummer eingeben oder Karte scannen – Enter lädt den Kunden'}
             />
           )}
         </Row>
@@ -173,6 +176,11 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
               onChange={(v) => band.setField('last_name', v)}
               onPick={band.pick}
               onCreate={band.create}
+              onLeave={(e) => {
+                // §1.3: ohne Wahl in ein anderes Bandfeld weiter → Neukunde (ein reiner Suchbegriff ist noch keiner)
+                const to = e.relatedTarget;
+                if (String(f.last_name || '').trim().length >= 2 && to?.matches?.('input, select, textarea') && to.closest('.dk-form')) band.markNew?.();
+              }}
               onScan={onScanCode}
               focusScan={focusScan}
               changed={false}
@@ -184,7 +192,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
         <Row label="Adresse" htmlFor="dk-street">
           <BandInput id="dk-street" label="Adresse" className="grow" {...fld('street')} />
         </Row>
-        <Row label="PLZ / Ort" htmlFor="dk-zip">
+        <Row label={<><span className="dk-s-hide">PLZ / Ort</span><span className="dk-s-only">PLZ/Ort</span></>} htmlFor="dk-zip">
           <BandInput id="dk-zip" label="PLZ" className="w-zip" {...fld('zip')} />
           <BandInput label="Ort" className="grow" {...fld('city')} />
           <select
@@ -206,6 +214,7 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
           <DateField
             className={`dk-in w-date dk-geb ${geb.cls}`}
             aria-label="Geb.Dat."
+            {...(narrow && { placeholder: 'Geb.Dat.', ...(!cust.dateBad && { title: 'Geburtsdatum (TT.MM.JJJJ)' }) })}
             value={f.birth_date || ''}
             disabled={cust.walkin}
             onChange={(iso) => band.setField('birth_date', iso)}
@@ -231,7 +240,6 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
   const { deposit } = d.s;
   const { depositSuggestion, depositNoType } = d.totals;
   const sugg = !deposit.amount && depositSuggestion > 0;
-  const suggTxt = fmtNum(depositSuggestion).replace(/,00$/, '');
   const hasCust = !!cust.loaded || cust.isNew || !!d.s.customer;
   const idOdd = deposit.type === 'ausweis' && hasCust && !String(f.id_document || '').trim();
   const notes = String(f.notes || '');
@@ -259,15 +267,17 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
           </select>
           <span className="dk-dep-amt grow">
             {/* Scanner im Feld: Wert bleibt, der Code geht wie im Scanfeld an den Scan-Router (SPEC §4.10) */}
-            <MoneyInput value={deposit.amount} placeholder={sugg ? suggTxt : '0,00'} ariaLabel="Kaution Betrag" className="dk-money" inputClassName={sugg ? 'has-offer' : ''}
+            <MoneyInput value={deposit.amount} placeholder={sugg ? '' : '0,00'} ariaLabel="Kaution Betrag" className="dk-money"
               onChange={d.setDepositAmount} onScan={(code) => { onScanCode(code); focusScan(); }}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
-            {/* Kautionsvorschlag als Angebot im Feld (DESIGN §1.4 G2 Zeile 3): Betrag als Platzhalter in Akzentfarbe + Übernehmen-Knopf rechts,
-                nur solange kein Betrag steht; das Feld selbst bleibt anklickbar für einen eigenen Betrag */}
+            {/* Kautionsvorschlag (SPEC §1.5, DESIGN §1.4 G2 Zeile 3): Knopf „Vorschlag € X“ im leeren Betragsfeld – das Feld selbst
+                bleibt leer („0,00“ erst ohne Vorschlag), sein € bleibt stehen, ein Klick links daneben tippt einen eigenen Betrag.
+                L: „Vorschlag“ über dem Betrag; S: „+ 180,00“ (das Wort steht in title und aria-label) */}
             {sugg && (
-              <button type="button" className="dk-sugg" aria-label={`Vorschlag ${fmtMoney(depositSuggestion)}`} title={`Kautionsvorschlag ${fmtMoney(depositSuggestion)} übernehmen – Summe der Kautionen der gewählten Kategorien, Art „Bar“ wird vorbelegt`}
+              <button type="button" className="dk-sugg" aria-label={`Vorschlag ${fmtMoney(depositSuggestion)}`} title={`Vorschlag ${fmtMoney(depositSuggestion)} übernehmen – Summe der Kautionen der gewählten Kategorien, Art „Bar“ wird vorbelegt`}
                 onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }}>
-                <Undo2 size={13} aria-hidden="true" />
+                <span className="dk-s-hide dk-sugg-l"><small>Vorschlag</small><b>{fmtMoney(depositSuggestion)}</b></span>
+                <span className="dk-s-only dk-sugg-s">+{fmtNum(depositSuggestion)}</span>
               </button>
             )}
           </span>
@@ -361,6 +371,8 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
   const lay = chipLayout(n, i, chipDims(persons, narrow ? CHIPS.S : CHIPS.L));
   const who = (x, k) => x.name || `Person ${k + 1}`;
   const chipTitle = (x, k) => `${who(x, k)}${x.birth_year ? ` · Jg. ${x.birth_year}` : ''} · ${x.items.length === 1 ? '1 neue Position' : `${x.items.length} neue Positionen`}`;
+  // Mitfahrer vom letzten Mal (SPEC §2.4): Angebot in der Chip-Reihe
+  const lv = lastVisitOffer(d.s, d.lastVisit);
 
   return (
     <section className="dk-grp dk-group" role="group" aria-label="Gruppe">
@@ -389,8 +401,10 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
           <div className="dk-chips">
             <button type="button" className="dk-ib sm" aria-label="Vorherige Person" title={i > 0 ? 'Vorherige Person (Strg+↑)' : 'Erste Person'} aria-disabled={i <= 0 || undefined} onClick={() => i > 0 && go(i - 1)}><ChevronLeft size={15} /></button>
             <div className="dk-chiprow">
-              {n ? lay.chips.map(({ idx: k, named }) => {
+              {n ? lay.chips.map(({ idx: k, named: wide }) => {
                 const x = persons[k];
+                // mit dem Mitfahrer-Angebot nur das Kürzel – das Angebot braucht den Platz für die Namen
+                const named = wide && !lv;
                 return (
                   <button key={x.key} type="button" className={`dk-chip ${named ? '' : 'ini'}`} aria-pressed={k === i} onClick={() => go(k)} title={chipTitle(x, k)}>
                     <span className="dk-ini" aria-hidden="true">{inis[k]}</span>
@@ -418,6 +432,17 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
                     </button>
                   ))}
                 </Popover>
+              </span>
+            ) : null}
+            {lv ? (
+              <span className="dk-lv">
+                <button type="button" className="dk-lv-take" tabIndex={-1} aria-label={`Mitfahrer übernehmen (${lv.names})`} title={lv.title} onClick={d.takeLastVisit}>
+                  <UserPlus size={13} aria-hidden="true" />
+                  <span className="dk-lv-t"><span className="dk-s-hide">Mitfahrer: </span>{lv.names}</span>
+                </button>
+                <button type="button" className="dk-lv-x" tabIndex={-1} aria-label="Nicht übernehmen" title="Mitfahrer vom letzten Mal nicht übernehmen" onClick={() => { d.setLastVisit(null); focusScan(); }}>
+                  <X size={12} aria-hidden="true" />
+                </button>
               </span>
             ) : null}
             <button type="button" className="dk-ib sm" aria-label="Nächste Person" title={i < n - 1 ? 'Nächste Person (Strg+↓)' : 'Letzte Person'} aria-disabled={i >= n - 1 || undefined} onClick={() => i < n - 1 && go(i + 1)}><ChevronRight size={15} /></button>

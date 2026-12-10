@@ -2043,17 +2043,39 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk .dk-pct > i { right: 8px; font-size: var(--dk-fs-xs); }
 .dk .dk-pct.is-warn .input { box-shadow: 0 0 0 1.5px var(--warn); }
 
-/* Kaution Betrag: Vorschlag als Angebot (Platzhalter in Akzentfarbe) + Übernehmen-Knopf rechts im Feld */
+/* Kaution Betrag: Knopf „Vorschlag € X“ rechts im leeren Feld (SPEC §1.5) – das Feld bleibt leer, sein € bleibt sichtbar */
 .dk-dep-amt { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
 .dk-dep-amt > .dk-money { flex: 1 1 0; }
-.dk .dk-dep-amt .input.has-offer { padding-right: 30px; }
-.dk-dep-amt .input.has-offer::placeholder { color: var(--accent-ink); opacity: 0.75; }
 .dk-sugg {
-  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-grid; place-items: center;
-  width: 22px; height: calc(var(--dk-fh) - 10px); padding: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
+  position: absolute; right: 3px; top: 3px; bottom: 3px; z-index: 2; display: inline-flex; align-items: center; justify-content: flex-end;
+  max-width: calc(100% - 21px); padding: 0 6px; overflow: hidden; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
 }
+.dk-sugg-l { display: grid; justify-items: end; line-height: 1.08; }
+.dk-sugg-l small { font-size: 10px; font-weight: 600; }
+.dk-sugg-l b { font-size: 12.5px; font-weight: 700; }
 .dk-sugg:hover { background: var(--accent-fill); color: var(--on-accent); }
 .dk-sugg:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
+/* eigener Betrag: Klick links ins Feld (beim €) oder Tab aus „Kaution Art“ – solange das Feld den Fokus hat, tritt der Vorschlag zurück */
+.dk-dep-amt:has(input:focus) .dk-sugg { display: none; }
+/* Mitfahrer vom letzten Mal (SPEC §2.4): Angebot in der Chip-Reihe, nur bei höchstens einer Person */
+.dk-lv {
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; height: var(--dk-fh); margin-left: 2px;
+  border-radius: calc(var(--dk-fh) / 2); background: var(--accent-soft); color: var(--accent-ink);
+}
+.dk-lv-take {
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 2px 0 9px;
+  border-radius: inherit; background: transparent; color: inherit; font-size: var(--dk-fs-s); font-weight: 600; white-space: nowrap;
+}
+.dk-lv-take svg { flex: none; }
+.dk-lv-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dk-lv-take:hover .dk-lv-t { text-decoration: underline; }
+.dk-lv-x {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 3px; border-radius: 50%;
+  background: transparent; color: inherit;
+}
+.dk-lv-x:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.dk-lv-take:focus-visible, .dk-lv-x:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
 /* Gruppe (G3): Kopf „Person n von m“ + Entfernen/Hinzufügen, Chip-Reihe ‹ Chips +n › (DESIGN §2.15) */
 .dk-gh .dk-gh-del { width: 24px; height: 24px; }
 .dk-gh .dk-gh-del:hover:not([aria-disabled='true']) { background: var(--danger-soft); color: var(--danger); }
@@ -2750,22 +2772,32 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 @media (max-width: 1600px) {
   .dk { --dk-tiles-w: 394px; }
   .dk-form { grid-template-columns: 1.15fr 1fr 1.05fr 1fr; }
-  .dk-grp:nth-child(1) { --dk-lab: 56px; }
+  /* Kunde: „PLZ/Ort“ kurz, Beschriftung enger am Feld – jeder Pixel geht an Mobil und Geb.Dat. */
+  .dk-grp:nth-child(1) { --dk-lab: 50px; }
+  .dk-grp:nth-child(1) .dk-r { gap: 4px; }
   .dk-grp:nth-child(2) { --dk-lab: 50px; }
   .dk-grp:nth-child(3) { --dk-lab: 46px; }
   .dk-grp:nth-child(4) { --dk-lab: 60px; }
   .dk-qd { width: 28px; }
   .dk-in.w-days { flex-basis: 32px; width: 32px; }
-  /* Kunde: Geburtsdatum nur bei L (Kundenakte zeigt es immer) */
-  .dk-geb { display: none; }
-  /* Reservierungsliste gibt es bei S nur über die Kachel „Reservierungen“ – die Nummer bleibt ungekürzt */
-  .dk-res-list { display: none; }
+  /* Kunde: Mobil und Geb.Dat. nebeneinander (G11: nicht ausblenden). Das Datum kompakt, „Geb.“ steht als Platzhalter und
+     im title; die Mobilnummer behält den Rest der Zeile */
+  .dk-u.dk-geb { display: none; }
+  .dk-in.w-date { flex-basis: 66px; width: 66px; padding: 0 2px; font-size: 12px; text-align: center; font-variant-numeric: normal; }
+  .dk-in.w-date::placeholder { font-size: 11.5px; }
+  .dk-r:has(.w-date) .dk-fx { gap: 3px; }
+  .dk-r:has(.w-date) .dk-in[aria-label='Mobil'] { padding: 0 2px; font-size: 12.5px; }
+  /* Reservierung: Nummer, Übernehmen und Liste in einer Zeile – schmalere Knöpfe, damit „R-2026-000001“ ganz passt */
+  .dk-r-res .dk-fx { gap: 3px; }
+  .dk-r-res .dk-ib { width: 24px; }
+  .dk-r-res .dk-in { padding: 0 5px; font-size: 13px; }
   /* Staat: nur der Ländercode mit kleinem Pfeil – der Ort bekommt den Platz („München“, „Innsbruck“ ungekürzt) */
   .dk-in.w-cc { flex-basis: 38px; width: 38px; padding: 0 12px 0 6px; background-size: 10px; background-position: right 3px center; }
   select.dk-in.w-cc.is-changed { background-size: auto, 10px; background-position: 0 0, right 3px center; }
-  /* Kautionsvorschlag im schmalen Betragsfeld: ohne „€“, damit der Vorschlag ungekürzt neben dem Knopf steht */
-  .dk-dep-amt:has(.dk-sugg) .money-in > i { visibility: hidden; }
-  .dk .dk-dep-amt .input.has-offer { padding-left: 4px; padding-right: 28px; }
+  /* Kautionsvorschlag im schmalen Betragsfeld: „+ 180,00“ rechts, das € des Feldes rückt an den Rand und bleibt sichtbar */
+  .dk .dk-dep-amt:has(.dk-sugg) .dk-money > i { left: 4px; }
+  .dk-sugg { right: 2px; top: 2px; bottom: 2px; max-width: calc(100% - 15px); padding: 0 4px; }
+  .dk-sugg .dk-sugg-s { display: inline-flex; align-items: center; gap: 1px; font-size: 10.5px; font-weight: 700; }
   .dk-in.w-dep { flex-basis: 74px; width: 74px; padding-left: 6px; }
   /* Auswahlfelder: schmaler Pfeil, damit „AT“, „Ausweis“ und Stufen ungekürzt bleiben */
   select.dk-in { padding-right: 17px; background-position: right 5px center; }

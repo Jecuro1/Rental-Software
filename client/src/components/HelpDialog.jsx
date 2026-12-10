@@ -46,6 +46,7 @@ function DeskHelp({ on }) {
         <K keys={['Strg', '↑', '/', '↓']}>Vorherige / nächste Person</K>
         <K keys={['↑', '/', '↓']}>Leeres Scanfeld: ins Raster bzw. Heute</K>
         <K keys={['Enter']}>Rasterzeile: Aktionen · Feld: übernehmen</K>
+        <K keys={['Leertaste', '/', 'Alt', '↓']}>Auswahlliste öffnen (Enter: zurück ins Scanfeld)</K>
         <K keys={['Entf']}>Neue oder reservierte Zeile entfernen</K>
         <K keys={['Esc']}>Schließt Popover/Modus · leer: wie F12</K>
       </Sec>
