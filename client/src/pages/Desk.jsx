@@ -41,7 +41,7 @@ import { useLateSoonMany } from '../desk/useLateSoonMany.js';
 import { useModalScanBuffer, heldLine, heldTarget } from '../desk/useModalScanBuffer.js';
 import {
   isOpen, openItems, allBack, balanceOf, depositOpen, openIndex, pendingList, pendingSummary, pendingConfirm, leftBehindText, foreignLine, foreignOf,
-  returnLine, mismatchText, foreignReturnText, itemLabel, ownerName
+  returnParts, partsText, articleParts, mismatchText, foreignReturnText, itemLabel, ownerName
 } from '../desk/contracts.js';
 import { hasDeposit, depositType } from '../components/rental/leftOpen.js';
 import DamageBar from '../components/rental/DamageBar.jsx';
@@ -54,7 +54,7 @@ import { useCheckout } from '../desk/useCheckout.js';
 import { useDeskCustomer } from '../desk/useDeskCustomer.js';
 import { personPull, bandSnapshot, FIELD_LABEL } from '../desk/customer.js';
 import DuplicateDialog from '../desk/components/DuplicateDialog.jsx';
-import { NOTHING } from '../desk/checkout.js';
+import { NOTHING, resultParts } from '../desk/checkout.js';
 import DeskToolbar from '../desk/components/DeskToolbar.jsx';
 import FormBand from '../desk/components/FormBand.jsx';
 import QuickTiles from '../desk/components/QuickTiles.jsx';
@@ -66,6 +66,7 @@ import { ReservationListDialog, ReturnListDialog, AnalyseDialog } from '../desk/
 import DiscountPopover from '../desk/components/DiscountPopover.jsx';
 
 const DAY_BUTTONS = [1, 2, 3, 4, 5, 6, 7, 10, 14];
+const UNI_OPTS = { loadBlocked: true };
 const RES_OPEN = ['open', 'confirmed'];
 const RES_STATE = { cancelled: 'storniert', no_show: 'nicht erschienen', picked_up: 'abgeholt' };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -109,7 +110,7 @@ export default function Desk() {
   const [term, setTerm] = useState('');
   const [force, setForce] = useState(false); // Artikel-Code ohne Treffer (404) → als Text suchen
   const [pending, setPending] = useState(0); // Scans in der Warteschlange
-  const [status, setStatus] = useState(null); // Ergebniszeile neben „Scan“: { tone: 'ok'|'bad', text }
+  const [status, setStatus] = useState(null); // Ergebniszeile neben „Scan“: { tone: 'ok'|'bad'|'info', text, parts? }
   const [sel, setSel] = useState(null); // gewählte Rasterzeile (key)
   const [priceEdit, setPriceEdit] = useState(null); // Artikel-ID mit offenem Preisfeld
   const [picker, setPicker] = useState(null); // Ohne Barcode: { idx, cat }
@@ -205,7 +206,12 @@ export default function Desk() {
   const tIdx = Math.min(active, Math.max(0, persons.length - 1));
   const target = persons[tIdx];
 
-  const say = (tone, text) => setStatus({ tone, text, at: Date.now() });
+  /**
+   * Ergebniszeile (§4.1): 'ok' = gebucht/erledigt (✓ grün), 'bad' = Fehler/Warnung, 'info' = nichts gebucht bzw. Anleitung
+   * (neutral, ohne Haken). parts: Teile, von denen nur die Bezeichnung gekürzt werden darf (contracts.js partsText).
+   */
+  const say = (tone, text, parts) => setStatus({ tone, text, parts, at: Date.now() });
+  const sayParts = (tone, parts) => say(tone, partsText(parts), parts);
 
   // Kunde des Entwurfs → Band: neuer Kunde lädt das Band, Leeren/Parken leert es, Fortsetzen legt die geparkten Bandeingaben
   // über den frischen Stand vom Server (§7.2, Konflikte nach der Live-Regel)
@@ -361,7 +367,7 @@ export default function Desk() {
     const C = custRef.current;
     if (C.busy || C.walkin) return;
     if (!C.loaded && !C.isNew) return;
-    if (C.loaded && !C.changedOf().length) return say('ok', 'Keine Änderungen');
+    if (C.loaded && !C.changedOf().length) return say('info', 'Keine Änderungen');
     const r = await C.save();
     if (r?.created) say('ok', `Kunde ${r.customer.customer_no} angelegt`);
     else if (r?.adopted) say('ok', `${customerName(r.customer)} übernommen – Angaben prüfen`);
@@ -413,7 +419,8 @@ export default function Desk() {
   /* ---------------- Suche (R5) über dem Scanfeld ---------------- */
   const kind = classify(term).kind;
   const uniTerm = force || kind === 'text' ? term.trim() : '';
-  const uni = useUniSearch(uniTerm, LIMITS_LOW);
+  // gesperrte Kunden lädt die Theke wie die Nachname-Suche (§1.2, §4.1 „Aktion wie R1“) – die Akte bleibt Nebenaktion
+  const uni = useUniSearch(uniTerm, LIMITS_LOW, undefined, UNI_OPTS);
   const uniRef = useRef(uni);
   uniRef.current = uni;
   const clearTerm = () => {
@@ -424,6 +431,13 @@ export default function Desk() {
   const exec = async (go) => {
     if (!go) return;
     if (go.expand) return uni.expand(go.expand);
+    // andere Maske (Akte, Verleih, Details): Verlassen-Sperre wie alle Wege aus der Theke (§7.3) – bei „Zurück“ bleibt der
+    // getippte Suchtext stehen. Offene Verleihe (go.contract, mit Deep-Link als path) springt die Theke selbst an (unten).
+    if (go.path && !go.contract) {
+      if (!(await canLeave())) return focusScan();
+      clearTerm();
+      return nav(go.path);
+    }
     clearTerm();
     // offener Verleih aus der Trefferliste: direkt anspringen (wie /?vertrag=), ohne Navigation
     if (go.contract) {
@@ -438,7 +452,6 @@ export default function Desk() {
         focusScan();
       });
     }
-    if (go.path) return nav(go.path);
     if (go.customer) return switchCustomer(go.customer);
     if (go.reservation) return takeOverReservation(go.reservation);
     if (go.create != null) return startNew(go.create);
@@ -544,8 +557,7 @@ export default function Desk() {
 
   const closeFlow = async () => {
     if (modeRef.current) {
-      setMode(null);
-      focusScan();
+      endMode();
       return false;
     }
     if (!(await askPending())) return false;
@@ -634,10 +646,33 @@ export default function Desk() {
 
   /* ---------------- Scan-Router R1–R5 ---------------- */
   const labelOf = (a) => [a.brand, a.model].filter(Boolean).join(' ') || articleLabel(a) || a.category_name;
-  const bad = (text, tone = 'warn') => {
+  /** Fehler/Warnung: tiefer Ton, Hinweisband und Ergebniszeile. key 'mode': Hinweis gehört zum Tausch-/Schadensmodus (endMode räumt ihn weg) */
+  const bad = (text, tone = 'warn', key) => {
     beep(220, 200);
-    dRef.current.setNote({ tone, text });
+    dRef.current.setNote({ tone, text, ...(key && { key }) });
     say('bad', typeof text === 'string' ? text : '');
+  };
+  /** Hinweisband des Modus entfernen – fremde Hinweise (z. B. „Bindung neu einstellen“, §4.12) bleiben stehen */
+  const dropModeNote = () => dRef.current.setNote((n) => (n?.key === 'mode' ? null : n));
+  /**
+   * Tausch-/Schadensmodus beenden (Esc, „Abbrechen“/„Aus“ in der Leiste, Kachel/Werkzeug erneut): die Aufforderung „… scannen“
+   * darf nicht stehen bleiben – sonst wird der nächste Scan als Neuverleih gebucht, obwohl der Mitarbeiter tauschen wollte.
+   */
+  const endMode = () => {
+    const k = modeRef.current?.kind;
+    setMode(null);
+    if (k === 'swap') say('info', 'Tausch abgebrochen – nichts getauscht');
+    else if (k === 'damage') say('info', 'Schadensmodus aus');
+    dropModeNote();
+    focusScan();
+  };
+  /** Kachel/Werkzeug „Tauschen“/„Schaden“ als Umschalter: gleicher Modus → aus, anderer Modus → erst beenden */
+  const toggleMode = (m) => {
+    const k = modeRef.current?.kind;
+    if (k) endMode();
+    if (k === m.kind) return;
+    setMode(m);
+    focusScan();
   };
 
   /**
@@ -677,7 +712,7 @@ export default function Desk() {
           return { ...p, ...moveItem(y, a.id, y.active) };
         });
         D2.setNote(null);
-        say('ok', `${a.barcode} ${labelOf(a)} → ${rp.name} (neu)`);
+        sayParts('ok', articleParts(a.barcode, labelOf(a), ` → ${rp.name} (neu)`));
         focusScan();
       }]
     });
@@ -696,7 +731,7 @@ export default function Desk() {
     const { index: i, person: p } = articleTarget(cur, a, idx ?? cur.active);
     const who = p?.name || (p?.is_customer && cur.customer ? cur.customer.first_name || customerName(cur.customer) : '') || `Person ${i + 1}`;
     if (!D.addArticle(a, idx ?? cur.active)) return; // schon erfasst / nicht frei: der Hinweis sagt es, keine „(neu)“-Zeile
-    say('ok', `${a.barcode} ${labelOf(a)} → ${who} (neu)`);
+    sayParts('ok', articleParts(a.barcode, labelOf(a), ` → ${who} (neu)`));
   };
 
   /** Rückfrage a′/b′ „Eben erst ausgegeben“ (Fokus „Abbrechen“) – true = zurückbuchen */
@@ -710,8 +745,11 @@ export default function Desk() {
       focusCancel: true
     });
 
-  /** Ergebnis einer Rückbuchung zeigen (§4.5): Ergebniszeile, Rennen-Warnung, Fall h bei 404 */
-  const afterReturn = (barcode, res, expectRental, damage) => {
+  /**
+   * Ergebnis einer Rückbuchung zeigen (§4.5): Ergebniszeile, Rennen-Warnung, Fall h bei 404. expectNo: Verleih-Nr. des
+   * erwarteten Verleihs aus dem Scan-Entscheid (Fall c/d: fremder Verleih, steht nicht in contracts).
+   */
+  const afterReturn = (barcode, res, expectRental, damage, expectNo) => {
     const D = dRef.current;
     if (res.corrected) {
       setTimeout(() => document.querySelector('.dk-mode [aria-label="Schadensgebühr"], .modal [aria-label="Schadensgebühr"]')?.focus(), 80);
@@ -725,15 +763,17 @@ export default function Desk() {
     rememberReturn(res);
     if (damage && modeRef.current?.kind === 'damage') setMode(null);
     if (res.mismatch) {
-      const want = devRef.current.sRef.current.contracts.get(expectRental)?.contract_no || res.rental.contract_no;
+      // nie die gebuchte Nummer einsetzen („nicht bei V-…3“ = dieselbe) – unbekannt → „dem erwarteten Verleih“
+      const v = devRef.current.sRef.current;
+      const want = expectNo || v.contracts.get(expectRental)?.contract_no || v.foreignTouched.get(expectRental)?.contract_no;
       D.setNote({ tone: 'danger', text: mismatchText(barcode, res.rental, want) });
     }
-    say(res.mismatch ? 'bad' : 'ok', returnLine(res.item, res.rental, res.late));
+    sayParts(res.mismatch ? 'bad' : 'ok', returnParts(res.item, res.rental, res.late));
     return res;
   };
-  const doReturn = async (a, { expectRental, own, damage = null }) => {
+  const doReturn = async (a, { expectRental, expectNo, own, damage = null }) => {
     const res = await devRef.current.returnScan(a.barcode, { damage, expectRental, own });
-    return afterReturn(a.barcode, res, expectRental, damage);
+    return afterReturn(a.barcode, res, expectRental, damage, expectNo);
   };
 
   /** zum Kunden eines Vertrags wechseln (Knopf „Zu Müller wechseln“, §4.4) */
@@ -764,11 +804,12 @@ export default function Desk() {
         notAvailable: `${a.barcode} ist nicht verfügbar: ${dec.statusText}`,
         notOwn: `${a.barcode} gehört nicht zu den offenen Geräten`
       }[dec.error];
-      return bad(t);
+      return bad(t, 'warn', 'mode');
     }
     if (dec.ok === 'pick') {
       setMode({ kind: 'swap', item: { ...dec.item, rental_id: dec.rentalId } });
-      return say('ok', `Tausch: ${a.barcode} – jetzt neuen Artikel scannen`);
+      dropModeNote();
+      return say('info', `Tausch: ${a.barcode} – jetzt neuen Artikel scannen`);
     }
     if (dec.otherCategory && !(await confirm({ title: 'Andere Kategorie', message: <p><b>{a.barcode}</b> ist <b>{a.category_name}</b>, nicht <b>{dec.item.category_name}</b>. Andere Kategorie – Preis wird neu berechnet, Z-Wert prüfen.</p>, width: 520, ok: 'Tauschen', cancel: 'Abbrechen', focusCancel: true })))
       return focusScan();
@@ -776,6 +817,7 @@ export default function Desk() {
     const res = await V.swap(dec.rentalId, old.id, a.barcode);
     if (!res) return;
     setMode(null);
+    dropModeNote();
     say('ok', `⇄ ${old.barcode} → ${a.barcode} getauscht · ${res.rental.contract_no}`);
     // Schuhtausch mit Bindungsfolge (§4.8): neuer Artikel ohne Z-Wert, dieselbe Person hat offene Ski mit Z-Wert
     if (!a.needs_din) {
@@ -813,17 +855,18 @@ export default function Desk() {
     const m = modeRef.current;
     const damage = m?.kind === 'damage' && RETURN_CASES.includes(dec.case) ? { note: m.note, fee: m.fee } : null;
     const label = labelOf(a);
+    const expectNo = dec.rental?.contract_no || a.current?.contract_no;
     switch (dec.case) {
       case 'a': {
-        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('ok', `${a.barcode} nicht zurückgebucht`);
+        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('info', `${a.barcode} nicht zurückgebucht`);
         if (dec.reload) await V.reload(dec.rentalId);
-        return doReturn(a, { expectRental: dec.rentalId, own: true, damage });
+        return doReturn(a, { expectRental: dec.rentalId, expectNo, own: true, damage });
       }
       case 'b': {
         const c = await freshCustomer(dec.customerId);
         if (!(await switchCustomer(c))) return;
-        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('ok', `${customerName(c)} geladen – ${a.barcode} nicht zurückgebucht`);
-        const res = await doReturn(a, { expectRental: dec.rentalId, own: true, damage });
+        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('info', `${customerName(c)} geladen – ${a.barcode} nicht zurückgebucht`);
+        const res = await doReturn(a, { expectRental: dec.rentalId, expectNo, own: true, damage });
         if (res?.ok) say('ok', `Rückgabe ${a.barcode} · Kunde ${customerName(c)} geladen`);
         return;
       }
@@ -843,9 +886,9 @@ export default function Desk() {
           const c = await freshCustomer(dec.customerId);
           await D.pickCustomer(c, { keepDiscount: true });
           if (!(await waitDev(c.id))) return;
-          return doReturn(a, { expectRental: dec.rentalId, own: true });
+          return doReturn(a, { expectRental: dec.rentalId, expectNo, own: true });
         }
-        const res = await doReturn(a, { expectRental: dec.rentalId, own: false });
+        const res = await doReturn(a, { expectRental: dec.rentalId, expectNo, own: false });
         if (res?.ok && !res.mismatch) D.setNote({ tone: 'warn', text: foreignReturnText(a.barcode, res.rental), action: [switchLabel(res.rental), () => switchTo(res.rental.customer_id)] });
         return;
       }
@@ -859,8 +902,8 @@ export default function Desk() {
           cancel: 'Abbrechen',
           danger: true
         });
-        if (!ok) return say('ok', `${a.barcode} nicht zurückgebucht`);
-        const res = await doReturn(a, { expectRental: dec.rentalId, own: false });
+        if (!ok) return say('info', `${a.barcode} nicht zurückgebucht`);
+        const res = await doReturn(a, { expectRental: dec.rentalId, expectNo, own: false });
         if (res?.ok && !res.mismatch) D.setNote({ tone: 'warn', text: foreignReturnText(a.barcode, res.rental), action: [switchLabel(res.rental), () => switchTo(res.rental.customer_id)] });
         return;
       }
@@ -973,7 +1016,7 @@ export default function Desk() {
     if (k === 'article') {
       const a = await lookupBarcode(code);
       if (a) return routeArticle(a, idx, sug);
-      if (modeRef.current?.kind === 'swap') return bad(`Kein Artikel mit Barcode „${code}“`);
+      if (modeRef.current?.kind === 'swap') return bad(`Kein Artikel mit Barcode „${code}“`, 'warn', 'mode');
       // R5: kein Artikel – als Text suchen (Trefferliste über dem Feld)
       searchAfter.current = true;
       setTerm(code);
@@ -1054,7 +1097,18 @@ export default function Desk() {
     }
   };
 
-  useScanCapture({ scanRef, enabled: true, onScan: (code) => routeCode(code), onType: () => setMenu(null), focusScan });
+  useScanCapture({
+    scanRef,
+    enabled: true,
+    onScan: (code) => routeCode(code),
+    onType: () => setMenu(null),
+    focusScan,
+    // Scanner-Salve an stehengebliebenen Text („xyzq“ nach „Nichts gefunden“, „Hub“ der Namenssuche): nur der Scan zählt
+    onBurst: (code) => {
+      clearTerm();
+      routeCode(code);
+    }
+  });
 
   /* ---------------- Scans während Rückfragen (§4.10) ---------------- */
   const buf = useModalScanBuffer({
@@ -1145,7 +1199,8 @@ export default function Desk() {
         return setDmgFor(row);
       case 'swap':
         setMode({ kind: 'swap', item: { ...it, rental_id: r.id } });
-        say('ok', `Tausch: ${it.barcode} – neuen Artikel scannen`);
+        dropModeNote();
+        say('info', `Tausch: ${it.barcode} – neuen Artikel scannen`);
         return focusScan();
       case 'din':
         return setDinFor({ rentalId: r.id, person: personOf(r, it), shoe: false });
@@ -1271,7 +1326,7 @@ export default function Desk() {
     if (!(dRef.current.sRef.current.customer?.id === c.id && dRef.current.sRef.current.walkin)) await dRef.current.pickCustomer(c, { walkin: true });
     await waitDev(c.id);
     for (const id of pin) await devRef.current.pin(id);
-    say('ok', 'Laufkunde – Name der Person eintragen, dann scannen');
+    say('info', 'Laufkunde – Name der Person eintragen, dann scannen');
     return true;
   };
 
@@ -1315,7 +1370,7 @@ export default function Desk() {
       setSel(null);
       clearTerm();
       const again = () => reopen(r);
-      setStatus({ tone: 'ok', text: r.text, action: ['Wieder öffnen', again] });
+      setStatus({ tone: 'ok', text: r.text, parts: resultParts(r.text), action: ['Wieder öffnen', again] });
       toast(
         <span className="toast-line">
           {r.text}
@@ -1563,7 +1618,7 @@ export default function Desk() {
           if (same != null) {
             setSel(`o${a.current.item_id}`);
             setFlashOld((f) => ({ id: a.current.item_id, n: (f?.n || 0) + 1 }));
-            say('ok', `${a.barcode} ${labelOf(a)} · verliehen (${a.current.contract_no}) – nichts gebucht`);
+            sayParts('info', articleParts(a.barcode, labelOf(a), ` · verliehen (${a.current.contract_no}) – nichts gebucht`));
           }
         } else await routeArticle(a);
       }
@@ -1606,12 +1661,12 @@ export default function Desk() {
   const schaden = selOld?.kind === 'out'
     ? { on: true, fn: () => setDmgFor(selOld), title: `– ${selOld.it.barcode} mit Schaden zurückbuchen` }
     : devOpen
-      ? { on: true, fn: () => { setMode(mode?.kind === 'damage' ? null : { kind: 'damage', note: '', fee: '' }); focusScan(); }, pressed: mode?.kind === 'damage', title: mode?.kind === 'damage' ? '– Schadensmodus aus' : '– nächster Rückgabe-Scan mit Schaden' }
+      ? { on: true, fn: () => toggleMode({ kind: 'damage', note: '', fee: '' }), pressed: mode?.kind === 'damage', title: mode?.kind === 'damage' ? '– Schadensmodus aus' : '– nächster Rückgabe-Scan mit Schaden' }
       : { on: false, reason: 'Keine offenen Geräte' };
   const tauschen = selOld?.kind === 'out'
     ? { on: true, fn: () => onRow('swap', selOld), title: `– ${selOld.it.barcode} tauschen` }
     : devOpen
-      ? { on: true, fn: () => { setMode(mode?.kind === 'swap' ? null : { kind: 'swap', item: null }); focusScan(); }, pressed: mode?.kind === 'swap', title: '– alten Artikel scannen' }
+      ? { on: true, fn: () => toggleMode({ kind: 'swap', item: null }), pressed: mode?.kind === 'swap', title: '– alten Artikel scannen' }
       : { on: false, reason: 'Keine offenen Geräte' };
   const verlaengern = extendTarget ? { on: true, fn: () => setExtendR(extendTarget), title: `– ${extendTarget.contract_no}` } : { on: false, reason: devOpen ? 'Verleih wählen' : 'Keine offenen Geräte' };
   const preis = selRow?.kind === 'neu'
@@ -1671,7 +1726,7 @@ export default function Desk() {
       fn: () => {
         if (!customer && !cust.isNew) return focusField('last_name');
         scanRef.current?.focus();
-        say('ok', 'Namen tippen oder Karte scannen');
+        say('info', 'Namen tippen oder Karte scannen');
       }
     },
     'Neuer Kunde': { on: true, fn: () => startNew('') },
@@ -1940,7 +1995,7 @@ export default function Desk() {
             <DamageBar
               damage={{ on: true, note: mode.note, fee: mode.fee }}
               setDamage={(x) => setMode({ kind: 'damage', note: x.note, fee: x.fee })}
-              toggle={() => { setMode(null); focusScan(); }}
+              toggle={endMode}
               onScan={(code, x) => { setMode({ kind: 'damage', note: x.note, fee: x.fee }); routeCode(code); }}
               refocus={focusScan}
             />
@@ -1948,7 +2003,7 @@ export default function Desk() {
         )}
         {mode?.kind === 'swap' && (
           <div className="dk-mode">
-            <SwapBar swap={mode} onCancel={() => { setMode(null); focusScan(); }} />
+            <SwapBar swap={mode} onCancel={endMode} />
           </div>
         )}
       </BottomStrip>

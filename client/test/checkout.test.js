@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   deskMoney, depositSummary, buildCheckout, depositDefault, resolveSelection, defaultMethod, initialSelection, withMethod, withOld, withDeposit,
-  cashMath, offsetText, needsPrint, stepsFor, staleChanged, staleIds, planMatches, printTarget, logLine, resultText, LATER, NOTHING,
+  cashMath, offsetText, needsPrint, stepsFor, staleChanged, staleIds, planMatches, printTarget, logLine, resultText, resultParts, LATER, NOTHING,
   openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, changedRows, carrySelection, printHint,
   cashTotalText, changeInfo, foreignInfoText
 } from '../src/desk/checkout.js';
@@ -403,4 +403,17 @@ test('Druck: übernommene Reservierungs-Anzahlung = paid − Verleih-Zahlungen; 
   assert.equal(fmtPct(7.5), '7,5');
   assert.equal(fmtPct('abc'), '0');
   assert.equal(fmtPct(null), '0');
+});
+
+test('Ergebniszeile nach dem Kassieren in Teilen: Verleih-Nr. und Betrag bleiben ganz, „gespeichert“ darf enden', async () => {
+  const { partsText } = await import('../src/desk/contracts.js');
+  const t = resultText({ contractNo: 'V-2026-000030', zuZahlen: 110 });
+  const p = resultParts(t);
+  assert.deepEqual(p, ['V-2026-000030', { cut: ' gespeichert' }, ' · €\u00a0110,00 kassiert']);
+  assert.equal(partsText(p), t);
+  const t2 = resultText({ contractNo: 'V-2026-000031', zuZahlen: 50, depositsBack: ['V-2026-000015'] });
+  const p2 = resultParts(t2);
+  assert.equal(partsText(p2), t2);
+  assert.deepEqual(p2.at(-1), { cut: ' · Kaution V-2026-000015 zurück' });
+  assert.equal(resultParts(resultText({ zuZahlen: -12 })), null, 'ohne neuen Verleih: ein Teil');
 });

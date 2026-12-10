@@ -2482,6 +2482,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-result[data-tone='bad'] { color: var(--warn); }
 .dk-result svg { flex: none; }
 .dk-result-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* „nichts gebucht“ / Anleitung: neutral, ohne grünen Haken (ein grünes ✓ heißt „gebucht“) */
+.dk-result[data-tone='info'] { color: var(--muted); }
+/* Ergebnis in Teilen: nur die Bezeichnung (.dk-rc) endet mit „…“, Kennungen und Beträge (.dk-rk) bleiben ganz */
+.dk-result-p { display: flex; text-overflow: clip; }
+.dk-result-p > span { flex: none; white-space: pre; }
+.dk-result-p > .dk-rc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Aktion („Wieder öffnen“) genau so hoch wie die Beschriftungszeile – ragt nie ins Scanfeld darunter */
 .dk-result-act { flex: none; margin-left: 6px; padding: 0 7px; height: 100%; border: 0; border-radius: 5px; background: var(--accent-soft); color: var(--accent-ink); font: inherit; font-size: 12px; font-weight: 650; line-height: 1; cursor: pointer; }
 .dk-result-act:hover { background: var(--accent-wash, var(--accent-soft)); text-decoration: underline; }

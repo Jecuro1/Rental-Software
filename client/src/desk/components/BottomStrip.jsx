@@ -5,7 +5,7 @@
  * der Textinhalt bleibt „0“ (Tests lesen den Wert).
  */
 import { forwardRef, useState } from 'react';
-import { ScanBarcode, ChevronDown, Check, CircleAlert } from 'lucide-react';
+import { ScanBarcode, ChevronDown, Check, CircleAlert, Info } from 'lucide-react';
 import { fmtNum, fmtMoney } from '../../lib/format.js';
 import { Popover } from '../../components/ui.jsx';
 import { UniResults } from '../../components/UniSearch.jsx';
@@ -69,6 +69,22 @@ export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, 
   );
 });
 
+/** Symbol der Ergebniszeile: ✓ nur, wenn wirklich gebucht/erledigt ('ok'); 'info' = nichts gebucht bzw. Anleitung */
+const TONE_ICON = { ok: Check, bad: CircleAlert, info: Info };
+
+/**
+ * Text der Ergebniszeile: ein Satz, der am Ende mit „…“ endet – oder Teile (status.parts), von denen nur die kürzbaren
+ * ({ cut }) schrumpfen; Verleih-Nr., Barcode und Beträge bleiben ganz (DESIGN 1.4). Der Textinhalt ist immer der volle Satz.
+ */
+function ResultText({ status }) {
+  if (!status.parts) return <span className="dk-result-t">{status.text}</span>;
+  return (
+    <span className="dk-result-t dk-result-p">
+      {status.parts.map((x, i) => (typeof x === 'string' ? <span key={i} className="dk-rk">{x}</span> : <span key={i} className="dk-rc">{x.cut}</span>))}
+    </span>
+  );
+}
+
 /** Kennzahl mit Strich bei 0 (Textinhalt bleibt „0“) */
 function Big({ label, value, tone }) {
   return (
@@ -85,13 +101,14 @@ function Big({ label, value, tone }) {
  */
 export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', hasCustomer = false, newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta, children }) {
   const credit = amount < -0.009;
+  const ToneIcon = TONE_ICON[status?.tone] || Info;
   return (
     <div className="dk-bar dk-card">
       <div className="dk-bx dk-bx-scan">
         <div className="dk-bl">
           <span>Scan</span>
-          <span className="dk-result" role="status" data-tone={status?.tone || undefined}>
-            {status ? <>{status.tone === 'bad' ? <CircleAlert size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} <span className="dk-result-t">{status.text}</span></> : null}
+          <span className="dk-result" role="status" data-tone={status?.tone || undefined} title={status?.text || undefined}>
+            {status ? <><ToneIcon size={13} aria-hidden="true" /> <ResultText status={status} /></> : null}
             {status?.action ? <button type="button" className="dk-result-act" onClick={status.action[1]}>{status.action[0]}</button> : null}
           </span>
         </div>

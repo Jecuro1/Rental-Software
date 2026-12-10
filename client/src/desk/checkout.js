@@ -425,6 +425,17 @@ export function resultText({ contractNo = null, zuZahlen = 0, later = false, dep
     .join(' · ') || 'Abgeschlossen';
 }
 
+/**
+ * Erfolgstext in Teilen für die Ergebniszeile (neben „Wieder öffnen“ ist sie bei S knapp): Verleih-Nr. und Betrag bleiben
+ * ganz, „gespeichert“ und weitere Angaben dürfen mit „…“ enden (Toast und title zeigen den vollen Text). null = ein Teil.
+ */
+export function resultParts(text) {
+  const segs = String(text || '').split(' · ');
+  const m = /^(\S+) gespeichert$/.exec(segs[0]);
+  if (!m) return null;
+  return [m[1], { cut: ' gespeichert' }, ...(segs[1] ? [` · ${segs[1]}`] : []), ...(segs.length > 2 ? [{ cut: ` · ${segs.slice(2).join(' · ')}` }] : [])];
+}
+
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* §6.3 Restreservierung und Netzfehler-Nachprüfung                                                                  */
 /* ---------------------------------------------------------------------------------------------------------------- */

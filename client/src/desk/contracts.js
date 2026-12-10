@@ -199,9 +199,19 @@ export const reconnected = (prev, cur) => prev === false && cur === true;
 /** Bezeichnung einer Position kurz: „Atomic Redster“, sonst die Kategorie („Ski Premium“) */
 export const itemLabel = (i) => [i?.brand, i?.model].filter(Boolean).join(' ') || i?.category_name || '';
 
+/**
+ * Ergebniszeile in Teilen (DESIGN 1.4: Kennungen und Beträge werden nie gekürzt): Text = fester Teil, { cut: Text } =
+ * darf bei Platzmangel mit „…“ enden (Artikelbezeichnung). partsText ergibt den vollen Satz (role=status, title).
+ */
+export const partsText = (parts) => (parts || []).map((x) => (typeof x === 'string' ? x : x?.cut || '')).join('').replace(/ {2,}/g, ' ');
+/** „1025 Snowboard Burton Custom → Tom (neu)“: Barcode und Rest fest, Bezeichnung kürzbar */
+export const articleParts = (barcode, label, tail) => [String(barcode || ''), ...(label ? [{ cut: ` ${label}` }] : []), tail].filter((x) => x !== '');
+
+/** Ergebniszeile nach einer Rückgabe (§4.5) in Teilen: „↩ 1005“ · „ Ski Premium“ (kürzbar) · „ zurück · V-… (Verspätung € 96,00)“ */
+export const returnParts = (it, r, late) =>
+  articleParts(`↩ ${it?.barcode || ''}`, itemLabel(it), ` zurück · ${r?.contract_no || ''}${Number(late) > 0.009 ? ` (Verspätung ${fmtMoney(late)})` : ''}`);
 /** Ergebniszeile nach einer Rückgabe (§4.5): „↩ 1005 Ski Premium zurück · V-… (Verspätung € 96,00)“ */
-export const returnLine = (it, r, late) =>
-  `↩ ${it?.barcode || ''} ${itemLabel(it)} zurück · ${r?.contract_no || ''}${Number(late) > 0.009 ? ` (Verspätung ${fmtMoney(late)})` : ''}`.replace(/ {2,}/g, ' ');
+export const returnLine = (it, r, late) => partsText(returnParts(it, r, late));
 
 /** Warnung, wenn der Server einen anderen Vertrag zurückgebucht hat als erwartet (Rennen, §4.5) */
 export const mismatchText = (barcode, r, expectedNo) =>

@@ -185,3 +185,59 @@ test('Zeilenaktion „Zurück“ bucht nur, wenn der Server die Position noch be
   assert.equal(rowStillOpen(rented(A, A.items[0]), 12), false);
   assert.equal(rowStillOpen(art(501, '3001'), 11), false);
 });
+
+test('Scanner-Salve im Scanfeld (scanBurst): stehengebliebener Text verschluckt den Scan nicht', async () => {
+  const { burstTracker, burstReplaces } = await import('../src/lib/rental/scanBurst.js');
+  /** Tasten ab t0 im Abstand gap; value(i) = Feldwert vor Zeichen i; toScan(i) wie im Tastenfang */
+  const feed = (tr, code, { t0 = 1000, gap = 5, value = () => '', toScan = () => true } = {}) => {
+    [...code].forEach((ch, i) => tr.char(ch, t0 + i * gap, value(i), toScan(i)));
+    return t0 + (code.length - 1) * gap;
+  };
+  // Resttext „Hub“ + Salve „1025“ → nur „1025“
+  let tr = burstTracker();
+  let end = feed(tr, '1025', { value: (i) => 'Hub' + '1025'.slice(0, i) });
+  let hit = tr.enter(end + 10);
+  assert.deepEqual(hit, { code: '1025', before: 'Hub' });
+  assert.equal(burstReplaces(hit), true);
+  // leeres Feld + Salve → normales Enter (nichts abfangen)
+  tr = burstTracker();
+  end = feed(tr, '1025', { value: (i) => '1025'.slice(0, i) });
+  hit = tr.enter(end + 10);
+  assert.equal(hit.code, '1025');
+  assert.equal(burstReplaces(hit), false);
+  // erstes Zeichen kommt, während der Fokus noch auf einem Knopf liegt (Fang holt ihn erst dann ins Feld): voller Code,
+  // „before“ ist der Feldwert VOR dem ersten Zeichen – der Code verliert kein Zeichen
+  tr = burstTracker();
+  end = feed(tr, 'AB123456', { value: (i) => 'xyzq' + 'AB123456'.slice(0, i) });
+  hit = tr.enter(end + 10);
+  assert.deepEqual(hit, { code: 'AB123456', before: 'xyzq' });
+  // menschliches Tippen (Abstand über 40 ms) → keine Salve
+  tr = burstTracker();
+  end = feed(tr, 'Huber', { gap: 90, value: () => 'x' });
+  assert.equal(tr.enter(end + 10), null);
+  // Enter zu spät nach dem letzten Zeichen → keine Salve
+  tr = burstTracker();
+  end = feed(tr, '1025', { value: () => 'Hub' });
+  assert.equal(tr.enter(end + 200), null);
+  // weniger als 4 Zeichen → keine Salve
+  tr = burstTracker();
+  end = feed(tr, '102', { value: () => 'Hub' });
+  assert.equal(tr.enter(end + 10), null);
+  // ein Zeichen geht in ein anderes Feld → keine Salve; Rücktaste dazwischen → keine Salve
+  tr = burstTracker();
+  end = feed(tr, '1025', { value: () => 'Hub', toScan: (i) => i !== 2 });
+  assert.equal(tr.enter(end + 10), null);
+  tr = burstTracker();
+  feed(tr, '10', { value: () => 'Hub' });
+  tr.reset();
+  tr.char('2', 1010, 'Hub10');
+  tr.char('5', 1015, 'Hub102');
+  assert.equal(tr.enter(1020), null);
+  // langsam getippter Rest, dann schnelle Salve: neue Salve beginnt mit dem Feldwert davor
+  tr = burstTracker();
+  tr.char('H', 0, '');
+  tr.char('u', 200, 'H');
+  tr.char('b', 400, 'Hu');
+  end = feed(tr, '1026', { t0: 1500, value: (i) => 'Hub' + '1026'.slice(0, i) });
+  assert.deepEqual(tr.enter(end + 10), { code: '1026', before: 'Hub' });
+});

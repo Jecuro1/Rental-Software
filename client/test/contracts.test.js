@@ -131,6 +131,8 @@ test('Texte: Ergebniszeile, Rennen, Fall d, fremde Verträge eines Kunden', asyn
   assert.equal(returnLine({ barcode: '1005', category_name: 'Ski Premium' }, r, 96), '↩ 1005 Ski Premium zurück · V-2026-000003 (Verspätung € 96,00)');
   assert.equal(returnLine({ barcode: '1005', category_name: 'Ski Premium' }, r, 0), '↩ 1005 Ski Premium zurück · V-2026-000003');
   assert.equal(mismatchText('1005', r, 'V-2026-000001'), 'ACHTUNG: 1005 wurde bei V-2026-000003 (Max Müller) zurückgebucht, nicht bei V-2026-000001 – bitte prüfen');
+  // erwartete Nummer unbekannt (fremder Verleih, Fall c/d): nie die gebuchte Nummer doppelt nennen
+  assert.equal(mismatchText('1005', r, undefined), 'ACHTUNG: 1005 wurde bei V-2026-000003 (Max Müller) zurückgebucht, nicht bei dem erwarteten Verleih – bitte prüfen');
   assert.equal(foreignReturnText('1001', r), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: 1 Artikel · €\u00a018,00');
   assert.equal(foreignReturnText('1001', { ...r, items: [it(1, { returned_at: 'x' })] }), '1001 gehörte zu Max Müller (V-2026-000003) – zurückgebucht. Dort offen: € 18,00');
   assert.deepEqual(foreignOf(new Map([[3, r], [4, { id: 4, customer_id: 5 }]]), 9), [3]);
@@ -153,4 +155,16 @@ test('Geparkt mit offenem Geld (§7.2): Kurzfassung und Zusatz „Rückgabe offe
   assert.equal(pendingSummaryText(null), '');
   // erledigt (Kaution zurück, Saldo 0) → nichts
   assert.equal(pendingSummary([{ ...dep, deposit_returned: 1 }]), null);
+});
+
+test('Ergebniszeile in Teilen (DESIGN 1.4): nur die Bezeichnung ist kürzbar, voller Satz unverändert', async () => {
+  const { returnParts, returnLine, articleParts, partsText } = await import('../src/desk/contracts.js');
+  const r = { id: 30, contract_no: 'V-2026-000030' };
+  const ski = { barcode: '1058', brand: 'Black Diamond', model: 'Helio 95' };
+  assert.deepEqual(returnParts(ski, r, 41), ['↩ 1058', { cut: ' Black Diamond Helio 95' }, ' zurück · V-2026-000030 (Verspätung €\u00a041,00)']);
+  assert.equal(returnLine(ski, r, 41), '↩ 1058 Black Diamond Helio 95 zurück · V-2026-000030 (Verspätung €\u00a041,00)');
+  assert.equal(returnLine({ barcode: '1005' }, r, 0), '↩ 1005 zurück · V-2026-000030', 'ohne Bezeichnung kein doppeltes Leerzeichen');
+  const p = articleParts('1025', 'Burton Custom', ' → Tom (neu)');
+  assert.deepEqual(p, ['1025', { cut: ' Burton Custom' }, ' → Tom (neu)']);
+  assert.equal(partsText(p), '1025 Burton Custom → Tom (neu)');
 });

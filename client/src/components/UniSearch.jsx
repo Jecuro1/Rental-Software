@@ -96,8 +96,11 @@ function customerRow(c, q, now, ctx) {
     sub: <Hi text={[c.customer_no, c.phone, c.hotel || c.city].filter(Boolean).join(' · ')} q={q} />,
     // überfällig rot mit Punkt wie in der Kundenakte (gezählt aus den Verträgen derselben Suche), sonst neutral „n offen“
     tag: c.blocked ? ['gesperrt', 'red', false] : ctx?.overBy[c.id] ? [`${ctx.overBy[c.id]} überfällig`, 'red'] : c.open_rentals > 0 ? [`${c.open_rentals} offen`, 'gray', false] : null,
-    // gesperrt: wie in der Kundenmaske kein Verleih – die Akte öffnen
-    ...(c.blocked ? { action: 'Akte öffnen', go: akte } : { action: 'Verleih starten', go: { customer: c }, alt: { label: 'Akte', icon: FolderOpen, go: akte } })
+    // gesperrt: in Strg+K wie in der Kundenmaske kein Verleih – die Akte öffnen. Auf der Theke (ctx.loadBlocked) wird er
+    // geladen wie aus der Nachname-Suche (SPEC §1.2: Rückgaben und alte Salden erlaubt, neuer Verleih gesperrt)
+    ...(c.blocked && !ctx?.loadBlocked
+      ? { action: 'Akte öffnen', go: akte }
+      : { action: c.blocked ? 'Laden' : 'Verleih starten', go: { customer: c }, alt: { label: 'Akte', icon: FolderOpen, go: akte } })
   };
 }
 
@@ -181,7 +184,7 @@ export function useTall() {
 }
 
 /** Trefferzeilen in fester Reihenfolge; je Gruppe höchstens limits[kind], der Rest als aufklappbare Zeile „n weitere …“ */
-function buildItems(res, term, limits, open, extra) {
+function buildItems(res, term, limits, open, extra, opts = {}) {
   const now = new Date();
   const out = [];
   // überfällige Verträge je Kunde aus den mitgeladenen Verträgen (je Vertrag einmal)
@@ -192,7 +195,7 @@ function buildItems(res, term, limits, open, extra) {
     seen.add(r.id);
     if (OPEN_RENTAL.includes(r.status) && toDate(r.end_at) < now) overBy[r.customer_id] = (overBy[r.customer_id] || 0) + 1;
   }
-  const ctx = { overBy };
+  const ctx = { overBy, loadBlocked: !!opts.loadBlocked };
   for (const [kind, key, group, more, row] of GROUPS) {
     const list = res[key];
     const total = list.length;
@@ -236,8 +239,9 @@ const NONE = [];
 /**
  * Zustand der Suche für ein Eingabefeld: Treffer (verzögert geladen), Auswahl, aufgeklappte Gruppen, Enter-Logik.
  * extra: zusätzliche Zeilen (Strg+K: Funktionen) – ohne Suchtext sind sie die ganze Liste.
+ * opts.loadBlocked: gesperrte Kunden laden statt die Akte öffnen (Scanfeld der Theke; „Akte“ bleibt Nebenaktion).
  */
-export function useUniSearch(term, limits, extra = NONE) {
+export function useUniSearch(term, limits, extra = NONE, { loadBlocked = false } = {}) {
   const toast = useToast();
   const dq = useDebounced(term, 150);
   const [found, setFound] = useState(null); // { q, res }
@@ -267,7 +271,7 @@ export function useUniSearch(term, limits, extra = NONE) {
   }, [dq]);
 
   const showing = term.length >= 2 && !!found;
-  const items = useMemo(() => (showing ? buildItems(found.res, found.q, limits, open, extra) : extra), [showing, found, limits, open, extra]);
+  const items = useMemo(() => (showing ? buildItems(found.res, found.q, limits, open, extra, { loadBlocked }) : extra), [showing, found, limits, open, extra, loadBlocked]);
   useEffect(() => {
     if (sel >= items.length) setSel(0);
   }, [sel, items.length]);
@@ -314,7 +318,7 @@ export function useUniSearch(term, limits, extra = NONE) {
         return toast.error(`Nichts gefunden für „${term}“`);
       }
       const res = await searchAll(term);
-      const list = buildItems(res, term, limits, {}, extra);
+      const list = buildItems(res, term, limits, {}, extra, { loadBlocked });
       take(term, res);
       const hits = list.filter(isHit);
       if (codeMiss && hits.length) {

@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useScanGuard } from '../../components/ui.jsx';
 import { isTypingField } from './model.js';
+import { burstTracker, burstReplaces } from './scanBurst.js';
 
 /** offene Dialoge und die Suche (Strg+K) – dort bleibt der Fokus, globale Tasten ruhen */
 export const OVERLAY = '.modal-backdrop, .palette';
@@ -46,17 +47,37 @@ export function useScanRouting({ scanRef, rowSelector = ROW }) {
  * ins Scanfeld (langsamer Scanner) – keine Option beginnt mit einer Ziffer, die Buchstaben-Schnellwahl bleibt.
  * Die Liste öffnet weiter mit Leertaste, Alt+↓ oder Maus.
  * enabled: nur solange die Maske scannt (Theke: Verleih offen); onType: bevor der Fokus wechselt (z. B. Popover schließen).
+ * onBurst(code): Scanner-Salve, die im Scanfeld an stehengebliebenen Text angehängt würde („Hub“ + Scan 1026 → „Hub1026“):
+ * dieses Enter wird abgefangen, nur der gescannte Code geht an die Maske (lib/rental/scanBurst.js). Ohne onBurst wie bisher.
  */
-export function useScanCapture({ scanRef, enabled, onScan, onType, focusScan }) {
+export function useScanCapture({ scanRef, enabled, onScan, onType, focusScan, onBurst }) {
   const selGuard = useScanGuard();
   const latest = useRef({});
-  latest.current = { onScan, onType, focusScan };
+  latest.current = { onScan, onType, focusScan, onBurst };
+  const burst = useRef(null);
+  burst.current ||= burstTracker();
   useEffect(() => {
     if (!enabled) return;
     const h = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !scanRef.current) return;
-      if (document.querySelector(OVERLAY)) return;
+      if (document.querySelector(OVERLAY)) return burst.current.reset();
       const a = document.activeElement;
+      const scan = scanRef.current;
+      if (latest.current.onBurst) {
+        // Salve mitschreiben – Wert des Scanfelds VOR dem Zeichen (beim ersten Zeichen noch vor dem Fokuswechsel unten)
+        if (e.key.length === 1 && !e.repeat) {
+          const toScan = a === scan || (!isTypingField(a) && e.key !== ' ') || (a?.tagName === 'SELECT' && /^\d$/.test(e.key));
+          burst.current.char(e.key, performance.now(), scan.value, toScan);
+        } else if (e.key === 'Enter' && a === scan && !e.shiftKey) {
+          const hit = burst.current.enter(performance.now());
+          if (burstReplaces(hit)) {
+            e.preventDefault();
+            e.stopPropagation();
+            latest.current.onBurst(hit.code);
+            return;
+          }
+        } else if (e.key !== 'Shift' && e.key !== 'CapsLock') burst.current.reset();
+      }
       if (a?.tagName === 'SELECT') {
         const hit = selGuard(e);
         if (hit) {
