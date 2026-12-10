@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readPrice } from '../src/lib/rental/model.js';
-import { moneyBlurText, parseNum } from '../src/lib/format.js';
+import { moneyBlurText, parseNum, fmtAmount, fmtMoney, fmtNum } from '../src/lib/format.js';
 
 test('readPrice: Unlesbares ist kein Preis (nie still 0)', () => {
   for (const t of ['abc', '2O', '20 Stk', '', '  ', '-5', '1.234,50', '12,345']) assert.equal(readPrice(t), undefined, t);
@@ -35,4 +35,13 @@ test('moneyBlurText ohne Leser: Verhalten der übrigen Masken unverändert (pars
   assert.equal(moneyBlurText('12,5'), '12,50');
   assert.equal(moneyBlurText('12,50'), null);
   assert.equal(moneyBlurText('  '), null);
+});
+
+test('fmtAmount: große Anzeigen mit Tausenderpunkt wie fmtMoney, Eingabefelder (fmtNum) ohne', () => {
+  assert.equal(fmtAmount(1428), '1.428,00');
+  assert.equal(fmtAmount(49), '49,00');
+  assert.equal(fmtAmount(-12.5), '12,50');
+  assert.equal(fmtAmount(0.004), '0,00');
+  assert.equal(fmtMoney(1428), `€\u00a0${fmtAmount(1428)}`);
+  assert.equal(fmtNum(1428), '1428,00');
 });

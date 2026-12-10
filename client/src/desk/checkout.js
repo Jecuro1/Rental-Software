@@ -269,14 +269,35 @@ export function offsetText(cash, method) {
 /**
  * Bar-Summe mit neuer Bar-Kaution (Anzeige über „Gegeben“, wie früher „Bar gesamt € x mit Kaution“): Knopf und „Zu zahlen“
  * nennen nur den Verleihbetrag (§6.2), in die Lade kommt aber Betrag + Kaution. Bar: „Bar gesamt € 411,00 (zu zahlen
- * € 361,00 + Kaution € 50,00)“; andere Zahlart: „Bar zu erhalten: Kaution € 50,00“. Leer ohne neue Bar-Kaution.
+ * € 361,00 + Kaution € 50,00)“; andere Zahlart (auch „Später“ – die Bar-Kaution bucht der Server immer bar in die Kasse):
+ * „Bar zu erhalten: Kaution € 50,00“. Leer ohne neue Bar-Kaution.
  */
 export function cashTotalText(cash, method) {
-  if (!(cash?.depositIn > EPS) || method === LATER) return '';
+  if (!(cash?.depositIn > EPS)) return '';
   if (method !== 'bar') return `Bar zu erhalten: Kaution ${fmtMoney(cash.depositIn)}`;
   const parts = [`zu zahlen ${fmtMoney(cash.zuZahlen)}`, `Kaution ${fmtMoney(cash.depositIn)}`];
   const out = cash.depositOut > EPS ? ` − Kaution zurück ${fmtMoney(cash.depositOut)}` : '';
   return `Bar gesamt ${fmtMoney(cash.bar)} (${parts.join(' + ')}${out})`;
+}
+
+/**
+ * Zeile „Kaution neu“ im Kassieren-Panel (SPEC §6.2: aus dem Band, nur Anzeige; DESIGN §2.12 „Ausweis · L01X00T47“).
+ * nr: plan.newRental, idDocument: Ausweis-Nr. des Kunden (Band; null = ohne Nummer anzeigen, z. B. Laufkunde),
+ * suggestion: Kautionsvorschlag der Kategorien.
+ * Ergebnis: { text, amount } (amount null = kein Betrag, z. B. Ausweis ohne Betrag), { hint } (keine Kaution, aber ein
+ * Vorschlag – leise Zeile, geändert wird im Band) oder null (nichts anzuzeigen). „Bar“ ohne Betrag gilt als keine Kaution.
+ */
+export function newDepositLine(nr, { idDocument = '', suggestion = 0 } = {}) {
+  if (!nr) return null;
+  const { type, amount } = nr.deposit;
+  const amt = amount > EPS ? round2(amount) : null;
+  if ((!type || type === 'bar') && amt == null) return suggestion > EPS ? { hint: `Keine Kaution · Vorschlag ${fmtMoney(suggestion)} (im Band)` } : null;
+  let text;
+  if (type === 'bar') text = 'Bar – wird mit kassiert';
+  else if (type === 'ausweis') text = idDocument == null ? 'Ausweis' : `Ausweis · ${String(idDocument).trim() || 'Nr. fehlt'}`;
+  else if (type === 'kreditkarte') text = 'Kreditkarte';
+  else text = 'Art wählen';
+  return { text, amount: amt };
 }
 
 /**
@@ -551,6 +572,8 @@ export function carrySelection(prevPlan, sel, plan) {
 
 /**
  * Hinweis im Fuß des Kassieren-Panels (DESIGN §2.12): was gedruckt wird – „Druckt Verleihschein und 2 Zahlungsbelege“.
+ * Ohne Druck bei „Später“: „Nichts wird kassiert …“ – mit neuer Bar-Kaution aber „Nur Kaution € x bar …“ (die bucht der
+ * Server immer bar in die Kasse).
  */
 export function printHint(plan, sel) {
   const later = sel.method === LATER;
@@ -560,6 +583,11 @@ export function printHint(plan, sel) {
     sel.printInvoice && (plan.newRental || paid) && 'Rechnung',
     paid && (paid === 1 ? '1 Zahlungsbeleg' : `${paid} Zahlungsbelege`)
   ].filter(Boolean);
-  if (!parts.length) return later ? 'Nichts wird kassiert – Beträge bleiben am Verleih offen' : 'Kein Druck';
+  if (!parts.length) {
+    if (!later) return 'Kein Druck';
+    const dep = plan.newRental?.deposit;
+    if (dep?.type === 'bar' && dep.amount > EPS) return `Nur Kaution ${fmtMoney(dep.amount)} bar – Verleihbetrag bleibt offen`;
+    return 'Nichts wird kassiert – Beträge bleiben am Verleih offen';
+  }
   return `Druckt ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts.at(-1)}` : parts[0]}`;
 }

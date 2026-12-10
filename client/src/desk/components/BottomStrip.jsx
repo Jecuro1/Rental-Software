@@ -6,7 +6,7 @@
  */
 import { forwardRef, useState } from 'react';
 import { ScanBarcode, ChevronDown, Check, CircleAlert, Info } from 'lucide-react';
-import { fmtNum, fmtMoney } from '../../lib/format.js';
+import { fmtAmount, fmtMoney } from '../../lib/format.js';
 import { Popover } from '../../components/ui.jsx';
 import { UniResults } from '../../components/UniSearch.jsx';
 import { firstName } from '../../lib/rental/model.js';
@@ -101,6 +101,7 @@ function Big({ label, value, tone }) {
  */
 export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', hasCustomer = false, newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta, children }) {
   const credit = amount < -0.009;
+  const hasAlt = Math.abs(alt) > 0.009;
   const ToneIcon = TONE_ICON[status?.tone] || Info;
   return (
     <div className="dk-bar dk-card">
@@ -115,7 +116,8 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
         {scan}
       </div>
       <div className="dk-bx dk-bx-z">
-        <div className="dk-bl"><span>Z-Wert · Sohle · Stock</span>{z.name ? <b className="dk-bl-who" title={z.name}>{firstName(z.name)}</b> : null}</div>
+        {/* S: kurze Beschriftung – die Mini-Beschriftungen darunter nennen Z-Wert/Sohle/Stock schon, der Name bleibt lesbar */}
+        <div className="dk-bl"><span className="dk-bl-t"><span className="dk-s-hide">Z-Wert · Sohle · Stock</span><span className="dk-s-only">Z · Sohle · Stock</span></span>{z.name ? <b className="dk-bl-who" title={z.name}>{firstName(z.name)}</b> : null}</div>
         <output className="dk-z" aria-label="Z-Wert / Sohle / Stock">
           {z.none ? (
             <span className="dk-znote" title={z.cat ? `kein Z-Wert nötig · ${z.cat}` : 'kein Z-Wert nötig'}>
@@ -124,33 +126,41 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
             </span>
           ) : (
             <>
-              <span className="dk-zc"><b data-warn={z.dinWarn || undefined}>{z.din}</b><small>Z-Wert</small></span>
-              <span className="dk-zc"><b>{z.sole}</b><small>Sohle{z.sole !== '–' ? ' mm' : ''}</small></span>
-              <span className="dk-zc"><b>{z.pole}</b><small>Stock{z.pole !== '–' ? ' cm' : ''}</small></span>
+              {/* ohne Wert ein grauer Strich (DESIGN §1.8), Textinhalt bleibt „–“ */}
+              <span className="dk-zc"><b data-warn={z.dinWarn || undefined} data-zero={z.din === '–' || undefined}>{z.din}</b><small>Z-Wert</small></span>
+              <span className="dk-zc"><b data-zero={z.sole === '–' || undefined}>{z.sole}</b><small>Sohle{z.sole !== '–' ? ' mm' : ''}</small></span>
+              <span className="dk-zc"><b data-zero={z.pole === '–' || undefined}>{z.pole}</b><small>Stock{z.pole !== '–' ? ' cm' : ''}</small></span>
             </>
           )}
         </output>
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Geräte offen</span></div>
-        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub" title={!devTotal && hasCustomer ? 'Keine offenen Verleihe' : undefined}>{devTotal ? <>von {devTotal}{devWhere ? <><br />{devWhere}</> : null}</> : hasCustomer ? 'keine offenen' : ''}</span></div>
+        {/* S: nur „von 19“ – die Verleih-Nr. bzw. „4 Verleihe“ steht im title */}
+        <div className="dk-bv"><Big label="Geräte offen" value={devices} tone="warn" /><span className="dk-bsub" title={devTotal ? [`${devices} von ${devTotal} offen`, devWhere].filter(Boolean).join(' · ') : hasCustomer ? 'Keine offenen Verleihe' : undefined}>{devTotal ? <>von {devTotal}{devWhere ? <span className="dk-s-hide"><br />{devWhere}</span> : null}</> : hasCustomer ? 'keine offenen' : ''}</span></div>
       </div>
       <div className="dk-bx dk-bx-n">
         <div className="dk-bl"><span>Neu</span></div>
-        <div className="dk-bv"><Big label="Neu" value={newCount} tone="acc" /><span className="dk-bsub">{newCount ? `${fmtMoney(newAmount)} neu` : ''}</span></div>
+        <div className="dk-bv"><Big label="Neu" value={newCount} tone="acc" /><span className="dk-bsub" title={newCount ? `${fmtMoney(newAmount)} neu` : undefined}>{newCount ? fmtMoney(newAmount) : ''}</span></div>
       </div>
       <div className="dk-bx dk-bx-sum">
         <div className="dk-bl"><span>{credit ? 'Guthaben (EUR)' : 'Betrag offen (EUR)'}</span></div>
         <div className="dk-bv dk-sum">
+          {/* L: „davon neu“ / „davon offen“ untereinander, S: „neu € x · offen € y“ in einer Zeile; „offen“ nur, wenn es offenes gibt */}
           <span className="dk-sum-side">
-            {newCount ? <span><span className="dk-s-hide">davon </span>neu {fmtMoney(newAmount)}</span> : null}
-            <span><span className="dk-s-hide">davon </span>offen {fmtMoney(alt)}</span>
-            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)}<span className="dk-s-hide"> Verspätung</span><span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
+            {newCount || hasAlt ? (
+              <span className="dk-sum-pair">
+                {newCount ? <span className="dk-sum-part"><span className="dk-s-hide">davon </span>neu {fmtMoney(newAmount)}</span> : null}
+                {newCount && hasAlt ? <span className="dk-s-only"> · </span> : null}
+                {hasAlt ? <span className="dk-sum-part"><span className="dk-s-hide">davon </span>offen {fmtMoney(alt)}</span> : null}
+              </span>
+            ) : null}
+            {lateSoon > 0.009 ? <span className="dk-sum-late" title={`≈ + ${fmtMoney(lateSoon)} Verspätung bei Rückgabe jetzt – wird erst bei der Rückgabe gebucht, nicht im Betrag`}>≈ + {fmtMoney(lateSoon)}<span className="dk-s-hide"> Verspätung</span><span className="dk-s-only"> Versp.</span><span className="dk-l-long"> bei Rückgabe jetzt</span></span> : null}
             {depBack ? <span className="dk-sum-dep">{depBack}</span> : null}
           </span>
-          <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'} data-credit={credit || undefined}>
+          <span className="dk-sum-v" data-zero={Math.abs(amount) > 0.009 ? undefined : '1'} data-credit={credit || undefined} data-long={fmtAmount(amount).length > 6 || undefined}>
             <span className="dk-cur" aria-hidden="true">€</span>
-            <output aria-label="Betrag offen">{fmtNum(Math.abs(amount))}</output>
+            <output aria-label="Betrag offen">{fmtAmount(amount)}</output>
           </span>
         </div>
       </div>

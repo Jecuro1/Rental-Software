@@ -8,6 +8,18 @@ export const fmtMoney = (n) => {
   return v < 0 ? `\u2212\u00a0${money.format(-v)}` : money.format(v || 0);
 };
 
+/**
+ * Betrag ohne Währungszeichen für große Anzeigen („1.428,00“ – „Zu zahlen“, „Betrag offen“): Gruppierung und Zeichen genau
+ * wie fmtMoney (Zahlteil desselben Währungsformats; de-AT ohne Währung setzte ein Leerzeichen als Tausendertrenner).
+ * Immer ohne Vorzeichen (die Anzeigen nennen „Erstatten“/„Guthaben“). Eingabefelder nutzen weiter fmtNum („1428,00“).
+ */
+export const fmtAmount = (n) =>
+  money
+    .formatToParts(Math.abs(Math.round((Number(n) || 0) * 100) / 100))
+    .filter((p) => p.type !== 'currency' && p.type !== 'literal' && p.type !== 'minusSign')
+    .map((p) => p.value)
+    .join('');
+
 const toDate = (s) => (s instanceof Date ? s : new Date(String(s).replace(' ', 'T')));
 
 export const fmtDate = (s) => (s ? toDate(s).toLocaleDateString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–');

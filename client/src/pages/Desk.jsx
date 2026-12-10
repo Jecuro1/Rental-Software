@@ -105,6 +105,10 @@ export default function Desk() {
   const confirm = useConfirm();
   const { user, settings, can } = useAuth();
   const manager = can('manager');
+  /* Laufkunde (§1.7): Kundennummer des Laufkunden-Kontos aus den Einstellungen */
+  const walkinNo = String(settings?.walkin_customer_no || '').trim();
+  /** ist c das Laufkunden-Konto? Dann wird es nie wie ein normaler Kunde geladen (fremde Laufkunden-Verleihe, §1.7/§3.2) */
+  const isWalkinCust = (c) => !!walkinNo && String(c?.customer_no || '').toUpperCase() === walkinNo.toUpperCase();
   const { connected } = useLiveStatus() || {};
   const scanRef = useRef(null);
   const [term, setTerm] = useState('');
@@ -286,6 +290,7 @@ export default function Desk() {
       restore.touched = [...new Set([...(restore.touched || []), ...cr.ids])];
       restore.pinned = [...new Set([...(restore.pinned || []), ...cr.ids])];
     }
+    if (cr?.customerId === c.id && cr.pin?.length) restore.pinned = [...new Set([...(restore.pinned || []), ...cr.pin])];
     // Laufkunde (§1.7): Altverträge des Kontos werden nicht geladen, nur in diesem Vorgang berührte/angeheftete
     V.load(c, { restore, walkin: !!dRef.current.sRef.current.walkin });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -477,9 +482,11 @@ export default function Desk() {
   /**
    * Kunde laden – ist ein anderer Vorgang offen, erst fragen (§4.4: Parken und wechseln / Positionen mitnehmen / Zurück;
    * nur Kundendaten geändert: §1.2 „Kundendaten geändert“). fromBand: Treffer der Nachname-Suche – der getippte Name war die
-   * Suche, kein Neukunde.
+   * Suche, kein Neukunde. pin: Verträge, die nach dem Laden angeheftet erscheinen (Fall b: der Verleih des gescannten Artikels).
+   * Laufkunden-Konto (§1.7): immer als Laufkunde (Band schreibgeschützt, nur berührte/angeheftete Verleihe, nur Karte/Bar) und
+   * ohne Fortsetzen eines geparkten Laufkunden-Vorgangs – der gehört einem anderen Gast.
    */
-  const switchCustomer = async (c, { fromBand = false } = {}) => {
+  const switchCustomer = async (c, { fromBand = false, pin = [] } = {}) => {
     const D = dRef.current;
     const cur = D.sRef.current;
     if (cur.customer?.id === c.id) {
@@ -487,9 +494,12 @@ export default function Desk() {
       focusScan();
       return true;
     }
+    const wk = isWalkinCust(c);
+    const pickOpts = wk ? { walkin: true } : undefined;
+    const loadedText = wk ? `${c.customer_no || ''} Laufkunde geladen`.trim() : `${c.customer_no || ''} ${customerName(c)} geladen`.trim();
     // 1. offenes Geld aus Rückgaben (fremde Verträge des Wechselziels gehen mit, §4.4)
     if (!(await askPending(c.id))) return false;
-    carry.current = { customerId: c.id, ids: foreignOf(devRef.current.sRef.current.foreignTouched, c.id) };
+    carry.current = { customerId: c.id, ids: foreignOf(devRef.current.sRef.current.foreignTouched, c.id), pin };
     const info = custInfo();
     if (cur.customer || (info.isNew && !fromBand)) {
       const reasons = dirtyReasons(cur, info).filter((r) => !(fromBand && r.key === 'newCustomer'));
@@ -514,9 +524,9 @@ export default function Desk() {
           return false;
         }
         if (v === 'alt') {
-          await D.pickCustomer(c);
+          await D.pickCustomer(c, pickOpts);
           await waitDev(c.id);
-          say('ok', `${c.customer_no || ''} ${customerName(c)} geladen – Positionen mitgenommen`.trim());
+          say('ok', `${loadedText} – Positionen mitgenommen`);
           return true;
         }
         D.park();
@@ -528,9 +538,9 @@ export default function Desk() {
       await tick();
     }
     const D2 = dRef.current;
-    if (!D2.resumeFor((x) => x.customer?.id === c.id)) await D2.pickCustomer(c);
+    if (wk || !D2.resumeFor((x) => x.customer?.id === c.id)) await D2.pickCustomer(c, pickOpts);
     await waitDev(c.id);
-    say('ok', `${c.customer_no || ''} ${customerName(c)} geladen`.trim());
+    say('ok', loadedText);
     focusScan();
     return true;
   };
@@ -793,7 +803,7 @@ export default function Desk() {
     const D = dRef.current;
     const V = devRef.current;
     const m = modeRef.current;
-    const ctx = { customerId: D.sRef.current.customer?.id ?? null, contracts: V.sRef.current.contracts, draftIds: new Set(D.allIds) };
+    const ctx = { customerId: D.sRef.current.customer?.id ?? null, walkin: !!D.sRef.current.walkin, contracts: V.sRef.current.contracts, draftIds: new Set(D.allIds) };
     let dec = decideSwap(a, m, ctx);
     if (dec.case === 'needRental') dec = decideSwap(a, m, { ...ctx, rental: await api.get(`/rentals/${dec.rentalId}`) });
     if (dec.error) {
@@ -842,6 +852,7 @@ export default function Desk() {
     const info = custInfo();
     const ctx = {
       customerId: cur.customer?.id ?? null,
+      walkin: !!cur.walkin,
       dirty: dirtyReasons(cur, info).length > 0,
       isNew: info.isNew,
       blocked: !!cur.customer?.blocked,
@@ -864,10 +875,12 @@ export default function Desk() {
       }
       case 'b': {
         const c = await freshCustomer(dec.customerId);
-        if (!(await switchCustomer(c))) return;
-        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('info', `${customerName(c)} geladen – ${a.barcode} nicht zurückgebucht`);
+        // Verleih anheften: beim Laufkunden (§1.7) ist er sonst nicht im Raster, auch wenn „Eben erst ausgegeben“ abgebrochen wird
+        if (!(await switchCustomer(c, { pin: [dec.rentalId] }))) return;
+        const who = isWalkinCust(c) ? 'Laufkunde' : customerName(c);
+        if (dec.justIssued && !(await askJustIssued(a, dec))) return say('info', `${who} geladen – ${a.barcode} nicht zurückgebucht`);
         const res = await doReturn(a, { expectRental: dec.rentalId, expectNo, own: true, damage });
-        if (res?.ok) say('ok', `Rückgabe ${a.barcode} · Kunde ${customerName(c)} geladen`);
+        if (res?.ok) say('ok', `Rückgabe ${a.barcode} · ${isWalkinCust(c) ? 'Laufkunde' : `Kunde ${who}`} geladen`);
         return;
       }
       case 'c': {
@@ -884,7 +897,8 @@ export default function Desk() {
         if (!v) return focusScan();
         if (v === true && dec.adopt) {
           const c = await freshCustomer(dec.customerId);
-          await D.pickCustomer(c, { keepDiscount: true });
+          carry.current = { customerId: c.id, ids: [], pin: [dec.rentalId] };
+          await D.pickCustomer(c, { keepDiscount: true, walkin: isWalkinCust(c) });
           if (!(await waitDev(c.id))) return;
           return doReturn(a, { expectRental: dec.rentalId, expectNo, own: true });
         }
@@ -1291,7 +1305,6 @@ export default function Desk() {
   }, [connected]);
 
   /* ---------------- Laufkunde (§1.7) ---------------- */
-  const walkinNo = String(settings?.walkin_customer_no || '').trim();
   /**
    * Laufkunde-Konto laden (Knopf „Laufkunde“, F9 ohne Kunde, „Wieder öffnen“): Kunde = Konto aus der Einstellung, Band
    * schreibgeschützt, erste Person ist eine normale Person ohne Namen. pin: Verträge, die danach angezeigt werden sollen.
@@ -2032,7 +2045,7 @@ export default function Desk() {
           focusScan();
         }}
       />
-      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} walkin={!!s.walkin} onWaive={waiveInPanel} onScan={buf.hold} foreign={co.dialog ? pendingList({ foreignTouched: dev.foreignTouched }) : []} />
+      <CheckoutPanel co={co} d={d} newCustomer={newOk ? cust.form : null} walkin={!!s.walkin} onWaive={waiveInPanel} onScan={buf.hold} foreign={co.dialog ? pendingList({ foreignTouched: dev.foreignTouched }) : []} idDocument={s.walkin ? null : cust.form.id_document || ''} />
       <Modal
         open={!!co.report}
         onClose={co.closeReport}

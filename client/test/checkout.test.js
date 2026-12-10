@@ -8,7 +8,7 @@ import {
   deskMoney, depositSummary, buildCheckout, depositDefault, resolveSelection, defaultMethod, initialSelection, withMethod, withOld, withDeposit,
   cashMath, offsetText, needsPrint, stepsFor, staleChanged, staleIds, planMatches, printTarget, logLine, resultText, resultParts, LATER, NOTHING,
   openWantedList, restReservationBody, lostRentalCandidate, sameItems, stepBooked, changedRows, carrySelection, printHint,
-  cashTotalText, changeInfo, foreignInfoText
+  cashTotalText, changeInfo, foreignInfoText, newDepositLine
 } from '../src/desk/checkout.js';
 import { prepaidOf } from '../src/desk/contracts.js';
 import { fmtPct } from '../src/lib/format.js';
@@ -359,6 +359,11 @@ test('Druckhinweis im Kassieren-Fuß', () => {
   assert.equal(printHint(plan, { ...withMethod(plan, sel, LATER), printContract: false }), 'Nichts wird kassiert – Beträge bleiben am Verleih offen');
   const only = buildCheckout({ draft: draftOf([SS]) });
   assert.equal(printHint(only, { ...initialSelection(only), printContract: false }), 'Kein Druck');
+  // „Später“ mit neuer Bar-Kaution: nicht „Nichts wird kassiert“ – die Kaution geht bar in die Kasse
+  const dep = buildCheckout({ draft: draftOf([SS], { deposit: { amount: '50', type: 'bar' } }) });
+  const hint = printHint(dep, { ...withMethod(dep, initialSelection(dep), LATER), printContract: false });
+  assert.equal(hint, 'Nur Kaution € 50,00 bar – Verleihbetrag bleibt offen');
+  assert.equal(printHint(dep, withMethod(dep, initialSelection(dep), LATER)), 'Druckt Verleihschein');
 });
 
 test('Laufkunde zahlt sofort: „Jetzt bezahlt“ fest = toPay, kein Teilbetrag (§1.7)', () => {
@@ -377,8 +382,11 @@ test('Bar-Summe mit neuer Bar-Kaution und „Fehlt“ bei zu wenig Gegeben (Anze
   assert.equal(cashTotalText(cashMath(plan, bar), 'bar'), 'Bar gesamt € 111,00 (zu zahlen € 61,00 + Kaution € 50,00)');
   const karte = withMethod(plan, bar, 'karte');
   assert.equal(cashTotalText(cashMath(plan, karte), 'karte'), 'Bar zu erhalten: Kaution € 50,00');
+  // „Später“: die Bar-Kaution bucht der Server trotzdem bar in die Kasse – die Zeile bleibt wie bei Karte
+  assert.equal(cashTotalText(cashMath(plan, withMethod(plan, bar, LATER)), LATER), 'Bar zu erhalten: Kaution € 50,00');
   const ohne = buildCheckout({ contracts: [], draft: draftOf([SS]) });
   assert.equal(cashTotalText(cashMath(ohne, withMethod(ohne, initialSelection(ohne), 'bar')), 'bar'), '');
+  assert.equal(cashTotalText(cashMath(ohne, withMethod(ohne, initialSelection(ohne), LATER)), LATER), '');
   // zu wenig gegeben: Rückgeld negativ → „Fehlt“; genug → Rückgeld; nichts eingetragen → „–“
   const short = cashMath(plan, { ...bar, given: '100' });
   assert.equal(short.change, -11);
@@ -416,4 +424,19 @@ test('Ergebniszeile nach dem Kassieren in Teilen: Verleih-Nr. und Betrag bleiben
   assert.equal(partsText(p2), t2);
   assert.deepEqual(p2.at(-1), { cut: ' · Kaution V-2026-000015 zurück' });
   assert.equal(resultParts(resultText({ zuZahlen: -12 })), null, 'ohne neuen Verleih: ein Teil');
+});
+
+test('Kaution neu im Kassieren (§6.2, DESIGN §2.12): Ausweis ohne Betrag, Kreditkarte, Bar, Vorschlag nur als Hinweis', () => {
+  const nrOf = (deposit) => buildCheckout({ draft: draftOf([SS], { deposit }) }).newRental;
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'ausweis' }), { idDocument: 'L01X00T47' }), { text: 'Ausweis · L01X00T47', amount: null });
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'ausweis' }), { idDocument: ' ' }), { text: 'Ausweis · Nr. fehlt', amount: null });
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'ausweis' }), { idDocument: null }), { text: 'Ausweis', amount: null });
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'kreditkarte' })), { text: 'Kreditkarte', amount: null });
+  assert.deepEqual(newDepositLine(nrOf({ amount: '100', type: 'bar' })), { text: 'Bar – wird mit kassiert', amount: 100 });
+  assert.deepEqual(newDepositLine(nrOf({ amount: '100', type: '' })), { text: 'Art wählen', amount: 100 });
+  // keine Kaution: mit Vorschlag nur ein leiser Hinweis (geändert wird im Band), sonst nichts
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: '' }), { suggestion: 50 }), { hint: 'Keine Kaution · Vorschlag € 50,00 (im Band)' });
+  assert.equal(newDepositLine(nrOf({ amount: '', type: '' })), null);
+  assert.deepEqual(newDepositLine(nrOf({ amount: '', type: 'bar' }), { suggestion: 50 }), { hint: 'Keine Kaution · Vorschlag € 50,00 (im Band)' });
+  assert.equal(newDepositLine(null, { suggestion: 50 }), null);
 });

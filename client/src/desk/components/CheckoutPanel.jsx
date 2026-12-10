@@ -8,9 +8,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { ShoppingBag, Wallet, Printer, StickyNote, Clock, Undo2, ShieldCheck, RotateCcw, Plus, UserRound } from 'lucide-react';
-import { fmtMoney, fmtNum, fmtPct, fmtTime, parseNum, customerName, DEPOSIT_TYPES } from '../../lib/format.js';
+import { fmtMoney, fmtNum, fmtAmount, fmtPct, fmtTime, parseNum, customerName } from '../../lib/format.js';
 import { dayLabel } from '../../lib/rental/model.js';
-import { offsetText, cashTotalText, changeInfo, foreignInfoText, depositDefault, printHint, LATER } from '../checkout.js';
+import { offsetText, cashTotalText, changeInfo, foreignInfoText, depositDefault, printHint, newDepositLine, LATER } from '../checkout.js';
 import { Modal, MoneyInput, PayMethodPicker, useScanGuard } from '../../components/ui.jsx';
 
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
@@ -24,21 +24,27 @@ function quickGiven(bar) {
 /** Laufkunde zahlt sofort (§1.7): Rechnung und Später gesperrt */
 const WALKIN_OFF = { rechnung: 'Laufkunde zahlt sofort', later: 'Laufkunde zahlt sofort' };
 
-/** Zusammensetzung eines Altvertrags: „Miete € 41,00 · Verspätung € 18,00 · Schaden € 0,00 − bezahlt € 10,00“ */
+/**
+ * Zusammensetzung eines Altvertrags: „Miete € 41,00 · Verspätung € 18,00 · Schaden € 0,00 − bezahlt € 10,00“. Jedes Paar
+ * Bezeichnung + Betrag bricht nie um (.nowrap, „Erlassen“ gehört zur Verspätung) – umbrochen wird nur an „ · “ / „ − “.
+ */
 function OldParts({ o, onWaive, busy }) {
   return (
     <span className="dk-co-parts">
-      Miete {fmtMoney(o.rent)}
+      <span className="nowrap">Miete {fmtMoney(o.rent)}</span>
       {o.late > 0.009 ? (
         <>
-          {' · '}Verspätung {fmtMoney(o.late)}
-          {onWaive ? (
-            <button type="button" className="dk-mini dk-co-waive" disabled={busy} title={`Verspätung ${o.contract_no} erlassen`} onClick={() => onWaive(o.id)}>Erlassen</button>
-          ) : null}
+          {' · '}
+          <span className="nowrap">
+            Verspätung {fmtMoney(o.late)}
+            {onWaive ? (
+              <button type="button" className="dk-mini dk-co-waive" disabled={busy} title={`Verspätung ${o.contract_no} erlassen`} onClick={() => onWaive(o.id)}>Erlassen</button>
+            ) : null}
+          </span>
         </>
       ) : null}
-      {o.damage > 0.009 ? <> · Schaden {fmtMoney(o.damage)}</> : null}
-      {o.paid > 0.009 ? <> − bezahlt {fmtMoney(o.paid)}</> : null}
+      {o.damage > 0.009 ? <>{' · '}<span className="nowrap">Schaden {fmtMoney(o.damage)}</span></> : null}
+      {o.paid > 0.009 ? <>{' − '}<span className="nowrap">bezahlt {fmtMoney(o.paid)}</span></> : null}
     </span>
   );
 }
@@ -47,9 +53,10 @@ function OldParts({ o, onWaive, busy }) {
  * newCustomer: Bandstand eines Neukunden (wird beim Kassieren angelegt) – nur für die Kopfzeile; walkin: Laufkunde;
  * onWaive(id): „Erlassen“ an der gebuchten Verspätung eines Altvertrags (§4.6, danach baut der Dialog den Plan neu);
  * onScan(code): Scan in ein Textfeld des Panels („Jetzt bezahlt“, „Gegeben“, Notiz) – Feld bleibt, Code wartet (§4.10);
- * foreign: fremde Verleihe mit offenem Geld (Fall d) – nur Infozeile, kassiert wird beim anderen Kunden (Q15).
+ * foreign: fremde Verleihe mit offenem Geld (Fall d) – nur Infozeile, kassiert wird beim anderen Kunden (Q15);
+ * idDocument: Ausweis-Nr. aus dem Band für „Kaution neu: Ausweis · …“ (null = ohne Nummer, Laufkunde).
  */
-export default function CheckoutPanel({ co, d, newCustomer = null, walkin = false, onWaive, onScan, foreign = [] }) {
+export default function CheckoutPanel({ co, d, newCustomer = null, walkin = false, onWaive, onScan, foreign = [], idDocument = '' }) {
   const open = !!co.dialog;
   // „+ Notiz zum Verleih“ ist aufklappbar (DESIGN §2.12); eine vorhandene Notiz steht immer offen
   const [noteOpen, setNoteOpen] = useState(false);
@@ -67,6 +74,19 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
   runRef.current = co.run;
   const busyRef = useRef(false);
   busyRef.current = co.busy;
+  // Zahlart „Bar“ vom Benutzer gewählt → danach „Gegeben“ fokussieren (das Feld gibt es erst nach dem Neuzeichnen). Nur bei
+  // echter Wahl – nicht bei Live-Neuplanung, „Erlassen“ oder übernommener Auswahl
+  const givenRef = useRef(null);
+  const wantGiven = useRef(false);
+  useEffect(() => {
+    if (!wantGiven.current) return;
+    wantGiven.current = false;
+    givenRef.current?.querySelector('input')?.focus();
+  });
+  const chooseMethod = (m) => {
+    if (m === 'bar' && co.dialog?.sel?.method !== 'bar') wantGiven.current = true;
+    co.chooseMethod(m);
+  };
 
   // eigener F9-Handler des Dialogs (der FKeyProvider ruht, solange ein .modal-backdrop existiert)
   useEffect(() => {
@@ -91,7 +111,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
   const quick = sel.method === 'bar' ? quickGiven(cash.bar) : [];
   const sums = s.persons.map((p, i) => [p.name || `Person ${i + 1}`, p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
   const parts = nr ? [`${nr.count} ${nr.count === 1 ? 'Position' : 'Positionen'}`, tage(days), `bis ${dayLabel(s.end)} ${fmtTime(s.end)}`, s.insurance && 'Bruchschutz', nr.discountAmt > 0 && `Rabatt ${fmtPct(nr.pct)}\u00a0%`, nr.prepaid > 0 && `Anzahlung ${fmtMoney(nr.prepaid)}`].filter(Boolean) : [];
-  const depType = DEPOSIT_TYPES.find(([v]) => v === nr?.deposit.type)?.[1];
+  const depLine = newDepositLine(nr, { idDocument, suggestion: totals.depositSuggestion });
   const hint = printHint(plan, sel);
   const locked = co.busy || co.locked;
   const mark = (id) => (co.changed?.has(id) ? <span className="dk-co-chg">geändert – neu geladen</span> : null);
@@ -112,7 +132,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
       footer={
         <>
           <span className="foot-note dk-co-hint">{hint}</span>
-          <button type="button" className="btn btn-ghost" onClick={co.close} disabled={co.busy} title="Zurück (Esc)">Zurück</button>
+          <button type="button" className="btn btn-ghost" onClick={co.close} disabled={co.busy} title="Zurück (Esc)">Zurück <kbd aria-hidden="true">Esc</kbd></button>
           <button type="button" className="dk-cta dk-co-go" onClick={() => co.run()} aria-disabled={locked || undefined} aria-busy={co.busy || undefined} title={co.locked ? 'Eben geändert – bitte prüfen' : undefined}>
             <span className="dk-cta-l">{co.busy ? 'Buche …' : cash.label}</span>
             <kbd aria-hidden="true">F9</kbd>
@@ -145,7 +165,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
               <span className="dk-co-ico" aria-hidden="true">{refund ? <RotateCcw size={15} /> : <Clock size={15} />}</span>
               <span className="dk-co-tx">
                 <b>{refund ? <>Guthaben {o.contract_no} erstatten</> : <>Nachzahlung {o.contract_no}</>}{mark(o.id)}</b>
-                {refund ? <span>Gebucht {fmtMoney(o.total)} · bezahlt {fmtMoney(o.paid)}</span> : <OldParts o={o} onWaive={!later && onWaive && !co.busy ? onWaive : null} busy={locked} />}
+                {refund ? <span className="dk-co-parts"><span className="nowrap">Gebucht {fmtMoney(o.total)}</span>{' · '}<span className="nowrap">bezahlt {fmtMoney(o.paid)}</span></span> : <OldParts o={o} onWaive={!later && onWaive && !co.busy ? onWaive : null} busy={locked} />}
                 {o.lateComing && !refund ? <span className="dk-co-warn">Verspätung kommt bei Rückgabe dazu</span> : null}
               </span>
               <span className="dk-co-amt" data-strike={off || undefined}>{refund ? `− ${fmtMoney(-o.balance)}` : fmtMoney(o.balance)}</span>
@@ -172,13 +192,15 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
             </div>
           );
         })}
-        {nr && nr.deposit.amount > 0 && (
+        {depLine?.text ? (
           <div className="dk-co-line" data-tone="muted">
             <span className="dk-co-ico" aria-hidden="true"><Wallet size={15} /></span>
-            <span className="dk-co-tx"><b>Kaution neu</b><span>{depType || 'Art wählen'}{nr.deposit.type === 'bar' ? ' – wird mit kassiert' : ''}</span></span>
-            <span className="dk-co-amt">{fmtMoney(nr.deposit.amount)}</span>
+            <span className="dk-co-tx"><b>Kaution neu</b><span>{depLine.text}</span></span>
+            <span className="dk-co-amt">{depLine.amount != null ? fmtMoney(depLine.amount) : ''}</span>
           </div>
-        )}
+        ) : depLine?.hint ? (
+          <p className="dk-co-offset dk-co-nodep">{depLine.hint}</p>
+        ) : null}
         {foreign.map((r) => (
           <div key={`f${r.id}`} className="dk-co-line dk-co-foreign" data-tone="warn">
             <span className="dk-co-ico" aria-hidden="true"><UserRound size={15} /></span>
@@ -212,12 +234,12 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
 
       <div className="dk-co-total">
         <span>{cash.zuZahlen < 0 ? 'Erstatten' : 'Zu zahlen'}</span>
-        <b data-zero={Math.abs(cash.zuZahlen) <= 0.009 || undefined}><span className="dk-cur">€</span>{fmtNum(Math.abs(cash.zuZahlen))}</b>
+        <b data-zero={Math.abs(cash.zuZahlen) <= 0.009 || undefined}><span className="dk-cur">€</span>{fmtAmount(cash.zuZahlen)}</b>
       </div>
 
       <div className="dk-co-sec">
         <div className="dk-co-h">Zahlart</div>
-        <div className="dk-co-pay"><PayMethodPicker value={sel.method} onChange={co.chooseMethod} withLater icons disabled={walkin ? WALKIN_OFF : undefined} /></div>
+        <div className="dk-co-pay"><PayMethodPicker value={sel.method} onChange={chooseMethod} withLater icons disabled={walkin ? WALKIN_OFF : undefined} /></div>
         {!later && cash.payNewEditable && (
           <label className="dk-co-f">
             <span>Jetzt bezahlt</span>
@@ -227,7 +249,7 @@ export default function CheckoutPanel({ co, d, newCustomer = null, walkin = fals
         {cashTotal && <p className="dk-co-cashsum">{cashTotal}</p>}
         {sel.method === 'bar' && cash.bar > 0.009 && (
           <>
-            <div className="dk-co-given">
+            <div className="dk-co-given" ref={givenRef}>
               <label className="dk-co-f">
                 <span>Gegeben</span>
                 <MoneyInput value={sel.given} placeholder="Betrag" ariaLabel="Gegeben" onChange={(v) => co.setSel({ given: v })} onScan={onScan} />
