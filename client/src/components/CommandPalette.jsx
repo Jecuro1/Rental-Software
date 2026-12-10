@@ -60,13 +60,14 @@ export default function CommandPalette({ onClose }) {
   }, [term, can]);
   const s = useUniSearch(term, LIMITS_LOW, funcs);
 
-  // Wechsel in eine andere Maske: eine Verlassen-Sperre (Rückgabe bzw. Theke mit offenem Geld/Kaution) fragt erst nach.
+  // Wechsel in eine andere Maske: hat die offene Maske eine Verlassen-Sperre (Rückgabe oder Theke mit offenem Geld bzw.
+  // offener Kaution aus Rückgaben, SPEC §7.3), fragt sie erst nach – auch beim Ziel „Rückgabe“.
   // Ziele auf derselben Maske fragt die Maske selbst: die Rückgabe beim Öffnen des anderen Vertrags, die Theke ('/')
   // beim Kundenwechsel über den Deep-Link (SPEC §4.4) – sonst käme dieselbe Rückfrage zweimal.
   const go = async (path, state) => {
     onClose();
     const here = (path.startsWith('/rueckgabe') && loc.pathname === '/rueckgabe') || (/^\/(\?|$)/.test(path) && loc.pathname === '/');
-    if (!here && !path.startsWith('/rueckgabe') && !(await canLeave())) return;
+    if (!here && !(await canLeave())) return;
     nav(path, state ? { state } : undefined);
   };
   /**

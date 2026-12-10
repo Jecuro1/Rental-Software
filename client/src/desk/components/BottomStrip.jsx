@@ -22,7 +22,9 @@ export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Verleih scannen – oder Na
 export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, onKeyDown, busy, persons, active, onPickPerson, uni, exec, term }, ref) {
   const [menu, setMenu] = useState(false);
   const p = persons[Math.min(active, Math.max(0, persons.length - 1))];
-  const forName = p ? p.name || `Person ${Math.min(active, persons.length - 1) + 1}` : '';
+  // Vorname wie Personenspalte und Chips; der volle Name steht im title und im Menü „Scan-Ziel“
+  const fullName = p ? p.name || `Person ${Math.min(active, persons.length - 1) + 1}` : '';
+  const forName = firstName(fullName);
   return (
     <div className="dk-scanwrap">
       {uni?.showing && (
@@ -48,7 +50,7 @@ export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, 
         {busy ? <span className="dk-busy" aria-hidden="true">…</span> : null}
         {forName ? (
           <span className="pop-anchor">
-            <button type="button" className="dk-for" aria-haspopup="menu" aria-expanded={menu} title={`Gescannte Artikel gehen an ${forName} – Klick: Person wählen`} onClick={() => setMenu(!menu)}>
+            <button type="button" className="dk-for" aria-haspopup="menu" aria-expanded={menu} title={`Gescannte Artikel gehen an ${fullName} – Klick: Person wählen`} onClick={() => setMenu(!menu)}>
               für <b>{forName}</b> <ChevronDown size={13} aria-hidden="true" />
             </button>
             <Popover open={menu} onClose={() => setMenu(false)} align="right" width={240} className="dk-menu dk-menu-up">

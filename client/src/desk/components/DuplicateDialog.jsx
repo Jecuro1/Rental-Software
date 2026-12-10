@@ -16,7 +16,7 @@ export default function DuplicateDialog({ hits, onDone }) {
       width={600}
       footer={
         <>
-          <Button variant="ghost" autoFocus onClick={() => onDone(null)}>Zurück</Button>
+          <Button variant="ghost" autoFocus data-default onClick={() => onDone(null)}>Zurück</Button>
           <Button onClick={() => onDone('new')}>Trotzdem neu anlegen</Button>
         </>
       }

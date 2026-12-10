@@ -588,6 +588,8 @@ export function ConfirmProvider({ children }) {
       prev.focus?.();
     }, 0);
   };
+  // Fokus auf „Abbrechen“/„Zurück“, sobald etwas Gefährliches oder Unumkehrbares bestätigt würde
+  const cancelFirst = !!(state?.danger || state?.focusCancel || state?.altDanger);
   return (
     <ConfirmCtx.Provider value={confirm}>
       {children}
@@ -599,10 +601,11 @@ export function ConfirmProvider({ children }) {
         width={state?.width || (state?.message && typeof state.message !== 'string' ? 600 : state?.alt ? 560 : 520)}
         footer={
           <>
-            <Button variant="ghost" onClick={() => close(false)} autoFocus={!!(state?.danger || state?.focusCancel || state?.altDanger)}>{state?.cancel || 'Abbrechen'}</Button>
+            {/* data-default: der vorgewählte (sichere) Knopf trägt seine Markierung auch nach Mausbedienung (DESIGN 2.13) */}
+            <Button variant="ghost" onClick={() => close(false)} autoFocus={cancelFirst} data-default={cancelFirst || undefined}>{state?.cancel || 'Abbrechen'}</Button>
             {/* alt: dritte Wahl zwischen Abbrechen und OK – Ergebnis 'alt' (z. B. „Ohne Reservierung abschließen“) */}
             {state?.alt && <Button variant={state?.altDanger ? 'danger' : 'default'} onClick={() => close('alt')}>{state.alt}</Button>}
-            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus={!state?.danger && !state?.focusCancel && !state?.altDanger}>
+            <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus={!cancelFirst} data-default={!cancelFirst || undefined}>
               {state?.ok || 'OK'}
             </Button>
           </>

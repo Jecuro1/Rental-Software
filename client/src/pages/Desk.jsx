@@ -21,6 +21,7 @@ import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useLive, useLiveStatus } from '../lib/live.jsx';
 import { useApi, useMedia } from '../lib/hooks.js';
+import { getDraft, dropDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
@@ -82,6 +83,8 @@ const reasonsBody = (reasons, tail) => (
     <p>{tail}</p>
   </>
 );
+/** Verleih-Nr. im Text einer Rückfrage: neutrales Etikett, bricht nie am Bindestrich um (DESIGN 2.13) */
+const VNr = ({ no }) => (no ? <span className="dk-tag dk-tag-in">{no}</span> : null);
 /** zuletzt an diesem Platz gespeicherter Vertrag (Verleihschein/Duplikat/Rechnung im Leerzustand) – überlebt Seitenwechsel */
 let lastSavedRental = null;
 
@@ -695,7 +698,8 @@ export default function Desk() {
   const askJustIssued = (a, dec) =>
     confirm({
       title: 'Eben erst ausgegeben',
-      message: `${a.barcode} ${labelOf(a)} wurde eben erst ausgegeben (${fmtTime(dec.item?.issued_at)}, ${dec.rental?.contract_no}). Wirklich zurückbuchen?`,
+      message: <p><b>{a.barcode} {labelOf(a)}</b> wurde eben erst ausgegeben ({fmtTime(dec.item?.issued_at)}, <span className="nowrap"><VNr no={dec.rental?.contract_no} />).</span> Wirklich zurückbuchen?</p>,
+      width: 520,
       ok: 'Zurückbuchen',
       cancel: 'Abbrechen',
       focusCancel: true
@@ -761,7 +765,7 @@ export default function Desk() {
       setMode({ kind: 'swap', item: { ...dec.item, rental_id: dec.rentalId } });
       return say('ok', `Tausch: ${a.barcode} – jetzt neuen Artikel scannen`);
     }
-    if (dec.otherCategory && !(await confirm({ title: 'Andere Kategorie', message: `${a.barcode} ist ${a.category_name}, nicht ${dec.item.category_name}. Andere Kategorie – Preis wird neu berechnet, Z-Wert prüfen.`, ok: 'Tauschen', cancel: 'Abbrechen', focusCancel: true })))
+    if (dec.otherCategory && !(await confirm({ title: 'Andere Kategorie', message: <p><b>{a.barcode}</b> ist <b>{a.category_name}</b>, nicht <b>{dec.item.category_name}</b>. Andere Kategorie – Preis wird neu berechnet, Z-Wert prüfen.</p>, width: 520, ok: 'Tauschen', cancel: 'Abbrechen', focusCancel: true })))
       return focusScan();
     const old = dec.item;
     const res = await V.swap(dec.rentalId, old.id, a.barcode);
@@ -823,7 +827,8 @@ export default function Desk() {
         const name = customerName(owner);
         const v = await confirm({
           title: `Artikel gehört ${name} (${dec.rental.contract_no})`,
-          message: `${a.barcode} ${label} ist an ${name} verliehen${dec.justIssued ? ` – eben erst ausgegeben (${fmtTime(dec.item?.issued_at)})` : ''}. Der Vorgang hier hat keinen Kunden.`,
+          message: <p><b>{a.barcode} {label}</b> ist an <b>{name}</b> verliehen{dec.justIssued ? ` – eben erst ausgegeben (${fmtTime(dec.item?.issued_at)})` : ''}. Der Vorgang hier hat keinen Kunden.</p>,
+          width: dec.adopt ? 560 : 520,
           ...(dec.adopt ? { ok: `${owner.last_name || name} übernehmen und zurückbuchen`, alt: 'Nur zurückbuchen' } : { ok: 'Nur zurückbuchen' }),
           cancel: 'Abbrechen',
           focusCancel: true
@@ -843,7 +848,8 @@ export default function Desk() {
         const name = customerName(dec.rental.customer || a.current);
         const ok = await confirm({
           title: 'Artikel gehört einem anderen Kunden',
-          message: `${a.barcode} ${label} ist an ${name} verliehen (${dec.rental.contract_no}, fällig ${fmtDue(dec.rental.end_at)}). Jetzt dort zurückbuchen?`,
+          message: <p><b>{a.barcode} {label}</b> ist an <b>{name}</b> verliehen <span className="nowrap">(<VNr no={dec.rental.contract_no} />,</span> fällig {fmtDue(dec.rental.end_at)}). Jetzt dort zurückbuchen?</p>,
+          width: 520,
           ok: 'Dort zurückbuchen',
           cancel: 'Abbrechen',
           danger: true
@@ -1151,7 +1157,7 @@ export default function Desk() {
         return setPriceFor(row);
       case 'remove': {
         if (!manager) return toast.warn('Nur Leitung');
-        const ok = await confirm({ title: 'Position stornieren?', message: `${it.barcode} ${itemLabel(it)} wird aus ${r.contract_no} entfernt (Preis entfällt).`, ok: 'Stornieren', cancel: 'Abbrechen', danger: true });
+        const ok = await confirm({ title: 'Position stornieren?', message: <p><b>{it.barcode} {itemLabel(it)}</b> wird aus <VNr no={r.contract_no} /> entfernt (Preis entfällt).</p>, width: 520, ok: 'Stornieren', cancel: 'Abbrechen', danger: true });
         if (ok && (await V.removeItem(r.id, it.id))) say('ok', `${it.barcode} storniert · ${r.contract_no}`);
         return focusScan();
       }
@@ -1458,8 +1464,20 @@ export default function Desk() {
   // Menüzeile: „In Arbeit“ setzt einen Verleih fort, „Theke“ legt einen offenen zur Seite (wie bisher auf /)
   useEffect(() => {
     const st = loc.state;
-    if (st?.resume && st.resume !== s.id) d.resume(st.resume);
-    else if (st?.resume || !st) focusScan();
+    if (st?.resume && st.resume !== s.id) {
+      // Chip „In Arbeit … fortsetzen“ auf derselben Maske (App.go fragt dann nicht): wie F2 erst offenes Geld aus Rückgaben
+      // (§4.4 Punkt 1; Kunde des Ziel-Entwurfs fragt für seine fremden Verleihe nicht), dann den jetzigen Vorgang parken
+      // bzw. – nur Kunde ohne dirty-Gründe – ohne „In Arbeit“-Eintrag schließen (§7.3). „Zurück“ lässt alles stehen.
+      const target = st.resume;
+      askPending(getDraft(target)?.s?.customer?.id).then((ok) => {
+        if (!ok || !getDraft(target)) return;
+        const D = dRef.current;
+        const cur = D.sRef.current;
+        if (dirtyReasons(cur, custInfo()).length) D.park();
+        else dropDraft(cur.id);
+        D.resume(target);
+      });
+    } else if (st?.resume || !st) focusScan();
     else if (st?.home && (d.renting || custRef.current.isNew || devRef.current.sRef.current.foreignTouched.size)) {
       // F2/„Theke“ (§7.3): erst offenes Geld aus Rückgaben, dann nur parken, wenn es etwas zu bewahren gibt (dirty, §1.2) –
       // ein nur geladener Kunde (auch mit Rückgaben) wird ohne „In Arbeit“-Eintrag geschlossen

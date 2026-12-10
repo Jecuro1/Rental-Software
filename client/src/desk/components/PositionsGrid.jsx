@@ -7,7 +7,7 @@
  * Tastatur (§3.4): ↑/↓, Bild↑/↓ (10 Zeilen), Pos1/Ende, Esc bzw. ↑ in der ersten Zeile → Scanfeld, Enter → Zeilenmenü
  * (nie eine Buchung), Entf → Zeile „neu“/„reserviert“ entfernen (Fokus auf die Nachbarzeile); Vertragsköpfe sind wählbar.
  */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, ScanBarcode, ChevronRight, PenLine } from 'lucide-react';
 import NoteBand from './NoteBand.jsx';
 import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, customerName } from '../../lib/format.js';
@@ -47,7 +47,8 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
     if (r.kind === 'head') groups.push({ head: r, rows: [] });
     else groups.at(-1)?.rows.push(r);
   }
-  const sums = persons.map((p, i) => [pName(p, i), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
+  // Personensummen mit Vornamen wie Personenspalte und Chips (DESIGN 2.7: „Max € 190,00 · Lena € 171,00 · Summe …“)
+  const sums = persons.map((p, i) => [firstName(pName(p, i)), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length]).filter(([, , n]) => n);
 
   // gescannte/getroffene Zeile in Sicht rollen (rein optisch). Abstand zu Fade und Hinweisband regelt scroll-padding von
   // .dk-gwrap (styles.css). Erscheint das Band erst danach (z. B. Reservierungshinweis), wird die Zeile erneut gerollt.
@@ -182,7 +183,14 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   <span>{tage(days)}</span>
                   {reservation && <><i className="dk-dot" /><span>aus Reservierung {reservation.reservation_no}{count.res ? ` (${count.res} ${count.res === 1 ? 'Platz' : 'Plätze'} offen)` : ''}</span></>}
                   <span className="dk-sp" />
-                  {sums.length > 1 && sums.map(([n, v]) => <span key={n} className="dk-amt"><span className="dk-amt-n">{n}</span> {fmtMoney(v)}</span>)}
+                  {sums.length > 1 && sums.map(([n, v], k) => (
+                    // Schlüssel über den Index: Vornamen können sich wiederholen
+                    <Fragment key={k}>
+                      {k ? <i className="dk-dot" /> : null}
+                      <span className="dk-amt"><span className="dk-amt-n">{n}</span> {fmtMoney(v)}</span>
+                    </Fragment>
+                  ))}
+                  {sums.length > 1 && <i className="dk-dot" />}
                   <span className="dk-amt sum">Summe {fmtMoney(totals.subtotal)}</span>
                 </div>
               </div>
@@ -215,7 +223,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
           <div className="dk-ghost" aria-hidden="true">
             <ScanBarcode size={16} className="dk-ghost-ico" />
             <span className="dk-ghost-t">
-              {target ? <>Nächsten Artikel scannen – wird <b>{pName(target, tIdx)}</b> zugeordnet.</> : s.customer ? <>Nächsten Artikel scannen – wird <b>{customerName(s.customer)}</b> zugeordnet.</> : 'Artikel scannen – ohne Kunde entsteht „Person 1“.'}
+              {target ? <>Nächsten Artikel scannen – wird <b title={pName(target, tIdx)}>{firstName(pName(target, tIdx))}</b> zugeordnet.</> : s.customer ? <>Nächsten Artikel scannen – wird <b title={customerName(s.customer)}>{firstName(customerName(s.customer))}</b> zugeordnet.</> : 'Artikel scannen – ohne Kunde entsteht „Person 1“.'}
             </span>
             <span className="dk-sp" />
             <button type="button" tabIndex={-1} className="dk-ghost-btn" onClick={onWithoutBarcode}>Ohne Barcode <kbd>F11</kbd></button>
