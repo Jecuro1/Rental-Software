@@ -21,7 +21,7 @@ import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useLive, useLiveStatus } from '../lib/live.jsx';
 import { useApi, useMedia } from '../lib/hooks.js';
-import { getDraft, dropDraft } from '../lib/drafts.js';
+import { getDraft, dropDraft, findDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys } from '../lib/fkeys.jsx';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
@@ -612,6 +612,53 @@ export default function Desk() {
     fillNew(text);
   };
 
+  /**
+   * Reservierung auf einen leeren Schirm holen, ohne einen zweiten Vorgang für denselben Kunden zu beginnen (§4.4 Punkt 3):
+   * 1. liegt sie schon „In Arbeit“ → dort weiter;
+   * 2. hat ihr Kunde einen geparkten Verleih ohne Reservierung → fortsetzen und die Reservierung dort übernehmen (Nummer,
+   *    Bruchschutz und Kaution bleiben, schon gescannte Artikel wandern auf die reservierten Plätze – wie „Reservierung
+   *    übernehmen“ bei geladenem Kunden); hat er schon eine andere Reservierung → fragen, nie still ersetzen;
+   * 3. sonst die Reservierung neu laden.
+   * Ergebnis: Text für die Ergebniszeile, null = abgebrochen.
+   */
+  const reservationOnIdle = async (rid, owner, no) => {
+    if (dRef.current.resumeFor((x) => x.reservation?.id === rid)) return `${no} – Verleih in Arbeit fortgesetzt`;
+    const parked = findDraft((x) => x.customer?.id === owner && !x.walkin);
+    if (parked) {
+      const name = customerName(parked.s.customer);
+      const other = parked.s.reservation;
+      let v = true;
+      if (other) {
+        v = await confirm({
+          title: `Verleih in Arbeit für ${name}`,
+          message: `${name} hat schon einen geparkten Verleih mit ${other.reservation_no}. Diesen fortsetzen (${no} wird dann nicht übernommen) oder ${no} als eigenen Verleih ausgeben?`,
+          ok: 'Fortsetzen',
+          alt: `${no} getrennt ausgeben`,
+          cancel: 'Zurück'
+        });
+        if (!v) return null;
+      }
+      if (v === true) {
+        dRef.current.resume(parked.id);
+        if (other) return `Verleih in Arbeit für ${name} fortgesetzt – ${no} nicht übernommen`;
+        await tick();
+        await tick();
+        // frischer Stand des fortgesetzten Entwurfs (nicht der Abschluss von takeOver – der kennt noch den leeren Schirm)
+        const D2 = dRef.current;
+        const keep = D2.sRef.current.id === parked.id ? D2.sRef.current : parked.s;
+        try {
+          await D2.loadReservation(rid, keep);
+        } catch (e) {
+          toast.error(e);
+          return `Verleih in Arbeit für ${name} fortgesetzt`;
+        }
+        return `Verleih in Arbeit für ${name} fortgesetzt – ${no} übernommen`;
+      }
+    }
+    await dRef.current.loadReservation(rid).catch(toast.error);
+    return `${no} übernommen`;
+  };
+
   /** Reservierung übernehmen (R3, „Ausgeben“ in der Heute-Liste, Trefferliste) */
   const takeOverReservation = async (rid, known) => {
     const D = dRef.current;
@@ -629,7 +676,9 @@ export default function Desk() {
       }
     }
     const owner = r.customer_id ?? r.customer?.id;
+    const no = r.reservation_no || 'Reservierung';
     if (cur.customer?.id !== owner && !(await askPending(owner))) return;
+    let text = `${no} übernommen`;
     if (cur.customer && cur.customer.id !== owner && dirtyReasons(cur).length) {
       const v = await confirm({
         title: `Vorgang für ${customerName(cur.customer)} offen`,
@@ -641,18 +690,19 @@ export default function Desk() {
       D.park();
       await tick();
       await tick();
-      const D2 = dRef.current;
-      if (!D2.resumeFor((x) => x.reservation?.id === rid)) await D2.loadReservation(rid).catch(toast.error);
+      text = await reservationOnIdle(rid, owner, no);
     } else if (cur.customer && cur.customer.id !== owner) {
       await D.reset(false);
       await tick();
       await tick();
-      const D2 = dRef.current;
-      if (!D2.resumeFor((x) => x.reservation?.id === rid)) await D2.loadReservation(rid).catch(toast.error);
+      text = await reservationOnIdle(rid, owner, no);
+    } else if (!cur.customer && !dRef.current.dirty) {
+      // Leerzustand: auch hier zuerst ein geparkter Verleih desselben Kunden (kein zweiter Vorgang für ihn)
+      text = await reservationOnIdle(rid, owner, no);
     } else {
       await D.takeOver(rid);
     }
-    say('ok', `${r.reservation_no || 'Reservierung'} übernommen`);
+    if (text) say('ok', text);
     focusScan();
   };
 

@@ -3,7 +3,7 @@
  * Welche Verträge geladen und angezeigt werden, Index der offenen Geräte, offenes Geld aus Rückgaben („pending“) und
  * die Texte dazu. Kein React, kein DOM – prüfbar mit `node --test` (client/test/contracts.test.js).
  */
-import { fmtMoney, customerName, round2, toDateInput, addDays } from '../lib/format.js';
+import { fmtMoney, customerName, articleName, round2, toDateInput, addDays } from '../lib/format.js';
 import { hasDeposit, depositType, leaveParts } from '../components/rental/leftOpen.js';
 
 export { hasDeposit };
@@ -197,7 +197,7 @@ export const foreignDone = (r) => Math.abs(balanceOf(r)) <= 0.009 && !depositOpe
 export const reconnected = (prev, cur) => prev === false && cur === true;
 
 /** Bezeichnung einer Position kurz: „Atomic Redster“, sonst die Kategorie („Ski Premium“) */
-export const itemLabel = (i) => [i?.brand, i?.model].filter(Boolean).join(' ') || i?.category_name || '';
+export const itemLabel = (i) => articleName(i) || i?.category_name || '';
 
 /**
  * Ergebniszeile in Teilen (DESIGN 1.4: Kennungen und Beträge werden nie gekürzt): Text = fester Teil, { cut: Text } =

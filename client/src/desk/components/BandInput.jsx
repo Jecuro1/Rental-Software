@@ -10,7 +10,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useDebounced } from '../../lib/hooks.js';
-import { customerName } from '../../lib/format.js';
+import { customerName, openRentalsTag } from '../../lib/format.js';
+import { overdueByCustomer } from '../../lib/overdue.js';
 import { useScanGuard, useToast } from '../../components/ui.jsx';
 
 /** Zustandsklassen und title eines Bandfelds: geändert / an anderem Platz geändert / Warnung */
@@ -77,6 +78,9 @@ export function BandInput({ id, label, value, onChange, onScan, focusScan, chang
   return multiline ? <textarea rows={2} {...p} /> : <input {...p} />;
 }
 
+/** Etikett offene/überfällige Verleihe in der Kundenliste: überfällig rot, offen ruhig */
+const OpenTag = ({ t }) => (t ? <span className={`dk-tag ${t.over ? 'danger' : 'warn'}`} title={t.title}>{t.text}</span> : null);
+
 /** eindeutiger Treffer (wie UniSearch/CustomerPicker): genau einer, oder genau ein Name/eine Kundennummer passt exakt */
 function sureOf(list, term) {
   if (list.length === 1) return list[0];
@@ -97,6 +101,7 @@ export function LastNameCombo({ id, value, onChange, onPick, onCreate, onLeave, 
   const lid = useId();
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState({ q: '', list: [] });
+  const [over, setOver] = useState({}); // überfällige Verleihe je Kunde (Etikett wie in Strg+K)
   const [sel, setSel] = useState(-1); // -1 = nichts bewusst gewählt
   const busy = useRef(false);
   const term = String(value ?? '').trim();
@@ -109,6 +114,7 @@ export function LastNameCombo({ id, value, onChange, onPick, onCreate, onLeave, 
       if (!alive) return;
       setFound({ q: dq, list: l });
       setSel(-1);
+      if (l.some((c) => c.open_rentals > 0)) overdueByCustomer().then((m) => alive && setOver(m));
     }, () => {});
     return () => {
       alive = false;
@@ -226,7 +232,7 @@ export function LastNameCombo({ id, value, onChange, onPick, onCreate, onLeave, 
                   <span className="dk-copt-n">{customerName(o.c) || o.c.customer_no}</span>
                   <span className="dk-copt-m">{[o.c.customer_no, o.c.city].filter(Boolean).join(' · ')}</span>
                   {o.c.blocked ? <span className="dk-tag danger">gesperrt</span> : null}
-                  {o.c.open_rentals > 0 ? <span className="dk-tag warn">{o.c.open_rentals} offen</span> : null}
+                  <OpenTag t={openRentalsTag(o.c.open_rentals, over[o.c.id])} />
                 </>
               ) : (
                 <>

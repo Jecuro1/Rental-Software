@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, CalendarDays, FolderOpen, Package, UserPlus, CornerDownLeft, ChevronDown } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useDebounced } from '../lib/hooks.js';
-import { fmtTime, fmtWeekday, customerName, articleLabel, STATUS } from '../lib/format.js';
+import { fmtTime, fmtWeekday, customerName, articleLabel, openRentalsTag, STATUS } from '../lib/format.js';
 import { Avatar, Badge, Kbd, beep, useToast } from './ui.jsx';
 import CatIcon from './CatIcon.jsx';
 
@@ -86,6 +86,9 @@ const numTitle = (no, rest, q) => (
   </>
 );
 
+/** Etikett offene/überfällige Verleihe als Abzeichen: überfällig rot mit Punkt, offen grau ohne Punkt */
+const openTag = (t) => (t ? (t.over ? [t.text, 'red'] : [t.text, 'gray', false]) : null);
+
 function customerRow(c, q, now, ctx) {
   const name = customerName(c);
   const akte = { path: `/kunden/${c.id}` };
@@ -94,8 +97,9 @@ function customerRow(c, q, now, ctx) {
     lead: <Avatar name={name} size={38} />,
     title: <Hi text={name} q={q} />,
     sub: <Hi text={[c.customer_no, c.phone, c.hotel || c.city].filter(Boolean).join(' · ')} q={q} />,
-    // überfällig rot mit Punkt wie in der Kundenakte (gezählt aus den Verträgen derselben Suche), sonst neutral „n offen“
-    tag: c.blocked ? ['gesperrt', 'red', false] : ctx?.overBy[c.id] ? [`${ctx.overBy[c.id]} überfällig`, 'red'] : c.open_rentals > 0 ? [`${c.open_rentals} offen`, 'gray', false] : null,
+    // überfällig rot mit Punkt wie in der Kundenakte (gezählt aus den Verträgen derselben Suche), sonst neutral „n offen“ –
+    // dasselbe Etikett wie in der Kundenauswahl des Bands (openRentalsTag)
+    tag: c.blocked ? ['gesperrt', 'red', false] : openTag(openRentalsTag(c.open_rentals, ctx?.overBy[c.id])),
     // gesperrt: in Strg+K wie in der Kundenmaske kein Verleih – die Akte öffnen. Auf der Theke (ctx.loadBlocked) wird er
     // geladen wie aus der Nachname-Suche (SPEC §1.2: Rückgaben und alte Salden erlaubt, neuer Verleih gesperrt)
     ...(c.blocked && !ctx?.loadBlocked

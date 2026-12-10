@@ -2443,7 +2443,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-tc b { font-weight: 600; }
 .dk-tv { color: var(--text-2); }
 .dk-tw, .dk-tp, .dk-tph { color: var(--muted); }
+/* Personen: Zahl rechtsbündig wie im Entwurf (Spaltenkopf sagt „Personen“) */
+.dk-tp { text-align: right; font-variant-numeric: tabular-nums; }
 .dk-to { text-align: right; font-weight: 600; }
+/* Anzahlung einer Abholung: schon bezahlt – leise grün, normales Gewicht, nicht wie ein offener Betrag */
+.dk-paid { color: var(--ok); font-weight: 400; font-size: var(--dk-fs-xs); }
 .dk-ta { display: flex; justify-content: flex-end; padding-right: var(--dk-pad) !important; overflow: visible !important; }
 .dk .td-act.dk-ab { min-width: 0; height: 28px; padding: 0 11px; border-radius: 7px; font-size: var(--dk-fs-xs); font-weight: 650; gap: 6px; display: inline-flex; align-items: center; }
 .dk .td-act.dk-ab:focus-visible { background: var(--accent-fill); color: var(--on-accent); }

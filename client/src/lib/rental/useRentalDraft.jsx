@@ -96,6 +96,8 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     setS({
       ...blank(),
       ...(keep && { id: keep.id, insurance: keep.insurance, deposit: keep.deposit, pay: { method: keep.pay.method, amount: null, given: '' } }),
+      // derselbe Kunde: Bandeingaben und berührte/angeheftete Verleihe des fortgesetzten Vorgangs bleiben (§7.2)
+      ...(keep?.customer && keep.customer.id === r.customer?.id && { cust: keep.cust, desk: keep.desk }),
       reservation: r,
       customer: r.customer,
       // von Hand geänderter Rabatt des angefangenen Verleihs bleibt (gleicher Kunde)

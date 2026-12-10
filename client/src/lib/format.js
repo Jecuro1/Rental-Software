@@ -123,8 +123,23 @@ export const customerName = (c) => (c ? [c.first_name, c.last_name].filter(Boole
 
 /** Zustand nur als Ausnahme zeigen (bernstein) – „neu“, „sehr gut“, „gut“ sind der Normalfall (Artikelliste, Artikel-Auswahl) */
 export const condWarn = (a) => !!a.condition && !['neu', 'sehr gut', 'gut'].includes(String(a.condition).toLowerCase());
+/** Artikelname überall gleich: Marke und Modell mit Leerzeichen („Head Supershape e-Rally“) – Raster, Dialoge, Scan-Meldungen */
+export const articleName = (a) => [a?.brand, a?.model].filter(Boolean).join(' ');
+/** Name mit Maßen abgesetzt: „Head Supershape e-Rally · 157 cm“ (Artikelauswahl, Drucke, Scan-Hinweise) */
 export const articleLabel = (a) =>
-  [a.brand, a.model, a.length_cm ? `${a.length_cm} cm` : null, a.size].filter(Boolean).join(' · ');
+  [articleName(a), a?.length_cm ? `${a.length_cm} cm` : null, a?.size].filter(Boolean).join(' · ');
+
+/**
+ * Ein Etikett für die Verleihe eines Kunden (Kundenauswahl im Band, Kundensuche, Strg+K): gibt es überfällige,
+ * rot „n überfällig“, sonst neutral „n offen“; ohne offene Verleihe null.
+ */
+export function openRentalsTag(open, overdue) {
+  const over = Number(overdue) || 0;
+  const n = Number(open) || 0;
+  if (over > 0) return { text: `${over} überfällig`, over: true, title: `${n > over ? `${n} offene Verleihe, davon ` : ''}${over} überfällig` };
+  if (n > 0) return { text: `${n} offen`, over: false, title: n === 1 ? '1 offener Verleih' : `${n} offene Verleihe` };
+  return null;
+}
 
 /**
  * Zustand → [Text, Farbe]. Normalzustand (Artikel verfügbar, Reservierung bestätigt) grau – Farbe nur für Abweichungen:

@@ -8,43 +8,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, PackageCheck, Undo2, ScanBarcode, Check } from 'lucide-react';
 import { useApi } from '../../lib/hooks.js';
 import { useDrafts } from '../../lib/drafts.js';
-import { fmtMoney, fmtTime, customerName } from '../../lib/format.js';
-import { toDate, isoDay, shortDay, since, useNow } from '../../lib/when.js';
+import { fmtMoney, fmtTime } from '../../lib/format.js';
+import { isoDay, shortDay, since, useNow } from '../../lib/when.js';
 import { Segmented, Popover } from '../../components/ui.jsx';
 import { rowKeys } from '../../components/TodayRow.jsx';
-import { pendingSummaryText } from '../contracts.js';
+import { todayEntries } from '../today.js';
 import NoteBand from './NoteBand.jsx';
 
 const OPEN_RES = ['open', 'confirmed'];
-
-/**
- * Einträge der Heute-Liste (rein): drafts (useDrafts), resv (/reservations bis morgen), open (/rentals?filter=open).
- * Ergebnis [{ key, type: 'draft'|'pickup'|'return', late, at, … }] in SPEC-Reihenfolge. Entwürfe mit offenem Geld aus
- * Rückgaben (§7.2) tragen owed = „Rückgabe offen: € x · Kaution € y“.
- */
-export function todayEntries({ drafts = [], resv = [], open = [], now = new Date() }) {
-  const today = isoDay(now);
-  const out = [];
-  for (const d of drafts) {
-    out.push({ key: `d${d.id}`, type: 'draft', at: new Date(d.at), name: d.name, ref: d.reservation_no || '', what: `${d.items} Artikel`, persons: d.persons, id: d.id, owed: pendingSummaryText(d.pending) });
-  }
-  const picks = [];
-  for (const r of resv) {
-    if (r.start_at.slice(0, 10) > today || !OPEN_RES.includes(r.status)) continue;
-    const at = toDate(r.start_at);
-    picks.push({ key: `s${r.id}`, type: 'pickup', late: at < now, at, name: customerName(r), ref: r.reservation_no, what: r.summary || `${r.qty} Artikel`, phone: r.phone, id: r.id, prepaid: r.prepaid });
-  }
-  picks.sort((a, b) => b.late - a.late || a.at - b.at);
-  const rets = [];
-  for (const r of open) {
-    if (r.end_at.slice(0, 10) > today) continue;
-    const at = toDate(r.end_at);
-    const bal = Math.round((r.total - r.paid) * 100) / 100;
-    rets.push({ key: `r${r.id}`, type: 'return', late: at < now, at, name: customerName(r), ref: r.contract_no, what: r.items_out < r.items ? `${r.items_out} von ${r.items} Geräten offen` : `${r.items_out} ${r.items_out === 1 ? 'Gerät' : 'Geräte'} offen`, phone: r.phone, id: r.id, open: bal });
-  }
-  rets.sort((a, b) => b.late - a.late || a.at - b.at || a.ref.localeCompare(b.ref));
-  return [...out, ...picks, ...rets];
-}
 
 export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarcode, backTo, note, onNoteClose }) {
   const now = useNow();
@@ -120,8 +91,11 @@ function TodayItem({ r, now, onResume, onPickup, onReturn }) {
   const day = isoDay(r.at) !== isoDay(now);
   const time = r.type === 'draft' ? fmtTime(r.at) : `${day ? `${shortDay(r.at)} ` : ''}${fmtTime(r.at)}`;
   const ini = (r.name || '?').trim().charAt(0).toUpperCase();
-  // Spalte „Offen“: Saldo der Rückgabe, Anzahlung der Abholung, beim Entwurf das offene Geld aus Rückgaben (§7.2) – sonst „—“
-  const owed = r.open > 0.009 ? `${fmtMoney(r.open)} offen` : r.type === 'pickup' && r.prepaid > 0 ? `${fmtMoney(r.prepaid)} angez.` : '';
+  // Spalte „Offen“: Saldo der Rückgabe (fett), beim Entwurf das offene Geld aus Rückgaben (§7.2) – sonst „—“. Die Anzahlung
+  // einer Abholung ist schon bezahltes Geld: leise in Grün, ausgeschrieben, nie wie ein offener Betrag
+  const owed = r.open > 0.009 ? `${fmtMoney(r.open)} offen` : '';
+  const paid = !owed && r.type === 'pickup' && r.prepaid > 0 ? fmtMoney(r.prepaid) : '';
+  const nPers = r.persons > 0 ? r.persons : 0;
   return (
     <div className="dk-trow" role="listitem" data-type={r.type} data-owed={r.owed ? '' : undefined} onClick={go} title={r.late && r.type === 'return' ? `überfällig seit ${since(r.at, now)}` : r.owed || undefined}>
       <span className="dk-tst"><span className="dk-st" data-st={pill[1]}>{pill[0]}</span></span>
@@ -129,9 +103,17 @@ function TodayItem({ r, now, onResume, onPickup, onReturn }) {
       <span className="dk-tc"><span className="dk-ini">{ini}</span><b className="dk-ell">{r.name || '–'}</b></span>
       <span className="dk-tv">{r.ref || '–'}</span>
       <span className="dk-tw dk-ell">{r.what}</span>
-      <span className="dk-tp">{r.type === 'draft' && r.persons > 1 ? `${r.persons} Personen` : ''}</span>
+      <span className="dk-tp" title={nPers ? `${nPers} ${nPers === 1 ? 'Person' : 'Personen'}` : undefined}>
+        {nPers ? <>{nPers}<span className="sr-only"> {nPers === 1 ? 'Person' : 'Personen'}</span></> : <span className="dk-none">—</span>}
+      </span>
       <span className="dk-tph dk-ell">{r.phone || ''}</span>
-      {r.owed ? <span className="dk-to dk-to-warn">{r.owed}</span> : <span className="dk-to">{owed || <span className="dk-none">—</span>}</span>}
+      {r.owed ? (
+        <span className="dk-to dk-to-warn">{r.owed}</span>
+      ) : paid ? (
+        <span className="dk-to" title={`Anzahlung ${paid} – schon bezahlt`}><span className="dk-paid">Anzahlung {paid}</span></span>
+      ) : (
+        <span className="dk-to">{owed || <span className="dk-none">—</span>}</span>
+      )}
       <span className="dk-ta">
         <button type="button" className="td-act dk-ab" onClick={(e) => { e.stopPropagation(); go(); }} aria-label={label} title={`${label}${r.ref ? ` – ${r.ref}` : ''}`}><Icon size={15} aria-hidden="true" /> {label}</button>
       </span>
