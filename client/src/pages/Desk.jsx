@@ -227,13 +227,17 @@ export default function Desk() {
   /* ---------------- Kunde im Band (SPEC §1.2) ---------------- */
   // Kundenperson: ihre Maße gehören zum Kundenstamm; beim Neukunden der Platzhalter „Person 1“ (wird beim Anlegen zur Kundenperson)
   const custPerson = persons.find((p) => p.is_customer) || (!customer && persons.length === 1 && isPlaceholder(persons[0]) ? persons[0] : null);
-  /** Fokus auf ein Bandfeld (fehlender Nachname, unlesbares Datum) */
-  const focusField = (k) =>
+  // Kundenkarte (FormBand readingOf): Formular über den Stift geöffnet – beim Kundenwechsel wieder zu, nach dem Speichern auch
+  const [custEdit, setCustEdit] = useState(false);
+  /** Fokus auf ein Bandfeld (fehlender Nachname, unlesbares Datum, Pflichtfeld); öffnet dafür das Formular der Kundenkarte */
+  const focusField = (k) => {
+    setCustEdit(true);
     setTimeout(() => {
-      const el = document.querySelector(`.dk [aria-label="${FIELD_LABEL[k] || k}"]`);
+      const el = document.querySelector(`.dk :is(input, select, textarea)[aria-label="${FIELD_LABEL[k] || k}"]`);
       el?.focus();
       el?.select?.();
-    }, 0);
+    }, 30);
+  };
   const cust = useDeskCustomer({
     person: custPerson,
     pickCustomer: (c, o) => dRef.current.pickCustomer(c, o),
@@ -249,6 +253,8 @@ export default function Desk() {
   });
   const custRef = useRef(cust);
   custRef.current = cust;
+  const bandCustId = cust.loaded?.id;
+  useEffect(() => setCustEdit(false), [bandCustId]);
   /**
    * Band-Angaben für dirtyReasons (§1.2: Kunden-Änderungen, Neukunde mit Nachname). isNew = Neukunde erfasst (§1.3): ein
    * reiner Suchbegriff im Nachnamen macht den Vorgang nicht „offen“ – Kundenkarte, Artikel des Besitzers (Fall b), Schließen
@@ -435,7 +441,10 @@ export default function Desk() {
     if (r?.created) say('ok', `Kunde ${r.customer.customer_no} angelegt`);
     else if (r?.adopted) say('ok', `${customerName(r.customer)} übernommen – Angaben prüfen`);
     else if (r) say('ok', 'Kundendaten gespeichert');
-    if (r) focusScan();
+    if (r) {
+      setCustEdit(false);
+      focusScan();
+    }
   };
   /** Rückfrage „Kundendaten geändert“ (§1.2 Punkt 3) – true = weiter (gespeichert oder verworfen) */
   const askCustChanged = async () => {
@@ -2285,6 +2294,18 @@ export default function Desk() {
             idle={idle}
             priceList={priceList}
             settings={settings}
+            editing={custEdit}
+            onEdit={(k) => {
+              if (k === false) {
+                setCustEdit(false);
+                focusScan();
+              } else if (typeof k === 'string') focusField(k);
+              else {
+                // Stift: Formular auf, Fokus in den Nachnamen ohne Markierung (ein Scan überschreibt nichts)
+                setCustEdit(true);
+                setTimeout(() => document.getElementById('dk-last')?.focus(), 30);
+              }
+            }}
             onScanCode={(code) => routeCode(code)}
             onCloseCustomer={closeFlow}
             onWalkin={walkinNo ? () => startWalkin() : null}

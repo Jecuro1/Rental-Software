@@ -1,22 +1,26 @@
 /**
- * Formularband des Hauptbildschirms (DESIGN §1.4, SPEC §1/§2): vier Gruppen nebeneinander, je ein Kopf und fünf Zeilen.
- *   G1 „Kunde“            Code, Name, Adresse, PLZ/Ort/Staat, Mobil/Geb.Dat. – direkt bearbeitbar (useDeskCustomer, §1.2),
- *                          Nachname ohne geladenen Kunden als Kundensuche (§1.3); gespeichert wird nur explizit
- *   G2 „Kontakt & Kaution“ E-Mail, Hotel, Kaution (Entwurf), Ausweis, Hinweis
- *   G3 Gruppe              Person n von m, Chips, Felder der aktiven Person (Entwurf)
+ * Formularband des Hauptbildschirms (DESIGN §1.4, SPEC §1/§2): vier Gruppen nebeneinander.
+ *   G1 „Kunde“            geladener Kunde als Lesekarte (Befund „Kopf als Infokarte“): Name groß, Code · Kunde seit, nur
+ *                          ausgefüllte Angaben als Text; Stift → Formular. Formular (Code, Name, Adresse, PLZ/Ort/Staat,
+ *                          Mobil/Geb.Dat.) im Leerzustand, beim Neukunden, nach dem Stift und solange Änderungen offen sind
+ *                          (useDeskCustomer, §1.2); Nachname ohne geladenen Kunden als Kundensuche (§1.3); gespeichert wird nur explizit
+ *   G2 „Kontakt & Kaution“ Kaution (Entwurf) immer als Feld; E-Mail, Hotel, Ausweis, Hinweis im Formular – in der Lesekarte
+ *                          Hotel/Ausweis/Hinweis als Text (E-Mail steht dann in G1)
+ *   G3 Gruppe              Person n von m, Chips, Name der aktiven Person, Maße als Wertekacheln (Entwurf)
  *   G4 „Verleih“           Dauer, Schnellwahl, Preisliste, Bruchschutz/Rabatt, Reservierung (Entwurf)
- * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen.
+ * Namen (aria-label) sind Teil des Markup-Vertrags (SPEC §14.1) – nicht umbenennen. Die Lesekarte trägt dieselben Namen
+ * an <output>-Elementen (Kunden-Code, Nachname, Vorname, Mobil, E-Mail, Hotel, Ausweis-Nr.).
  */
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink, UserPlus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink, UserPlus, Pencil } from 'lucide-react';
 import { fmtMoney, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
 import { dinOf, oddOf, ageOf, poleLength, dayLabel, firstName, personInitials, chipLayout, lastVisitOffer } from '../../lib/rental/model.js';
 import { MoneyInput, PercentInput, Popover, useScanGuard } from '../../components/ui.jsx';
 import { useMedia } from '../../lib/hooks.js';
 import { COUNTRIES } from '../../components/CustomerModal.jsx';
 import { DateField } from '../../components/ListKit.jsx';
-import { fmtTime, DATE_HINT } from '../../lib/format.js';
-import { emailOdd } from '../customer.js';
+import { fmtTime, fmtDate, DATE_HINT } from '../../lib/format.js';
+import { emailOdd, BAND_FIELDS } from '../customer.js';
 import { BandInput, LastNameCombo, bandState } from './BandInput.jsx';
 
 /** Fahrkönnen: Wert, Kurzform, volle Bezeichnung (leer = Typ I angenommen) */
@@ -60,11 +64,31 @@ function Row({ label, htmlFor, children, wide, className = '' }) {
  *   markNew()       Nachname-Suche ohne Wahl in ein anderes Bandfeld verlassen → Neukunde-Modus (§1.3)
  *   save()          „Kunde speichern“ / „Kunde anlegen“ (wie Strg+S)
  */
-export default function FormBand({ d, cust, band, idle, priceList, settings, onScanCode, onCloseCustomer, onWalkin, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
+/**
+ * Lesekarte statt Formular (Befund „Kopf als Infokarte“): geladener Kunde, nicht über den Stift geöffnet, keine offenen
+ * Änderungen an Bandfeldern, nichts an anderem Platz geändert, Datum lesbar. Geänderte Maße der Kundenperson stehen in den
+ * Kacheln (G3) und halten die Karte nicht offen – „Kunde speichern“ erscheint dann in der Karte.
+ */
+export function readingOf(cust, editing) {
+  if (!cust.loaded || editing || cust.dateBad) return false;
+  if (cust.changed.some((k) => BAND_FIELDS.includes(k))) return false;
+  return !Object.keys(cust.remote || {}).some((k) => BAND_FIELDS.includes(k));
+}
+
+/**
+ * editing: Formular über den Stift geöffnet; onEdit(true) öffnet es (Fokus Nachname), onEdit('feld') öffnet es mit Fokus auf
+ * dieses Bandfeld, onEdit(false) schließt es wieder (Kundenkarte).
+ */
+export default function FormBand({ d, cust, band, idle, priceList, settings, editing, onEdit, onScanCode, onCloseCustomer, onWalkin, onTakeOver, onResList, onDays, onDiscount, backToScan, focusScan, onAddPerson, scanForPerson }) {
+  const reading = readingOf(cust, editing);
   return (
-    <div className="dk-form">
-      <CustomerGroup d={d} cust={cust} band={band} idle={idle} settings={settings} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} onWalkin={onWalkin} focusScan={focusScan} />
-      <ContactGroup d={d} cust={cust} band={band} onScanCode={onScanCode} backToScan={backToScan} focusScan={focusScan} />
+    <div className="dk-form" data-mode={reading ? 'read' : 'form'}>
+      {reading ? (
+        <CustomerCard d={d} cust={cust} band={band} onCloseCustomer={onCloseCustomer} onEdit={onEdit} />
+      ) : (
+        <CustomerGroup d={d} cust={cust} band={band} idle={idle} settings={settings} editing={editing} onEdit={onEdit} onScanCode={onScanCode} onCloseCustomer={onCloseCustomer} onWalkin={onWalkin} focusScan={focusScan} />
+      )}
+      <ContactGroup d={d} cust={cust} band={band} reading={reading} onEdit={onEdit} onScanCode={onScanCode} backToScan={backToScan} focusScan={focusScan} />
       <GroupPanel d={d} cust={cust} idle={idle} onAddPerson={onAddPerson} backToScan={backToScan} focusScan={focusScan} scanForPerson={scanForPerson} />
       <RentalGroup d={d} idle={idle} priceList={priceList} settings={settings} onDays={onDays} onDiscount={onDiscount} onScanCode={onScanCode} onTakeOver={onTakeOver} onResList={onResList} backToScan={backToScan} />
     </div>
@@ -83,7 +107,109 @@ const fieldOf = (cust, band, onScanCode, focusScan) => (k) => ({
   readOnly: cust.walkin || undefined
 });
 
-function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCustomer, onWalkin, focusScan }) {
+/** volle Jahre seit einem ISO-Datum (Geburtstag mitgezählt), sonst null */
+function yearsSince(iso, now = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return null;
+  let y = now.getFullYear() - Number(m[1]);
+  if (now.getMonth() + 1 < Number(m[2]) || (now.getMonth() + 1 === Number(m[2]) && now.getDate() < Number(m[3]))) y -= 1;
+  return y >= 0 && y < 130 ? y : null;
+}
+const txt = (v) => String(v ?? '').trim();
+/**
+ * Breite eines Kachelfelds nach Inhalt, damit die Einheit direkt hinter der Zahl steht: Ziffern tabellarisch = 1ch,
+ * Komma/Punkt schmal, dazu etwas Luft für die Schreibmarke
+ */
+const chw = (v) => {
+  const t = String(v ?? '');
+  const narrow = (t.match(/[,.\s]/g) || []).length;
+  return { width: `${Math.max(1, t.length - narrow + narrow * 0.45) + 0.25}ch` };
+};
+/** Kachel-Beschriftung lang/kurz – welche gilt, entscheidet die Breite der Kachel (styles.css, @container) */
+const TL = ({ l, s }) => <><span className="tl-long">{l}</span><span className="tl-short" title={l}>{s}</span></>;
+
+/**
+ * G1 als Lesekarte (Entwurf B/A „Kunde“): Kürzel-Kreis, Name groß mit Abzeichen, darunter Code · Kunde seit; Adresse, Mobil,
+ * Geb., E-Mail nur, wenn ausgefüllt. Stift = Formular (onEdit), × = Kunde schließen (F12). Geänderte Maße der Kundenperson
+ * (Kacheln in G3) → „Kunde speichern“ statt Stift. Laufkunde: kein Stift (Daten werden nicht gespeichert).
+ */
+/** Knöpfe der Kundenkarte: „Kunde speichern“ (nur bei geänderten Maßen), Stift, × */
+function CardActions({ cust, band, dirty, onEdit, onCloseCustomer }) {
+  return (
+    <span className="dk-ch-act">
+      {dirty ? (
+        <button type="button" className="dk-mini" aria-disabled={cust.busy || undefined} title={cust.busy ? 'Wird gespeichert …' : `${cust.changedText()} speichern (Strg+S)`} onClick={() => !cust.busy && band.save()}>
+          Kunde speichern
+        </button>
+      ) : null}
+      {!cust.walkin ? (
+        <button type="button" className="dk-ib sm" aria-label="Kunde bearbeiten" title="Kundendaten bearbeiten" onClick={() => onEdit(true)}><Pencil size={14} /></button>
+      ) : null}
+      <button type="button" className="dk-ib sm" aria-label="Kunde schließen" title="Kunde schließen (F12)" onClick={onCloseCustomer}><X size={15} /></button>
+    </span>
+  );
+}
+
+function CustomerCard({ d, cust, band, onCloseCustomer, onEdit }) {
+  const c = cust.loaded;
+  const f = cust.form;
+  const blocked = !!(c.blocked || d.s.customer?.blocked);
+  const since = /^\d{4}/.test(String(c.created_at || '')) ? String(c.created_at).slice(0, 4) : '';
+  const place = [txt(f.zip), txt(f.city)].filter(Boolean).join(' ');
+  const addr = [txt(f.street), place].filter(Boolean).join(', ');
+  const country = txt(f.country);
+  const age = yearsSince(f.birth_date);
+  const ini = `${txt(f.first_name).charAt(0)}${txt(f.last_name).charAt(0)}`.toUpperCase() || '?';
+  const dirty = !cust.walkin && cust.changed.length > 0; // hier nur Maße der Kundenperson (Bandfelder öffnen das Formular)
+  const lines = [
+    addr || (country && country !== 'AT')
+      ? ['Adresse', <>{addr ? <span className="dk-ell" title={addr}>{addr}</span> : null}{country ? <span className="dk-cc" title={COUNTRIES.find(([k]) => k === country)?.[1] || country}>{country}</span> : null}</>]
+      : null,
+    txt(f.phone) ? ['Mobil', <output aria-label="Mobil" className="dk-ell" title={f.phone}>{txt(f.phone)}</output>] : null,
+    f.birth_date ? ['Geb.', <span className="dk-ell">{fmtDate(f.birth_date)}{age != null ? <span className="dk-cv-m"> · {age} J.</span> : null}</span>] : null,
+    txt(f.email) ? ['E-Mail', <output aria-label="E-Mail" className="dk-ell" title={f.email}>{txt(f.email)}</output>] : null
+  ].filter(Boolean);
+  return (
+    <section className="dk-grp dk-ccard" aria-label="Kunde">
+      <header className="dk-ch">
+        <span className={`dk-cav ${blocked ? 'is-blocked' : ''}`} aria-hidden="true">{ini}</span>
+        <div className="dk-ch-id">
+          <div className="dk-ch-top">
+            <h2 className="dk-cname" title={`${txt(f.first_name)} ${txt(f.last_name)}`.trim()}>
+              {txt(f.first_name) ? <><output aria-label="Vorname">{txt(f.first_name)}</output>{' '}</> : null}
+              <output aria-label="Nachname">{txt(f.last_name)}</output>
+            </h2>
+            {blocked ? <span className="dk-tag danger" title="Kunde ist gesperrt – kein neuer Verleih">gesperrt</span> : null}
+            {cust.walkin ? <span className="dk-tag acc" title="Laufkunde – Kundendaten werden nicht gespeichert, Zahlung sofort (Karte oder Bar)">Laufkunde</span> : null}
+            <span className="dk-sp" />
+            <CardActions cust={cust} band={band} dirty={dirty} onEdit={onEdit} onCloseCustomer={onCloseCustomer} />
+          </div>
+          <div className="dk-csub" title={since ? `${c.customer_no || ''} · Kunde seit ${since}` : c.customer_no || ''}>
+            <output aria-label="Kunden-Code" className="dk-ccode">{c.customer_no || ''}</output>
+            {/* S: nur der Code (ganz), „Kunde seit“ steht im title */}
+            {since ? <span className="dk-cv-m dk-s-hide"> · Kunde seit {since}</span> : null}
+          </div>
+        </div>
+      </header>
+      {lines.length ? (
+        <dl className="dk-cinfo">
+          {lines.map(([k, v]) => (
+            <div key={k} className={`dk-ci ${k === 'E-Mail' ? 'is-mail' : ''}`}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="dk-cempty">
+          {cust.walkin ? 'Ohne Kundendaten – Zahlung sofort' : <>Keine Kontaktdaten · <button type="button" className="dk-link" onClick={() => onEdit('phone')}>ergänzen</button></>}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function CustomerGroup({ d, cust, band, idle, settings, editing, onEdit, onScanCode, onCloseCustomer, onWalkin, focusScan }) {
   const c = cust.loaded;
   const f = cust.form;
   const fld = fieldOf(cust, band, onScanCode, focusScan);
@@ -113,6 +239,9 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
           </button>
         ) : null}
         <span className="dk-sp" />
+        {c && editing && !cust.changed.some((k) => BAND_FIELDS.includes(k)) ? (
+          <button type="button" className="dk-ib sm dk-done" aria-label="Bearbeiten beenden" title="Zurück zur Kundenkarte" onClick={() => onEdit(false)}><Check size={15} /></button>
+        ) : null}
         {(c && !cust.walkin) || cust.isNew ? (
           <button type="button" className="dk-mini" aria-disabled={!canSave || cust.busy || undefined} title={saveTitle} onClick={() => canSave && !cust.busy && band.save()}>
             {c ? 'Kunde speichern' : 'Kunde anlegen'}
@@ -234,15 +363,91 @@ function CustomerGroup({ d, cust, band, idle, settings, onScanCode, onCloseCusto
 }
 
 /* ---------------------------------------------------------------- G2 Kontakt & Kaution */
-function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
-  const f = cust.form;
-  const fld = fieldOf(cust, band, onScanCode, focusScan);
+/** Zeile „Kaution“: Art + Betrag mit Vorschlag (SPEC §1.5) – in Formular und Lesekarte gleich (gehört zum Verleih) */
+function DepositRow({ d, backToScan, onScanCode, focusScan }) {
   const { deposit } = d.s;
   const { depositSuggestion, depositNoType } = d.totals;
   const sugg = !deposit.amount && depositSuggestion > 0;
+  return (
+    <Row label="Kaution" htmlFor="dk-dep-type">
+      <select
+        id="dk-dep-type"
+        className={`dk-in w-dep ${deposit.type ? '' : 'is-empty'} ${depositNoType ? 'is-warn' : ''}`}
+        aria-label="Kaution Art"
+        value={deposit.type}
+        title={depositNoType ? 'Kaution: Art wählen' : 'Art der Kaution'}
+        onChange={(e) => { d.set((x) => ({ deposit: { amount: x.deposit.amount, type: e.target.value, auto: false } })); backToScan(); }}
+      >
+        <option value="">wählen</option>
+        {DEPOSIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <span className="dk-dep-amt grow">
+        {/* Scanner im Feld: Wert bleibt, der Code geht wie im Scanfeld an den Scan-Router (SPEC §4.10) */}
+        <MoneyInput value={deposit.amount} placeholder={sugg ? '' : '0,00'} ariaLabel="Kaution Betrag" className="dk-money"
+          onChange={d.setDepositAmount} onScan={(code) => { onScanCode(code); focusScan(); }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
+        {/* Kautionsvorschlag (SPEC §1.5, DESIGN §1.4 G2 Zeile 3): Knopf „Vorschlag € X“ im leeren Betragsfeld – das Feld selbst
+            bleibt leer („0,00“ erst ohne Vorschlag), ein Klick links daneben tippt einen eigenen Betrag.
+            L: „Vorschlag“ über dem Betrag; S: „+ 180,00“ mit Abstand (das Wort steht in title und aria-label), das € des Felds
+            tritt dort zurück, solange der Vorschlag steht */}
+        {sugg && (
+          <button type="button" className="dk-sugg" aria-label={`Vorschlag ${fmtMoney(depositSuggestion)}`} title={`Vorschlag ${fmtMoney(depositSuggestion)} übernehmen – Summe der Kautionen der gewählten Kategorien, Art „Bar“ wird vorbelegt`}
+            onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }}>
+            <span className="dk-s-hide dk-sugg-l"><small>Vorschlag</small><b>{fmtMoney(depositSuggestion)}</b></span>
+            <span className="dk-s-only dk-sugg-s"><span aria-hidden="true">+</span>{fmtNum(depositSuggestion)}</span>
+          </button>
+        )}
+      </span>
+    </Row>
+  );
+}
+
+/** kurze/lange Beschriftung (S: Kurzform ohne Ellipse) */
+const Lab = ({ l, s }) => <><span className="dk-s-hide">{l}</span><span className="dk-s-only" title={l}>{s}</span></>;
+
+function ContactGroup({ d, cust, band, reading, onEdit, onScanCode, backToScan, focusScan }) {
+  const f = cust.form;
+  const fld = fieldOf(cust, band, onScanCode, focusScan);
+  const { deposit } = d.s;
   const hasCust = !!cust.loaded || cust.isNew || !!d.s.customer;
   const idOdd = deposit.type === 'ausweis' && hasCust && !String(f.id_document || '').trim();
   const notes = String(f.notes || '');
+  const dep = <DepositRow d={d} backToScan={backToScan} onScanCode={onScanCode} focusScan={focusScan} />;
+  if (reading) {
+    const hotel = txt(f.hotel);
+    const idno = txt(f.id_document);
+    const note = notes.trim();
+    return (
+      <section className="dk-grp dk-cread" aria-label="Kontakt und Kaution">
+        <header className="dk-gh">
+          <span className="dk-gh-t">Kontakt & Kaution</span>
+        </header>
+        <div className="dk-rows">
+          {dep}
+          {idOdd ? (
+            <Row label={<Lab l="Ausweis" s="Ausw." />}>
+              <button type="button" className="dk-tag warn dk-tag-btn dk-fill" title="Kaution „Ausweis“ – Ausweis-Nr. eintragen" onClick={() => onEdit('id_document')}>
+                <TriangleAlert size={12} aria-hidden="true" /> Ausweis-Nr. fehlt
+              </button>
+            </Row>
+          ) : idno ? (
+            <Row label={<Lab l="Ausweis" s="Ausw." />}><output aria-label="Ausweis-Nr." className="dk-val dk-ell" title={idno}>{idno}</output></Row>
+          ) : null}
+          {hotel ? <Row label="Hotel"><output aria-label="Hotel" className="dk-val dk-ell" title={hotel}>{hotel}</output></Row> : null}
+          {note ? (
+            <button type="button" className="dk-cnote" title={`${note} – Klick: bearbeiten`} onClick={() => onEdit('notes')}>
+              <TriangleAlert size={14} aria-hidden="true" /><span>{note}</span>
+            </button>
+          ) : null}
+          {!hotel && !idno && !idOdd && !note && !cust.walkin ? (
+            <button type="button" className="dk-cadd" onClick={() => onEdit('hotel')} title="Hotel, Ausweis-Nr. oder Hinweis eintragen">
+              <Plus size={13} aria-hidden="true" /> Hotel, Ausweis, Hinweis
+            </button>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="dk-grp" aria-label="Kontakt und Kaution">
       <header className="dk-gh">
@@ -253,39 +458,11 @@ function ContactGroup({ d, cust, band, onScanCode, backToScan, focusScan }) {
           <BandInput id="dk-email" label="E-Mail" className="grow" inputMode="email" {...fld('email')} warn={emailOdd(f.email) ? 'E-Mail-Adresse prüfen' : null} />
         </Row>
         <Row label="Hotel" htmlFor="dk-hotel"><BandInput id="dk-hotel" label="Hotel" className="grow" {...fld('hotel')} /></Row>
-        <Row label="Kaution" htmlFor="dk-dep-type">
-          <select
-            id="dk-dep-type"
-            className={`dk-in w-dep ${deposit.type ? '' : 'is-empty'} ${depositNoType ? 'is-warn' : ''}`}
-            aria-label="Kaution Art"
-            value={deposit.type}
-            title={depositNoType ? 'Kaution: Art wählen' : 'Art der Kaution'}
-            onChange={(e) => { d.set((x) => ({ deposit: { amount: x.deposit.amount, type: e.target.value, auto: false } })); backToScan(); }}
-          >
-            <option value="">wählen</option>
-            {DEPOSIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-          <span className="dk-dep-amt grow">
-            {/* Scanner im Feld: Wert bleibt, der Code geht wie im Scanfeld an den Scan-Router (SPEC §4.10) */}
-            <MoneyInput value={deposit.amount} placeholder={sugg ? '' : '0,00'} ariaLabel="Kaution Betrag" className="dk-money"
-              onChange={d.setDepositAmount} onScan={(code) => { onScanCode(code); focusScan(); }}
-              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), focusScan())} />
-            {/* Kautionsvorschlag (SPEC §1.5, DESIGN §1.4 G2 Zeile 3): Knopf „Vorschlag € X“ im leeren Betragsfeld – das Feld selbst
-                bleibt leer („0,00“ erst ohne Vorschlag), sein € bleibt stehen, ein Klick links daneben tippt einen eigenen Betrag.
-                L: „Vorschlag“ über dem Betrag; S: „+ 180,00“ (das Wort steht in title und aria-label) */}
-            {sugg && (
-              <button type="button" className="dk-sugg" aria-label={`Vorschlag ${fmtMoney(depositSuggestion)}`} title={`Vorschlag ${fmtMoney(depositSuggestion)} übernehmen – Summe der Kautionen der gewählten Kategorien, Art „Bar“ wird vorbelegt`}
-                onClick={() => { d.setDepositAmount(fmtNum(depositSuggestion)); backToScan(); }}>
-                <span className="dk-s-hide dk-sugg-l"><small>Vorschlag</small><b>{fmtMoney(depositSuggestion)}</b></span>
-                <span className="dk-s-only dk-sugg-s">+{fmtNum(depositSuggestion)}</span>
-              </button>
-            )}
-          </span>
-        </Row>
-        <Row label="Ausweis" htmlFor="dk-idno">
+        {dep}
+        <Row label={<Lab l="Ausweis" s="Ausw." />} htmlFor="dk-idno">
           <BandInput id="dk-idno" label="Ausweis-Nr." className={`grow ${idOdd ? 'is-hl' : ''}`} {...fld('id_document')} warn={idOdd ? 'Ausweis-Nr. fehlt' : null} placeholder={idOdd ? 'Ausweis-Nr. fehlt' : ''} />
         </Row>
-        <Row label="Hinweis" htmlFor="dk-notes" className="tall">
+        <Row label={<Lab l="Hinweis" s="Hinw." />} htmlFor="dk-notes" className="tall">
           <BandInput id="dk-notes" label="Hinweis" multiline className="dk-note grow" {...fld('notes')} data-filled={notes.trim() ? '1' : undefined} title={notes.trim() || 'Hinweis zum Kunden (für die Theke sichtbar)'} />
         </Row>
       </div>
@@ -310,7 +487,8 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
   const upd = (patch) => d.updatePerson(i, patch);
   const age = p ? ageOf(p.birth_year) : null;
   const assumed = p && !['-1', '1', '2', '3'].includes(String(p.skier_type ?? ''));
-  const meta = !p ? '' : age != null ? `${age} J.` : assumed && (p.height_cm || p.weight_kg) ? 'Typ I?' : '';
+  // Alter steht klein in der Kachel „Jahrgang“; „Typ I angenommen“ färbt die Kachel „Können“ (statt Text im Kopf, der kürzte)
+  const skillGuess = !!(assumed && (p.height_cm || p.weight_kg));
   const din = p ? dinOf(p) : { din: null };
   const odd = p ? oddOf(p) : [];
   const needs = !!p?.items.some((x) => x.needs_din);
@@ -347,21 +525,27 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
     }
     focusScan();
   };
-  const num = (k, label, unit, opts = {}) => (
-    <span className="dk-unit" data-u={unit}>
-      <input
-        className={`dk-in w-num ${badOf[k] ? 'is-warn' : ''} ${mk(k).cls}`}
-        aria-label={label}
-        inputMode={opts.dec ? 'decimal' : 'numeric'}
-        autoComplete="off"
-        disabled={!p}
-        value={p ? (opts.dec ? numText(p[k] ?? '') : p[k] ?? '') : ''}
-        onChange={(e) => upd({ [k]: e.target.value })}
-        onKeyDown={fieldKey(k)}
-        title={badOf[k] ? `${badOf[k]} – ungewöhnlich, bitte prüfen` : mk(k).title || label}
-      />
-      <i className="dk-u" aria-hidden="true">{unit}</i>
-    </span>
+  const val = (k, opts = {}) => (p ? (opts.dec ? numText(p[k] ?? '') : p[k] ?? '') : '');
+  /** Wertekachel eines Maßes: Beschriftung oben, darunter das Feld (große Zahl) mit Einheit; leer zeigt „–“ */
+  const tile = (k, short, label, unit, opts = {}) => (
+    <label className={`dk-tl ${badOf[k] ? 'is-warn' : ''}`} title={badOf[k] ? `${badOf[k]} – ungewöhnlich, bitte prüfen` : mk(k).title || label}>
+      <span className="dk-tl-l">{short}</span>
+      <span className="dk-tl-v dk-unit" data-u={unit}>
+        <input
+          className={`dk-tl-in ${mk(k).cls}`}
+          aria-label={label}
+          inputMode={opts.dec ? 'decimal' : 'numeric'}
+          autoComplete="off"
+          placeholder="–"
+          disabled={!p}
+          value={val(k, opts)}
+          style={chw(val(k, opts))}
+          onChange={(e) => upd({ [k]: e.target.value })}
+          onKeyDown={fieldKey(k)}
+        />
+        <i className="dk-tl-u" aria-hidden="true">{unit}</i>
+      </span>
+    </label>
   );
   const zTitle = !p ? '' : p.din_manual ? 'Z-Wert selbst eingegeben – Klick: automatisch rechnen' : din.din == null ? (needs ? 'Für den Z-Wert Gewicht und Sohlenlänge eingeben' : 'kein Z-Wert nötig') : odd.length ? `Maße prüfen: ${odd.map((o) => o.text).join(', ')}` : `nach ISO 11088 berechnet${din.code ? ` · Code ${din.code}` : ''} – Klick: selbst eingeben`;
   const zState = !p ? 'none' : p.din_manual ? 'hand' : din.din == null ? (needs ? 'missing' : 'none') : odd.length ? 'check' : 'calc';
@@ -378,7 +562,8 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
     <section className="dk-grp dk-group" role="group" aria-label="Gruppe">
       <header className="dk-gh">
         <span className="dk-gh-t">{n ? `Person ${i + 1} von ${n}` : 'Person'}</span>
-        {meta && <span className="dk-gh-meta" title={age != null ? `Alter aus Jahrgang ${p.birth_year}` : 'Fahrkönnen nicht erfragt – Typ I angenommen'}>{meta}</span>}
+        {/* Alter ganz oder gar nicht: wird die Gruppe zu schmal, blendet styles.css es aus (nie „31…“) */}
+        {age != null ? <span className="dk-gh-meta dk-gh-age" title={`Alter aus Jahrgang ${p.birth_year}`}>· {age} J.</span> : null}
         <span className="dk-sp" />
         {/* nicht in der Tab-Folge: Tab aus „Jahrgang“ geht zu „Größe“, ein reflexhaftes Enter löscht keine Person */}
         <button
@@ -450,39 +635,48 @@ function GroupPanel({ d, cust, idle, onAddPerson, backToScan, focusScan, scanFor
         </div>
         <Row label="Person" htmlFor="dk-pname">
           <input id="dk-pname" className="dk-in grow" aria-label="Name der Person" autoComplete="off" disabled={!p} placeholder={p ? `Person ${i + 1}` : ''} value={p?.name || ''} title={p?.name || undefined} onChange={(e) => upd({ name: e.target.value })} onKeyDown={nameKey} />
-          <span className="dk-pre">
-            <i className="dk-u" aria-hidden="true">Jg.</i>
-            <input className={`dk-in w-year ${badOf.birth_year ? 'is-warn' : ''}`} aria-label="Jahrgang" inputMode="numeric" autoComplete="off" disabled={!p} value={p?.birth_year ?? ''} onChange={(e) => upd({ birth_year: e.target.value })} onKeyDown={fieldKey('birth_year')} title={badOf.birth_year || 'Jahrgang'} />
-          </span>
         </Row>
-        <Row label="Größe">
-          {num('height_cm', 'Größe (cm)', 'cm')}
-          <span className="dk-u lab">Gew.</span>
-          {num('weight_kg', 'Gewicht (kg)', 'kg', { dec: true })}
-        </Row>
-        <Row label="Schuh">
-          {num('shoe_size', 'Schuh (EU)', 'EU', { dec: true })}
-          <span className="dk-u lab">Sohle</span>
-          {num('sole_length_mm', 'Sohle (mm)', 'mm')}
-        </Row>
-        <Row label="Können" htmlFor="dk-skill">
-          <select id="dk-skill" className={`dk-in w-skill ${mk('skier_type').cls}`} aria-label="Können" title={mk('skier_type').title || SKILLS.find(([v]) => v === String(p?.skier_type ?? ''))?.[2] || 'Können'} disabled={!p} value={p ? String(p.skier_type ?? '') : ''} onChange={(e) => { upd({ skier_type: e.target.value }); backToScan(); }}>
-            {SKILLS.map(([v, l, t]) => <option key={v} value={v} title={t}>{l}</option>)}
-          </select>
-          <span className="dk-u lab">Z</span>
-          {p?.din_manual ? (
-            <span className="dk-zv-hand">
-              <input className="dk-in w-din" aria-label="Z-Wert von Hand" inputMode="decimal" autoComplete="off" value={numText(p.din ?? '')} onChange={(e) => upd({ din: e.target.value })} onKeyDown={fieldKey('din')} />
-              <button type="button" className="dk-ib sm" aria-label="Z-Wert automatisch rechnen" title="Z-Wert wieder nach ISO 11088 aus den Maßen rechnen" onClick={() => upd({ din_manual: false })}><Calculator size={14} /></button>
+        {/* Maße als Wertekacheln (Entwurf B „Person & Maße“): große Zahl, Einheit klein; ein leeres Maß zeigt „–“ und wird mit
+            einem Klick auf die Kachel getippt. Reihenfolge = Tab-Folge: Jahrgang, Größe, Gewicht, Schuh, Sohle, Können. */}
+        <div className="dk-tls" role="group" aria-label="Maße">
+          <label className={`dk-tl ${badOf.birth_year ? 'is-warn' : ''}`} title={badOf.birth_year ? `${badOf.birth_year} – ungewöhnlich, bitte prüfen` : age != null ? `Jahrgang ${p.birth_year} · ${age} Jahre` : 'Jahrgang'}>
+            <span className="dk-tl-l"><TL l="Jahrgang" s="Jg." /></span>
+            <span className="dk-tl-v dk-unit" data-u="Jg.">
+              <input className={`dk-tl-in ${mk('birth_year').cls}`} aria-label="Jahrgang" inputMode="numeric" autoComplete="off" placeholder="–" disabled={!p} value={p?.birth_year ?? ''} style={chw(p?.birth_year)} onChange={(e) => upd({ birth_year: e.target.value })} onKeyDown={fieldKey('birth_year')} />
             </span>
+          </label>
+          {tile('height_cm', 'Größe', 'Größe (cm)', 'cm')}
+          {tile('weight_kg', <TL l="Gewicht" s="Gew." />, 'Gewicht (kg)', 'kg', { dec: true })}
+          {tile('shoe_size', 'Schuh', 'Schuh (EU)', 'EU', { dec: true })}
+          {tile('sole_length_mm', 'Sohle', 'Sohle (mm)', 'mm')}
+          <label className={`dk-tl ${skillGuess ? 'is-warn' : ''}`} htmlFor="dk-skill" title={mk('skier_type').title || (skillGuess ? 'Fahrkönnen nicht erfragt – Typ I angenommen' : SKILLS.find(([v]) => v === String(p?.skier_type ?? ''))?.[2] || 'Können')}>
+            <span className="dk-tl-l"><TL l="Können" s="Typ" /></span>
+            <span className="dk-tl-v">
+              <select id="dk-skill" className={`dk-tl-in dk-tl-sel ${mk('skier_type').cls}`} aria-label="Können" disabled={!p} value={p ? String(p.skier_type ?? '') : ''} onChange={(e) => { upd({ skier_type: e.target.value }); backToScan(); }}>
+                {SKILLS.map(([v, l, t]) => <option key={v} value={v} title={t}>{l}</option>)}
+              </select>
+            </span>
+          </label>
+          <div className="dk-tl is-ro" title="Richtwert Alpin-Stocklänge (Größe × 0,68)">
+            <span className="dk-tl-l">Stock</span>
+            <span className="dk-tl-v"><b className="dk-tl-n">{pole ? pole : '–'}</b>{pole ? <i className="dk-tl-u">cm</i> : null}</span>
+          </div>
+          {p?.din_manual ? (
+            <div className="dk-tl dk-tl-z" data-z="hand" title="Z-Wert selbst eingegeben">
+              <span className="dk-tl-l"><TL l="Z-Wert" s="Z" /></span>
+              <span className="dk-tl-v">
+                <input className="dk-tl-in" aria-label="Z-Wert von Hand" inputMode="decimal" autoComplete="off" placeholder="–" value={numText(p.din ?? '')} style={chw(numText(p.din ?? ''))} onChange={(e) => upd({ din: e.target.value })} onKeyDown={fieldKey('din')} />
+              </span>
+              <button type="button" className="dk-tl-calc" aria-label="Z-Wert automatisch rechnen" title="Z-Wert wieder nach ISO 11088 aus den Maßen rechnen" onClick={() => upd({ din_manual: false })}><Calculator size={13} /></button>
+            </div>
           ) : (
-            <button type="button" className="dk-zv" data-z={zState} disabled={!p} title={zTitle} aria-label={`Z-Wert ${zState === 'calc' ? fmtDin(din.din) : zState === 'check' ? 'prüfen' : zState === 'missing' ? 'fehlt' : 'keiner'} – selbst eingeben`} onClick={() => upd({ din_manual: true, din: din.din })}>
-              {zState === 'calc' ? <><Check size={13} aria-hidden="true" /> {fmtDin(din.din)}</> : zState === 'check' ? 'prüfen' : zState === 'missing' ? 'fehlt' : '–'}
+            <button type="button" className="dk-tl dk-tl-z" data-z={zState} disabled={!p} title={zTitle} aria-label={`Z-Wert ${zState === 'calc' ? fmtDin(din.din) : zState === 'check' ? 'prüfen' : zState === 'missing' ? 'fehlt' : 'keiner'} – selbst eingeben`} onClick={() => upd({ din_manual: true, din: din.din })}>
+              <span className="dk-tl-l">{zState === 'calc' ? <Check size={12} aria-hidden="true" /> : null}<TL l="Z-Wert" s="Z" /></span>
+              <span className="dk-tl-v"><b className="dk-tl-n">{zState === 'calc' ? fmtDin(din.din) : zState === 'check' ? 'prüfen' : zState === 'missing' ? 'fehlt' : '–'}</b></span>
               <PenLine size={12} className="dk-zv-pen" aria-hidden="true" />
             </button>
           )}
-          <span className="dk-pole" title="Richtwert Alpin-Stocklänge (Größe × 0,68)">Stock {pole ? `≈ ${pole}` : '–'}</span>
-        </Row>
+        </div>
       </div>
     </section>
   );

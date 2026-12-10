@@ -2385,7 +2385,11 @@ body:has(.dk) .toasts { bottom: calc(100px + 14px + 16px); }
 .dk-band { display: grid; grid-template-columns: minmax(0, 1fr) var(--dk-tiles-w); gap: var(--dk-gap); min-width: 0; }
 /* EINE Glaskarte mit vier Gruppen (DESIGN-B §3.3), getrennt durch Haarlinien */
 .dk-formcard { display: flex; min-width: 0; }
-.dk-form { flex: 1; min-width: 0; display: grid; grid-template-columns: 1.23fr 0.95fr 1fr 1.02fr; padding: 14px 0 15px; }
+/* Spalten: G3 breit genug für vier Maß-Kacheln (≈ 82 px, „42,5 EU“ ungekürzt), G1 für Mobil + Geb.Dat. im Formular */
+.dk-form { flex: 1; min-width: 0; display: grid; grid-template-columns: 1.2fr 0.95fr 1.08fr 0.97fr; padding: 14px 0 15px; }
+/* Kundenkarte: G1 braucht weniger (Text statt Mobil + Geb.Dat. nebeneinander) – der Platz geht an die Maß-Kacheln („315 mm“
+   ungekürzt) und an G4 (Reservierungsnummer „R-2026-000003“ ungekürzt neben Übernehmen und Liste) */
+.dk-form[data-mode='read'] { grid-template-columns: 1fr 0.95fr 1.2fr 1.05fr; }
 .dk-grp:nth-child(1) { --dk-lab: 58px; } /* Kunde: Platz für die volle Mobilnummer neben „Geb.“ */
 .dk-grp { min-width: 0; padding: 0 var(--dk-pad); }
 .dk-grp + .dk-grp { border-left: 1px solid var(--line-2); }
@@ -2517,7 +2521,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk .dk-money .input, .dk .dk-pct .input {
   height: var(--dk-fh); border-radius: var(--dk-r-f); font-size: var(--dk-fs); padding-left: 22px; padding-right: 9px;
 }
-.dk .dk-pct { flex: 0 0 72px; width: 72px; }
+.dk .dk-pct { flex: 0 0 64px; width: 64px; }
 .dk .dk-pct .input { padding-left: 8px; padding-right: 24px; }
 .dk .dk-pct > i { right: 8px; font-size: var(--dk-fs-xs); }
 .dk .dk-pct.is-warn .input { box-shadow: 0 0 0 1.5px var(--warn); }
@@ -2643,6 +2647,133 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-zv-hand { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 /* L: Können 50 px und der Z-Knopf ohne Platz für den Stift lassen „Stock ≈ 125“ in der Spalte (vorher 16 px über den Rand); notfalls Ellipse */
 .dk-pole { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: auto; font-size: var(--dk-fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Kundenkarte (G1 als Lesekarte, Entwurf B/A „Kunde“): Kürzel-Kreis, Name groß, Code · Kunde seit, nur ausgefüllte Angaben */
+.dk-ch { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }
+.dk-cav {
+  flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 72%, #fff), var(--accent-fill)); color: #fff;
+  font-size: 17px; font-weight: 700; letter-spacing: -0.02em;
+  box-shadow: 0 8px 16px -9px color-mix(in srgb, var(--accent) 85%, transparent), inset 0 1px 0 rgb(255 255 255 / 30%);
+}
+[data-theme='dark'] .dk-cav { background: #262e3a; color: var(--text); border-radius: 11px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.dk-cav.is-blocked, [data-theme='dark'] .dk-cav.is-blocked { background: var(--danger-fill); color: #fff; box-shadow: none; }
+.dk-ch-id { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.dk-ch-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.dk-ch-top > .dk-tag { margin-top: 3px; }
+/* langer Name: bis zu zwei Zeilen statt „Katharina Ob…“ (voller Name im title) */
+.dk-cname {
+  margin: 0; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere;
+  font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; color: var(--text);
+}
+.dk-cname output, .dk-ci dd output, output.dk-val, output.dk-ccode { font: inherit; color: inherit; }
+.dk-csub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); color: var(--text-2); }
+.dk-ccode { font-weight: 650; color: var(--text); }
+.dk-cv-m { color: var(--muted); font-weight: 500; }
+.dk-ch-act { flex: none; display: flex; align-items: center; gap: 4px; }
+.dk-ch-act .dk-ib.sm, .dk-gh .dk-ib.sm.dk-done { width: 30px; height: 30px; border-radius: 9px; background: var(--btn-bg); box-shadow: var(--btn-edge); color: var(--text-2); }
+.dk-ch-act .dk-ib.sm:hover, .dk-gh .dk-ib.sm.dk-done:hover { background: var(--btn-bg-h); color: var(--text); }
+.dk-ch-act .dk-mini { height: 30px; border-radius: 9px; }
+.dk-cinfo { margin: 0; display: grid; gap: 7px; }
+.dk-ci { display: grid; grid-template-columns: var(--dk-lab) minmax(0, 1fr); gap: 8px; align-items: baseline; min-width: 0; }
+.dk-ci dt { font-size: var(--fs-s); font-weight: 500; color: var(--muted); white-space: nowrap; }
+.dk-ci dd { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--dk-fs); font-weight: 550; color: var(--text); white-space: nowrap; }
+.dk-cc { flex: none; height: 19px; padding: 0 6px; border-radius: 6px; background: var(--track); color: var(--text-2); font-size: 11.5px; font-weight: 650; line-height: 19px; }
+.dk-cempty { margin: 0; font-size: var(--fs-s); color: var(--muted); }
+.dk-link { padding: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 650; }
+.dk-link:hover { text-decoration: underline; }
+/* Kontakt & Kaution in der Lesekarte: Werte als Text, Hinweis als gelbe Notiz, leer ein ruhiger „+“-Knopf */
+.dk-val { display: block; min-width: 0; font-size: var(--dk-fs); font-weight: 600; color: var(--text); line-height: var(--dk-fh); }
+.dk-r .dk-tag.dk-fill { height: calc(var(--dk-fh) - 6px); }
+.dk-cnote {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: var(--dk-fh); padding: 7px 10px; border-radius: var(--dk-r-f);
+  background: var(--dk-note-bg); color: var(--note-tx); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-fill) 28%, transparent);
+  font-size: var(--fs-s); font-weight: 600; line-height: 1.3; text-align: left;
+}
+.dk-cnote svg { flex: none; margin-top: 1px; color: var(--warn); }
+.dk-cnote span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dk-cnote:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-fill) 55%, transparent); }
+.dk-cadd {
+  justify-self: start; display: inline-flex; align-items: center; gap: 6px; height: var(--dk-fh); padding: 0 11px; border-radius: var(--dk-r-f);
+  border: 1px dashed var(--line-2); background: transparent; color: var(--muted); font-size: var(--fs-s); font-weight: 600;
+}
+.dk-cadd:hover { color: var(--accent-ink); border-color: var(--accent); }
+.dk-cnote:focus-visible, .dk-cadd:focus-visible, .dk-link:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
+
+/* Maße als Wertekacheln (G3, Entwurf B „Person & Maße“): Beschriftung oben, große Zahl mit kleiner Einheit; der Z-Wert
+   als hervorgehobene Kachel. Das Feld ist so breit wie sein Inhalt (style width in ch), die Einheit steht direkt dahinter. */
+.dk-group { container-type: inline-size; container-name: dkgrp; }
+.dk-gh-age { flex: none; overflow: visible; }
+@container dkgrp (max-width: 215px) { .dk-gh-age { display: none; } }
+.dk-tls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.dk-tl {
+  position: relative; display: grid; align-content: center; gap: 1px; min-width: 0; height: 54px; padding: 0 5px 0 8px;
+  border-radius: 11px; background: var(--field); box-shadow: var(--field-edge); cursor: text; text-align: left; color: var(--text);
+  container-type: inline-size; transition: background var(--ease), box-shadow var(--ease);
+}
+.dk-tl:hover { background: var(--field-hover); }
+.dk-tl:focus-within { background: var(--field-focus); box-shadow: var(--focus-edge), var(--ring); }
+.dk-tl-l { display: flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-s); font-weight: 500; line-height: 16px; color: var(--muted); }
+.dk-tl-l svg { flex: none; }
+.dk-tl-v { display: flex; align-items: baseline; gap: 2px; min-width: 0; height: 26px; overflow: hidden; }
+.dk-tl-in {
+  flex: none; max-width: 100%; height: 26px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  font: inherit; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; line-height: 26px; color: var(--text); font-variant-numeric: tabular-nums; outline: none;
+}
+.dk-tl-in::placeholder { color: var(--placeholder); font-weight: 500; }
+.dk-tl-in:disabled { color: var(--faint); background: transparent; cursor: default; }
+.dk-tl:has(.dk-tl-in:disabled) { cursor: default; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+/* die Zahl schrumpft nie; wird es eng, tritt die Einheit zurück (abgeschnitten bzw. bei S ausgeblendet) */
+.dk-tl-u { flex: 0 1 auto; min-width: 0; overflow: hidden; font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.dk-tl-in:placeholder-shown + .dk-tl-u { display: none; }
+.dk-tl-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; line-height: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
+.dk-tl-sel { width: 100%; padding-right: 14px; appearance: none; -webkit-appearance: none; cursor: pointer; background-image: var(--chev); background-repeat: no-repeat; background-position: right 0 center; }
+.dk-tl-sel:disabled { background-image: none; }
+.dk-tl-sel option { font-size: 14px; font-weight: 500; color: var(--text); background: var(--surface); }
+.dk-tl.is-ro { cursor: default; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.dk-tl.is-ro .dk-tl-n { color: var(--text-2); }
+.dk-tl.is-warn { box-shadow: 0 0 0 1.5px var(--warn-fill); }
+/* geändert (Kundenperson, Kundenstamm): Akzentpunkt; an anderem Platz geändert: gelb (wie die Bandfelder) */
+.dk-tl:has(.dk-tl-in.is-changed)::after { content: ''; position: absolute; top: 7px; right: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.dk-tl:has(.dk-tl-in.is-remote) { background: var(--warn-soft); box-shadow: 0 0 0 1.5px var(--warn); }
+/* Z-Wert: hervorgehobene Kachel (berechnet = Akzent; prüfen/fehlt = Warnung; keiner = ruhig) */
+.dk-tl-z { cursor: pointer; background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 78%, #fff), var(--accent-fill)); box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 85%, transparent), inset 0 1px 0 rgb(255 255 255 / 30%); }
+.dk-tl-z:hover { background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent-fill)); }
+.dk-tl-z .dk-tl-l { color: rgb(255 255 255 / 88%); font-weight: 600; }
+.dk-tl-z .dk-tl-n { color: #fff; }
+[data-theme='dark'] .dk-tl-z { background: linear-gradient(180deg, #18202b, #121821); box-shadow: inset 0 0 0 1px var(--line-3); }
+[data-theme='dark'] .dk-tl-z .dk-tl-l { color: var(--muted); }
+[data-theme='dark'] .dk-tl-z .dk-tl-l svg { color: var(--ok); }
+.dk-tl-z[data-z='check'], .dk-tl-z[data-z='missing'], [data-theme='dark'] .dk-tl-z[data-z='check'], [data-theme='dark'] .dk-tl-z[data-z='missing'] { background: var(--warn-soft); box-shadow: none; }
+.dk-tl-z:is([data-z='check'], [data-z='missing']) :is(.dk-tl-l, .dk-tl-n) { color: var(--warn); }
+.dk-tl-z[data-z='none'], [data-theme='dark'] .dk-tl-z[data-z='none'] { background: var(--field); box-shadow: var(--field-edge); }
+.dk-tl-z[data-z='none'] .dk-tl-l { color: var(--muted); font-weight: 500; }
+.dk-tl-z[data-z='none'] .dk-tl-n { color: var(--placeholder); font-weight: 500; }
+.dk-tl-z:disabled, [data-theme='dark'] .dk-tl-z:disabled { cursor: default; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.dk-tl-z:disabled :is(.dk-tl-l, .dk-tl-n) { color: var(--faint); }
+.dk-tl-z[data-z='hand'], [data-theme='dark'] .dk-tl-z[data-z='hand'] { cursor: text; background: var(--field-focus); box-shadow: 0 0 0 1.5px var(--accent); }
+.dk-tl-z[data-z='hand'] .dk-tl-l { color: var(--accent-ink); }
+.dk-tl-z:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
+.dk-tl-z:hover .dk-zv-pen, .dk-tl-z:focus-visible .dk-zv-pen { opacity: 1; }
+.dk-tl-calc { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: transparent; color: var(--muted); }
+.dk-tl-calc:hover { background: var(--hover); color: var(--text); }
+/* schmale Kachel (S): die Einheit entfällt (sie steht im aria-Namen und im title), die Zahl bekommt den Platz */
+/* Beschriftung lang/kurz nach Kachelbreite (nie abgeschnitten): „Jahrgang/Jg.“, „Gewicht/Gew.“, „Können/Typ“, „Z-Wert/Z“ */
+.dk-tl .tl-short { display: none; }
+@container (max-width: 58px) {
+  .dk-tl-u { display: none; }
+  .dk-tl :is(.tl-long, .tl-short) { display: none; }
+  .dk-tl .tl-short { display: inline; }
+  .dk-tl-z .tl-long { display: inline; }
+  .dk-tl-z .tl-short { display: none; }
+}
+/* schmal: das Häkchen vor „Z-Wert“ entfällt (die Farbe der Kachel zeigt „berechnet“); sehr schmal: „Z“, kleinere Zahl */
+@container (max-width: 58px) { .dk-tl-z .dk-tl-l svg { display: none; } }
+@container (max-width: 41px) {
+  .dk-tl-z .tl-long { display: none; }
+  .dk-tl-z .tl-short { display: inline; }
+}
+@container (max-width: 45px) { .dk-tl :is(.dk-tl-in, .dk-tl-n) { font-size: 14px; } }
 
 /* Verleih (G4) */
 .dk-stepper { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -3117,6 +3248,18 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-scan-ph {
   position: absolute; inset: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
   line-height: 54px; font-size: 16px; font-weight: 450; color: var(--dock-scan-ph);
+  container-type: inline-size;
+}
+/* der lange Satz nur, wenn er ganz passt, sonst „Scannen oder suchen“, sonst „Scan / Suche“ – nie „… oder Nam…“
+   (Grenzen in em: gelten für 16 px bei L und 14 px bei S gleich) */
+.dk-scan-ph .dk-ph-a, .dk-scan-ph .dk-ph-b { display: none; }
+@container (max-width: 27em) {
+  .dk-scan-ph .dk-ph-l { display: none; }
+  .dk-scan-ph .dk-ph-a { display: inline; }
+}
+@container (max-width: 10.5em) {
+  .dk-scan-ph .dk-ph-a { display: none; }
+  .dk-scan-ph .dk-ph-b { display: inline; }
 }
 .dk-busy { color: var(--muted); font-weight: 700; animation: fade 0.8s infinite alternate; }
 .dk-for {
@@ -3354,6 +3497,27 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-chip-more { padding: 0 5px 0 7px; }
   .dk-gh .dk-gh-del { width: 22px; height: 22px; }
   .dk-gh .dk-gh-add { width: 22px; padding: 0; justify-content: center; }
+  /* Kundenkarte und Maß-Kacheln kompakt: Kachel 44 px (2 Reihen = Höhe der Formularspalten) */
+  .dk-ch { gap: 10px; margin-bottom: 8px; }
+  .dk-cav { width: 38px; height: 38px; font-size: 14px; }
+  [data-theme='dark'] .dk-cav { border-radius: 9px; }
+  .dk-cname { font-size: 17.5px; }
+  .dk-ch-act .dk-ib.sm, .dk-gh .dk-ib.sm.dk-done { width: 26px; height: 26px; border-radius: 8px; }
+  .dk-ch-act .dk-mini { height: 26px; border-radius: 8px; }
+  .dk-cinfo { gap: 4px; }
+  .dk-ci { gap: 6px; }
+  .dk-ci dd { font-size: 12.5px; gap: 6px; }
+  .dk-cnote { padding: 5px 8px; font-size: 12.5px; }
+  .dk-cadd { padding: 0 9px; }
+  .dk-tls { gap: 4px; }
+  .dk-tl { height: 44px; padding: 0 4px 0 6px; border-radius: 9px; gap: 0; }
+  .dk-tl-l { font-size: 12.5px; line-height: 15px; }
+  .dk-tl-v { height: 21px; }
+  .dk-tl-in, .dk-tl-n { height: 21px; font-size: 16px; line-height: 21px; }
+  .dk-tl-u { font-size: 11.5px; }
+  .dk-tl-sel { padding-right: 11px; background-size: 10px; }
+  .dk-tl:has(.dk-tl-in.is-changed)::after { top: 5px; right: 5px; }
+  .dk-tl-calc { top: 2px; right: 2px; width: 18px; height: 18px; }
   /* Einheiten als Suffix im Feld */
   .dk-unit > .dk-u { position: absolute; right: 5px; pointer-events: none; font-size: 10.5px; }
   /* links nur 3 px: rechtsbündige Werte wie „355“ mm oder „42,5“ EU brauchen die volle Breite (sonst „3…“) */
@@ -3448,11 +3612,17 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 /* Breite: Band-Spalten, Kachelbreite, Werkzeug-Kürzel */
 @media (max-width: 1600px) {
   .dk { --dk-tiles-w: 402px; }
-  .dk-form { grid-template-columns: 1.15fr 1fr 1.05fr 1fr; }
+  /* Spalten nach Bedarf: Kaution (Art + Betrag mit Vorschlag), vier Maß-Kacheln ≈ 52 px, Verleih mit „3 Tage“ und Schutz +
+     Rabatt ohne Überlappung; der Kunde bekommt den Rest (Kundenkarte: Code und E-Mail ungekürzt) */
+  .dk-form { grid-template-columns: 1.11fr 1fr 1.06fr 1.03fr; }
+  .dk-form[data-mode='read'] { grid-template-columns: 1.08fr 1.01fr 1.08fr 1.03fr; }
   /* Kunde: „PLZ/Ort“ kurz, Beschriftung enger am Feld – jeder Pixel geht an Mobil und Geb.Dat. */
   .dk-grp:nth-child(1) { --dk-lab: 50px; }
+  /* Kundenkarte S: die E-Mail-Adresse steht ohne Beschriftung über die ganze Breite (das @ sagt es; aria-Name „E-Mail“) */
+  .dk-ci.is-mail { grid-template-columns: minmax(0, 1fr); }
+  .dk-ci.is-mail dt { display: none; }
   .dk-grp:nth-child(1) .dk-r { gap: 4px; }
-  .dk-grp:nth-child(2) { --dk-lab: 50px; }
+  .dk-grp:nth-child(2) { --dk-lab: 46px; }
   .dk-grp:nth-child(3) { --dk-lab: 46px; }
   .dk-grp:nth-child(4) { --dk-lab: 60px; }
   .dk-qd { width: 28px; }
@@ -3471,11 +3641,13 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   /* Staat: nur der Ländercode mit kleinem Pfeil – der Ort bekommt den Platz („München“, „Innsbruck“ ungekürzt) */
   .dk-in.w-cc { flex-basis: 38px; width: 38px; padding: 0 12px 0 6px; background-size: 10px; background-position: right 3px center; }
   select.dk-in.w-cc.is-changed { background-size: auto, 10px; background-position: 0 0, right 3px center; }
-  /* Kautionsvorschlag im schmalen Betragsfeld: „+ 180,00“ rechts, das € des Feldes rückt an den Rand und bleibt sichtbar */
-  .dk .dk-dep-amt:has(.dk-sugg) .dk-money > i { left: 4px; }
-  .dk-sugg { right: 2px; top: 2px; bottom: 2px; max-width: calc(100% - 15px); padding: 0 4px; }
-  .dk-sugg .dk-sugg-s { display: inline-flex; align-items: center; gap: 1px; font-size: 10.5px; font-weight: 700; }
-  .dk-in.w-dep { flex-basis: 74px; width: 74px; padding-left: 6px; }
+  /* Kautionsvorschlag im schmalen Betragsfeld: „+ 180,00“ mit Abstand nach dem Plus; das € des Feldes tritt zurück, solange
+     der Vorschlag steht (der Knopf zeigt den Betrag ganz, „€“ steht in title und aria-label) – nie „€+280,00“. Links bleibt
+     ein schmaler Streifen des Feldes frei: Klick dorthin (oder Tab aus „Kaution Art“) für einen eigenen Betrag */
+  .dk .dk-dep-amt:has(.dk-sugg) .dk-money > i { visibility: hidden; }
+  .dk-sugg { right: 2px; top: 2px; bottom: 2px; max-width: calc(100% - 10px); padding: 0 4px; }
+  .dk-sugg .dk-sugg-s { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; }
+  .dk-in.w-dep { flex-basis: 78px; width: 78px; padding-left: 6px; }
   /* Auswahlfelder: schmaler Pfeil, damit „AT“, „Ausweis“ und Stufen ungekürzt bleiben */
   select.dk-in { padding-right: 17px; background-position: right 5px center; }
   select.dk-in.is-changed { background-position: 0 0, right 5px center; }
@@ -3486,6 +3658,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 
   .dk-gbar-m:not(.dk-today .dk-gbar-m) { display: none; }
   .dk-rabatt-l { display: none; }
+  .dk .dk-pct { flex-basis: 58px; width: 58px; }
   /* Unterleiste: „davon“ und „Verspätung“ entfallen, die Beträge bleiben ungekürzt (Volltext im title) */
   .dk-s-hide { display: none; }
   .dk-s-only { display: inline; }
@@ -3497,6 +3670,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-r.dk-r-res { grid-template-columns: 30px minmax(0, 1fr); }
   .dk-r-res .dk-mini { width: var(--dk-fh); padding: 0; justify-content: center; }
   .dk-r-res .dk-lock { display: none; }
+  /* Preisliste: Schloss entfällt (Feld ist ohnehin nur Anzeige, title sagt es) – „Hauptsaison“ ungekürzt */
+  .dk-out .dk-lock { display: none; }
   .dk-r-res .dk-ro-wrap > .dk-in { padding-right: 7px; }
   .dk-ro-wrap > .dk-in { padding-right: 22px; }
   .dk-lock { right: 7px; }

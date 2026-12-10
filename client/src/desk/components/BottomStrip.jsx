@@ -18,6 +18,10 @@ import { firstName } from '../../lib/rental/model.js';
  * Element (.dk-scan-ph) den Text, der echte Platzhalter bleibt unsichtbar stehen.
  */
 export const SCAN_PLACEHOLDER = 'Karte, Artikel oder Verleih scannen – oder Namen tippen';
+/** kürzere Fassungen statt eines abgeschnittenen Satzes: der Platzhalter zeigt die längste, die ganz passt (S, daneben
+ *  „für Katharina“ …) – Umschaltung per Container-Abfrage in styles.css (.dk-ph-l / -a / -b) */
+export const SCAN_PLACEHOLDER_S = 'Scannen oder suchen';
+export const SCAN_PLACEHOLDER_XS = 'Scan / Suche';
 
 /** Scanfeld: das einzige role=search der Seite; Trefferliste (UniSearch) öffnet ÜBER dem Feld */
 export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, onKeyDown, busy, persons, active, onPickPerson, uni, exec, term }, ref) {
@@ -47,7 +51,7 @@ export const ScanBox = forwardRef(function ScanBox({ value, onChange, onSubmit, 
             autoComplete="off"
             spellCheck={false}
           />
-          {value ? null : <span className="dk-scan-ph" aria-hidden="true">{SCAN_PLACEHOLDER}</span>}
+          {value ? null : <span className="dk-scan-ph" aria-hidden="true"><span className="dk-ph-l">{SCAN_PLACEHOLDER}</span><span className="dk-ph-a">{SCAN_PLACEHOLDER_S}</span><span className="dk-ph-b">{SCAN_PLACEHOLDER_XS}</span></span>}
         </span>
         {busy ? <span className="dk-busy" aria-hidden="true">…</span> : null}
         {forName ? (
