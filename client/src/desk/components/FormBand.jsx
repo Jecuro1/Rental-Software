@@ -12,7 +12,7 @@
  * an <output>-Elementen (Kunden-Code, Nachname, Vorname, Mobil, E-Mail, Hotel, Ausweis-Nr.).
  */
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink, UserPlus, Pencil } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Lock, X, TriangleAlert, Minus, Undo2, List, Check, PenLine, Calculator, Unlink, UserPlus, Pencil, BadgePercent } from 'lucide-react';
 import { fmtMoney, fmtDin, fmtNum, fmtPct, numText, DEPOSIT_TYPES } from '../../lib/format.js';
 import { dinOf, oddOf, ageOf, poleLength, dayLabel, firstName, personInitials, chipLayout, lastVisitOffer } from '../../lib/rental/model.js';
 import { MoneyInput, PercentInput, Popover, useScanGuard } from '../../components/ui.jsx';
@@ -720,16 +720,20 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
           </output>
         </Row>
         <Row label="Schutz">
+          {/* S: Schalter und Satz als feste Einheit, das Rabattfeld nimmt den Rest und trägt statt des Worts ein Symbol */}
           <label className="dk-switch" title={`Bruchschutz ${fmtPct(pct)} %${insurance ? ` – ${fmtMoney(totals.insuranceFee)}` : ''}`}>
             <span className="switch"><input type="checkbox" aria-label="Bruchschutz" checked={!!insurance} onChange={(e) => { d.set({ insurance: e.target.checked }); backToScan(); }} /><i /></span>
-            <span className="dk-u">{fmtPct(pct)} %</span>
+            <span className="dk-u dk-prot">{fmtPct(pct)}&nbsp;%</span>
           </label>
           <span className="dk-sp" />
           <span className="dk-u lab dk-rabatt-l">Rabatt</span>
-          <PercentInput value={discount} className={`dk-pct ${totals.badDiscount ? 'is-warn' : ''}`} aria-label="Rabatt" title={totals.badDiscount ? 'Rabatt nur 0–100 %' : 'Rabatt in Prozent'}
-            onChange={onDiscount} onScan={(code) => { onScanCode(code); backToScan(); }}
-            onBlur={() => String(discount).trim() === '' && d.set({ discount: 0 })}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())} />
+          <span className="dk-pct-w">
+            <BadgePercent size={13} className="dk-rabatt-ico" aria-hidden="true" />
+            <PercentInput value={discount} className={`dk-pct ${totals.badDiscount ? 'is-warn' : ''}`} aria-label="Rabatt" title={totals.badDiscount ? 'Rabatt nur 0–100 %' : 'Rabatt in Prozent'}
+              onChange={onDiscount} onScan={(code) => { onScanCode(code); backToScan(); }}
+              onBlur={() => String(discount).trim() === '' && d.set({ discount: 0 })}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), backToScan())} />
+          </span>
         </Row>
         <Row label={<><span className="dk-s-hide">Reserv.</span><span className="dk-s-only" title="Reservierung">Res.</span></>} htmlFor="dk-res" className="dk-r-res">
           {res ? (

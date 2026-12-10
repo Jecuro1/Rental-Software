@@ -3,36 +3,42 @@
  * festen Liste WERKZEUGE (lib/menu.js) in der Auswahl und Reihenfolge der Arbeitsplatz-Rolle (System › Ansicht anpassen);
  * Trenner stehen zwischen den Gruppen. Jeder Knopf trägt den vollen Namen als aria-label und im title Name + Taste bzw. den
  * Sperrgrund. Gesperrt = aria-disabled (flach, gestrichelt), nie ausgeblendet.
- * Bei S (≤ 1600 px) zeigen einige Knöpfe nur das Symbol (Klasse ico-s), ◀ ▶ und Hilfe immer nur das Symbol (ico-a) –
- * rein per CSS, der Name bleibt.
+ * Jedes Werkzeug zeigt Symbol + Wort; nur ◀ ▶ (und bei L Etikett, Benutzer, Hilfe) stehen als Symbol mit Tooltip (icoA).
+ * Bei S (narrow, ≤ 1600 px) wandern die selten gebrauchten Befehle (LOOK.more) in das Menü „Mehr ▾“ am rechten Ende –
+ * dort mit Symbol, vollem Namen, Taste und Sperrgrund; die übrigen Knöpfe behalten ihr Wort.
  * tools: { [Name]: { on, reason, fn, title, kbd, pressed, danger, popup, expanded, clickable } } – clickable: gesperrt, aber ein
  * Klick öffnet trotzdem etwas (Druck bei mehreren Verleihen: Auswahlliste, SPEC §6.4).
- * „Drucken ▾“ öffnet die Liste print (DRUCKEN je Rolle) als role=menu unter dem Knopf; printPop: Auswahlliste „Verleih wählen“.
+ * „Drucken ▾“ öffnet die Liste print (DRUCKEN je Rolle) als role=menu unter dem Knopf; printPop: Auswahlliste „Verleih wählen“,
+ * periodPop: Zeitraum-Popover. Fehlt „Drucken“ bzw. „Zeitraum“ in der Leiste der Rolle, hängen beide in einem eigenen Anker
+ * unten links an der Leiste – so öffnen Menü, Kachel und Suche sie trotzdem (nie doppelt).
  */
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import { useToast } from '../../components/ui.jsx';
 import { ICONS } from '../../components/menuIcons.js';
 
-/** Darstellung je Werkzeug: label = kürzeres sichtbares Wort, short = Wort bei S, ico = bei S nur Symbol, icoA = immer nur Symbol */
+/**
+ * Darstellung je Werkzeug: label = kürzeres sichtbares Wort, icoA = nur Symbol (Name im Tooltip), more = bei S im Menü
+ * „Mehr ▾“, kbd/keys = Taste im Tooltip bzw. im Menü
+ */
 const LOOK = {
-  'wz.kundeSpeichern': { label: 'Speichern' },
-  'wz.akte': { label: 'Akte', ico: true },
+  'wz.kundeSpeichern': { label: 'Speichern', keys: 'Strg+S' },
+  'wz.akte': { label: 'Akte', more: true },
   'wz.zurueck': { icoA: true, keys: 'Strg+←' },
   'wz.vor': { icoA: true, keys: 'Strg+→' },
-  'wz.abschliessen': { label: 'Abschließen', ico: true, keys: 'F12' },
-  'wz.ohneBarcode': { ico: true, kbd: 'F11' },
-  'wz.person': { label: 'Person', ico: true, keys: 'F10' },
-  'wz.tauschen': { ico: true },
-  'wz.schaden': { ico: true },
-  'wz.storno': { ico: true },
-  'wz.etikett': { icoA: true },
-  'wz.zwert': { label: 'Z-Wert', ico: true },
-  'wz.benutzer': { icoA: true, keys: 'Strg+B' },
-  'wz.hilfe': { icoA: true, keys: 'F1' }
+  'wz.abschliessen': { label: 'Abschließen', more: true, keys: 'F12' },
+  'wz.ohneBarcode': { kbd: 'F11' },
+  'wz.person': { label: 'Person', keys: 'F10' },
+  'wz.tauschen': { more: true },
+  'wz.schaden': { more: true },
+  'wz.storno': { more: true, keys: 'Entf' },
+  'wz.etikett': { icoA: true, more: true },
+  'wz.zwert': { label: 'Z-Wert', more: true },
+  'wz.benutzer': { icoA: true, more: true, keys: 'Strg+B' },
+  'wz.hilfe': { icoA: true, more: true, keys: 'F1' }
 };
 
-function Tool({ name, icon: Icon, t = {}, label, short, ico, icoA, kbd, keys, children }) {
+function Tool({ name, icon: Icon, t = {}, label, icoA, kbd, keys, children }) {
   const toast = useToast();
   // gesperrt: Name + Grund (title „Kundenakte öffnen“ bleibt so auch gesperrt auffindbar)
   const k = kbd || keys;
@@ -40,7 +46,7 @@ function Tool({ name, icon: Icon, t = {}, label, short, ico, icoA, kbd, keys, ch
   return (
     <button
       type="button"
-      className={`dk-tool ${ico ? 'ico-s' : ''} ${icoA ? 'ico-a' : ''} ${t.danger ? 'danger' : ''}`}
+      className={`dk-tool ${icoA ? 'ico-a' : ''} ${t.danger ? 'danger' : ''}`}
       aria-label={name}
       aria-disabled={!t.on || undefined}
       aria-pressed={t.pressed ?? undefined}
@@ -50,11 +56,7 @@ function Tool({ name, icon: Icon, t = {}, label, short, ico, icoA, kbd, keys, ch
       onClick={() => (t.on || t.clickable ? t.fn?.() : t.reason && toast.info(t.reason))}
     >
       {Icon ? <Icon size={16} strokeWidth={2} aria-hidden="true" /> : null}
-      {children || (icoA ? null : (
-        <span className="lbl">
-          {short ? <><span className="lbl-l">{label ?? name}</span><span className="lbl-s">{short}</span></> : label ?? name}
-        </span>
-      ))}
+      {children || (icoA ? null : <span className="lbl">{label ?? name}</span>)}
       {kbd ? <kbd aria-hidden="true">{kbd}</kbd> : null}
     </button>
   );
@@ -64,10 +66,11 @@ const ZEIT = ['wz.zeitraum', 'wz.rueckgabezeit'];
 const Sep = () => <span className="dk-tb-sep" aria-hidden="true" />;
 
 /**
- * „Drucken ▾“: Liste wie ein Menü der Leiste (role=menu, ↑↓ Pos1 Ende, Enter, Esc). Gesperrte Einträge bleiben sichtbar
- * (aria-disabled + Grund); ein Eintrag mit clickable öffnet die Auswahlliste „Verleih wählen“.
+ * Aufklappliste wie ein Menü der Leiste (role=menu, ↑↓ Pos1 Ende, Enter, Esc): „Drucken ▾“ und bei S „Mehr ▾“.
+ * Gesperrte Einträge bleiben sichtbar (aria-disabled + Grund); ein Eintrag mit clickable öffnet die Auswahlliste
+ * „Verleih wählen“. items: [{ id, label, icon, sub?, keys? }], acts: { [id]: { on, reason, fn, title, pressed, clickable } }.
  */
-function PrintMenu({ items, acts, printPop }) {
+function DropMenu({ name, icon: BtnIcon, title, items, acts, className, flip, on, children }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -120,30 +123,31 @@ function PrintMenu({ items, acts, printPop }) {
     else return;
     e.preventDefault();
   };
-  const PrinterIcon = ICONS.Printer;
   return (
     <div className="pop-anchor dk-tb-grp" ref={wrapRef}>
       <button
         ref={btnRef}
         type="button"
-        className="dk-tool dk-print"
-        aria-label="Drucken"
+        className={`dk-tool ${className}`}
+        aria-label={name}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Drucken – Verleihschein, Rechnung, Duplikat …"
+        data-on={on || undefined}
+        title={title}
         onClick={() => { setHi(0); setOpen((o) => !o); }}
         onKeyDown={(e) => { if (e.key === 'ArrowDown' && !open) { e.preventDefault(); setHi(0); setOpen(true); } }}
       >
-        <PrinterIcon size={16} strokeWidth={2} aria-hidden="true" />
-        <span className="lbl">Drucken</span>
+        <BtnIcon size={16} strokeWidth={2} aria-hidden="true" />
+        <span className="lbl">{name}</span>
         <ChevronDown size={14} className="dk-caret" aria-hidden="true" />
       </button>
       {open && (
-        <div className="mp dk-printmenu" role="menu" aria-label="Drucken" ref={listRef} onKeyDown={onKey}>
+        <div className={`mp ${className}menu ${flip ? 'flip' : ''}`} role="menu" aria-label={name} ref={listRef} onKeyDown={onKey}>
           {items.map((it, i) => {
             const a = acts[it.id] || {};
             const Icon = ICONS[it.icon];
             const off = !a.on && !a.clickable;
+            const sub = off && a.reason ? a.reason : a.pressed ? 'Eingeschaltet – noch einmal: aus' : it.sub;
             return (
               <button
                 key={it.id}
@@ -152,35 +156,60 @@ function PrintMenu({ items, acts, printPop }) {
                 className="mi"
                 tabIndex={i === hi ? 0 : -1}
                 aria-label={it.label}
-                aria-describedby={(off && a.reason) || it.sub ? `pm-${i}-sub` : undefined}
+                aria-describedby={sub ? `${className}-${i}-sub` : undefined}
                 aria-disabled={off || undefined}
                 data-hi={i === hi ? '' : undefined}
-                title={off && a.reason ? `${it.label} – ${a.reason}` : a.title || undefined}
+                data-on={a.pressed || undefined}
+                title={off && a.reason ? `${it.label} – ${a.reason}` : a.title ? (a.title.startsWith('–') ? `${it.label} ${a.title}` : a.title) : undefined}
                 onMouseEnter={() => setHi(i)}
                 onClick={() => pick(it)}
               >
                 <span className="mi-ico" aria-hidden="true">{Icon && <Icon size={16} />}</span>
                 <span className="mi-tx">
                   <span className="mi-l">{it.label}</span>
-                  {off && a.reason ? <span className="mi-sub" id={`pm-${i}-sub`}>{a.reason}</span> : it.sub ? <span className="mi-sub" id={`pm-${i}-sub`}>{it.sub}</span> : null}
+                  {sub ? <span className="mi-sub" id={`${className}-${i}-sub`}>{sub}</span> : null}
                 </span>
+                {it.keys ? <span className="mi-k" aria-hidden="true">{it.keys}</span> : null}
               </button>
             );
           })}
         </div>
       )}
-      {printPop}
+      {children}
     </div>
   );
 }
 
-export default function DeskToolbar({ items, tools, print, printActs, period, returnTime, periodPop, printPop }) {
+/** Trenner aufräumen, wenn Werkzeuge in „Mehr ▾“ wandern: keine doppelten, keine am Anfang oder Ende */
+function tidy(list) {
+  const out = [];
+  for (const it of list) {
+    if (it === '|' && (!out.length || out.at(-1) === '|')) continue;
+    out.push(it);
+  }
+  while (out.at(-1) === '|') out.pop();
+  return out;
+}
+
+export default function DeskToolbar({ items: all, tools, print, printActs, period, returnTime, periodPop, printPop, narrow }) {
+  const moved = narrow ? all.filter((it) => it !== '|' && LOOK[it.id]?.more) : [];
+  const items = moved.length ? tidy(all.filter((it) => !moved.includes(it))) : all;
   const firstExtra = items.findIndex((it) => it !== '|' && it.grp === 'extra');
+  const hasPrint = items.some((it) => it.id === 'wz.drucken');
+  const hasPeriod = items.some((it) => ZEIT.includes(it.id));
+  const moreItems = moved.map((it) => ({ id: it.id, label: it.label, icon: it.icon, keys: LOOK[it.id]?.kbd || LOOK[it.id]?.keys }));
+  const moreActs = Object.fromEntries(moved.map((it) => [it.id, tools[it.label] || {}]));
   return (
     <div className="dk-tb" role="toolbar" aria-label="Werkzeuge">
       {items.map((it, i) => {
         if (it === '|') return i + 1 === firstExtra ? <span key={`s${i}`} className="dk-sp" /> : <Sep key={`s${i}`} />;
-        if (it.id === 'wz.drucken') return <PrintMenu key={it.id} items={print} acts={printActs} printPop={printPop} />;
+        if (it.id === 'wz.drucken') {
+          return (
+            <DropMenu key={it.id} name="Drucken" icon={ICONS.Printer} title="Drucken – Verleihschein, Rechnung, Duplikat …" items={print} acts={printActs} className="dk-print">
+              {printPop}
+            </DropMenu>
+          );
+        }
         if (ZEIT.includes(it.id)) {
           // Zeitraum und Rückgabezeit nebeneinander teilen sich ein Popover (ein Anker)
           if (ZEIT.includes(items[i - 1]?.id)) return null;
@@ -203,8 +232,21 @@ export default function DeskToolbar({ items, tools, print, printActs, period, re
         }
         const lk = LOOK[it.id] || {};
         const t = it.id === 'wz.verwerfen' ? { ...tools[it.label], danger: true } : tools[it.label];
-        return <Tool key={it.id} name={it.label} icon={ICONS[it.icon]} t={t} {...lk} />;
+        return <Tool key={it.id} name={it.label} icon={ICONS[it.icon]} t={t} label={lk.label} icoA={lk.icoA} kbd={lk.kbd} keys={lk.keys} />;
       })}
+      {moved.length > 0 && (
+        <>
+          {firstExtra < 0 && <span className="dk-sp" />}
+          <DropMenu name="Mehr" icon={MoreHorizontal} title={`Weitere Befehle: ${moved.map((x) => x.label).join(', ')}`} items={moreItems} acts={moreActs}
+            className="dk-more" flip on={moved.some((x) => tools[x.label]?.pressed)} />
+        </>
+      )}
+      {(!hasPrint || !hasPeriod) && (
+        <div className="pop-anchor dk-pop-fb">
+          {!hasPrint && printPop}
+          {!hasPeriod && periodPop}
+        </div>
+      )}
     </div>
   );
 }

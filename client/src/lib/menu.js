@@ -69,24 +69,27 @@ export const WERKZEUGE = [
   { id: 'wz.hilfe', grp: 'extra', label: 'Hilfe', icon: 'CircleHelp', cmd: 'help', kat: 'a' }
 ];
 
-/** Schnellknöpfe (Kacheln) – feste Liste (§7.3); Auswahl je Rolle: lib/station.js TILES_DEFAULT, „Ansicht anpassen“ */
+/**
+ * Schnellknöpfe (Kacheln) – feste Liste (§7.3); Auswahl je Rolle: lib/station.js TILES_DEFAULT, „Ansicht anpassen“.
+ * short = Wort auf der Kachel (einzeilig, ohne Trennung; der volle Name steht im title und in „Ansicht anpassen“)
+ */
 export const KACHELN = [
-  { id: 'k.reservierungen', label: 'Reservierungen', icon: 'CalendarCheck', run: 'reservierung.uebernehmen', kat: 'a' },
-  { id: 'k.rueckgaben', label: 'Rückgaben heute', icon: 'Undo2', run: 'theke.rueckgabenHeute', kat: 'a' },
+  { id: 'k.reservierungen', label: 'Reservierungen', short: 'Reservierung', icon: 'CalendarCheck', run: 'reservierung.uebernehmen', kat: 'a' },
+  { id: 'k.rueckgaben', label: 'Rückgaben heute', short: 'Rückgaben', icon: 'Undo2', run: 'theke.rueckgabenHeute', kat: 'a' },
   { id: 'k.alleZurueck', label: 'Alle zurück', icon: 'CheckCheck', run: 'rueckgabe.alle', kat: 'a' },
   { id: 'k.service', label: 'Service', icon: 'Wrench', submenu: 'service', kat: 'a' },
   { id: 'k.stoecke', label: 'Stöcke', icon: 'Ruler', run: 'theke.stoecke', kat: 'a' },
   { id: 'k.ohneBarcode', label: 'Ohne Barcode', icon: 'PackageSearch', run: 'theke.ohneBarcode', kat: 'a' },
-  { id: 'k.person', label: 'Person hinzufügen', icon: 'UserPlus', run: 'theke.person', kat: 'a' },
+  { id: 'k.person', label: 'Person hinzufügen', short: 'Neue Person', icon: 'UserPlus', run: 'theke.person', kat: 'a' },
   { id: 'k.tauschen', label: 'Tauschen', icon: 'ArrowLeftRight', run: 'verleih.tauschen', kat: 'a' },
   { id: 'k.schaden', label: 'Schaden', icon: 'TriangleAlert', run: 'verleih.schaden', kat: 'a' },
   { id: 'k.verlaengern', label: 'Verlängern', icon: 'CalendarPlus', run: 'verleih.verlaengern', kat: 'a' },
   { id: 'k.rabatt', label: 'Rabatt', icon: 'Percent', run: 'kasse.rabatt', kat: 'a' },
-  { id: 'k.preis', label: 'Manuelle Preisvergabe', icon: 'PenLine', run: 'kasse.preis', kat: 'a' },
-  { id: 'k.guthaben', label: 'Guthaben auszahlen', icon: 'HandCoins', run: 'kasse.guthaben', kat: 'a' },
+  { id: 'k.preis', label: 'Manuelle Preisvergabe', short: 'Preis ändern', icon: 'PenLine', run: 'kasse.preis', kat: 'a' },
+  { id: 'k.guthaben', label: 'Guthaben auszahlen', short: 'Auszahlen', icon: 'HandCoins', run: 'kasse.guthaben', kat: 'a' },
   { id: 'k.analyse', label: 'Analyse', icon: 'LineChart', run: 'kunde.analyse', kat: 'a' },
   { id: 'k.bindung', label: 'Bindungs-Text', icon: 'FileSignature', run: 'druck.bindung', kat: 'a' },
-  { id: 'k.zwert', label: 'Z-Wert-Rechner', icon: 'Gauge', cmd: 'zwert', kat: 'a' }
+  { id: 'k.zwert', label: 'Z-Wert-Rechner', short: 'Z-Wert', icon: 'Gauge', cmd: 'zwert', kat: 'a' }
 ];
 
 const SYS = (id, label, sub, icon, bereich, role, kat = 'a', more = {}) => ({

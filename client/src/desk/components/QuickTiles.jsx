@@ -2,8 +2,8 @@
  * Schnellknöpfe rechts im Band (DESIGN-B §3.4, SPEC §8.1, MENUE-SPEC §7.3): eine Glaskarte mit höchstens 3 × 4 ruhigen Kacheln. Die Farbe der Familie
  * (Vorgang · Rückgabe · Geld · Schaden · Auskunft) sitzt nur am Symbol; keine Tastenkappen (Taste im title), keine Kachel
  * „Schließen“ (F12/Esc, Menü „Kunden › Kunde abschließen“ – tiles['Schließen'] bleibt als Funktion für Menü und Taste).
- * Sichtbarer Text = Name aus SPEC §8.1 (bzw. „Stöcke“); Zusatzzeile und Zähler sind aria-hidden, ihre Bedeutung steht im
- * title. Gesperrt = aria-disabled + title mit Grund (G11, nie ausgeblendet); ein Klick zeigt den Grund als Toast.
+ * Sichtbarer Text = kurzes Kachelwort (KACHELN.short, sonst der Name) in einer Zeile ohne Silbentrennung; er ist auch der
+ * Zugangsname, der volle Name steht im title. Zusatzzeile und Zähler sind aria-hidden, ihre Bedeutung steht im title. Gesperrt = aria-disabled + title mit Grund (G11, nie ausgeblendet); ein Klick zeigt den Grund als Toast.
  * tiles: { [Name]: { on, reason, fn, sub, badges: [[n, tone, title]], kbd, pressed, expanded } } – expanded: Kachel öffnet ein
  * Popover (Rabatt, Stöcke mit mehreren Kategorien); children: diese Popover (links neben den Kacheln angedockt).
  */
@@ -31,29 +31,26 @@ const LOOK = {
   'k.zwert': [ICONS.Gauge, 'neutral']
 };
 
-/** Trennstelle für die schmale Kachel: der Name bleibt über aria-label unverändert */
-const SHY = { 'Manuelle Preisvergabe': 'Manuelle Preis\u00advergabe', Reservierungen: 'Reservie\u00adrungen', 'Z-Wert-Rechner': 'Z-Wert-\u00adRechner' };
-
 /** list: Kacheln aus KACHELN (lib/menu.js) in der Auswahl und Reihenfolge der Arbeitsplatz-Rolle (Ansicht anpassen) */
 export default function QuickTiles({ list, tiles, children }) {
   const toast = useToast();
+  // clickable (wie in der Werkzeugleiste): gesperrt, aber ein Klick öffnet trotzdem die Auswahl (Bindungs-Text bei mehreren
+  // Verleihen → „Verleih wählen“)
   const click = (t) => () => {
-    if (!t?.on) {
-      if (t?.reason) toast.info(t.reason);
-      return;
-    }
-    t.fn?.();
+    if (t?.on || (t?.clickable && t?.fn)) return t.fn?.();
+    if (t?.reason) toast.info(t.reason);
   };
   return (
     <div className="dk-tiles dk-card" role="group" aria-label="Schnellknöpfe" data-n={list.length}>
       {list.map((it) => {
         const name = it.label;
+        const word = it.short || name;
         const [Icon, tone] = LOOK[it.id] || [ICONS[it.icon], 'neutral'];
         const t = tiles[name] || {};
-        const title = t.on ? [name, t.kbd && `(${t.kbd})`, t.title].filter(Boolean).join(' ') : t.reason || name;
+        const title = t.on ? [name, t.kbd && `(${t.kbd})`, t.title].filter(Boolean).join(' ') : t.reason ? `${name} – ${t.reason}` : name;
         return (
-          <button key={it.id} type="button" className="dk-tile" aria-label={name} data-tone={tone} aria-disabled={!t.on || undefined} aria-pressed={t.pressed ?? undefined}
-            aria-haspopup={t.expanded !== undefined ? 'dialog' : undefined} aria-expanded={t.expanded} title={title} onClick={click(t)}>
+          <button key={it.id} type="button" className="dk-tile" aria-label={word} data-tone={tone} aria-disabled={!t.on || undefined} aria-pressed={t.pressed ?? undefined}
+            aria-haspopup={t.popup || (t.expanded !== undefined ? 'dialog' : undefined)} aria-expanded={t.expanded} title={title} onClick={click(t)}>
             <span className="dk-tile-ico" aria-hidden="true">
               {Icon ? <Icon size={17} strokeWidth={2} /> : null}
               {t.badges?.length ? (
@@ -63,7 +60,7 @@ export default function QuickTiles({ list, tiles, children }) {
               ) : null}
             </span>
             <span className="dk-tile-tx">
-              <span className="dk-tile-l">{SHY[name] || name}{it.submenu ? <ChevronRight size={13} className="dk-tile-more" aria-hidden="true" /> : null}</span>
+              <span className="dk-tile-l">{word}{it.submenu ? <ChevronRight size={13} className="dk-tile-more" aria-hidden="true" /> : null}</span>
               {t.sub ? <span className="dk-tile-sub" aria-hidden="true">{t.sub}</span> : null}
             </span>
           </button>

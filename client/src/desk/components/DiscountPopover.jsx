@@ -61,7 +61,8 @@ export default function DiscountPopover({ open, onClose, d, onDiscount, onScan }
               <PercentInput id={`dk-disc-${c.id}`} value={v} className={`dk-disc-in ${ok ? '' : 'is-warn'}`} aria-label={`Rabatt ${c.name}`}
                 title={ok ? `Rabatt auf ${c.name} (nur Positionen ohne Handpreis)` : 'Rabatt nur 0–100 % – wirkt so nicht'}
                 onChange={(x) => setCat(c.id, x)} onScan={onScan} onKeyDown={key} />
-              <span className="dk-disc-amt">{c.list ? `${fmtMoney(c.list)} → ${fmtMoney(net)}` : 'Handpreis'}</span>
+              {/* Pfeil nur bei wirksamem Umsatzart-Rabatt; sonst nur der Listenbetrag (der Gesamtrabatt steht oben) */}
+              <span className="dk-disc-amt">{!c.list ? 'Handpreis' : ok && parsePct(v) > 0 ? `${fmtMoney(c.list)} → ${fmtMoney(net)}` : fmtMoney(c.list)}</span>
             </div>
           );
         })

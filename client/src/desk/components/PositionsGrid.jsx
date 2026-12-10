@@ -10,9 +10,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, ScanBarcode, ChevronRight, PenLine } from 'lucide-react';
 import NoteBand from './NoteBand.jsx';
-import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, customerName } from '../../lib/format.js';
+import { fmtMoney, fmtTime, fmtDin, fmtPct, parsePct, round2, customerName } from '../../lib/format.js';
 import { shortDay, toDate } from '../../lib/when.js';
-import { dinOf, oddOf, readPrice, moveItem, personInitials } from '../../lib/rental/model.js';
+import { dinOf, oddOf, readPrice, moveItem, personInitials, rowFlags } from '../../lib/rental/model.js';
 import { Popover, useToast } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
 import { firstName } from './FormBand.jsx';
@@ -47,6 +47,24 @@ export function GridFoot({ children, right }) {
 const FOOT_KEYS = [['F9', 'Kassieren'], ['F10', 'Person'], ['F11', 'Ohne Barcode'], ['F12', 'Schließen'], ['Strg+↑↓', 'Person', true]];
 
 const tage = (n) => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+/** wirksamer Prozentsatz (0–100), sonst 0 – wie lib/rental/money.js */
+const pctOk = (v) => {
+  const p = parsePct(v ?? '');
+  return Number.isFinite(p) && p > 0 && p <= 100 ? p : 0;
+};
+/**
+ * Betrag einer neuen Zeile nach Rabatt, wie der Server rechnet (lib/rental/money.js): der Umsatzart-Rabatt steckt schon
+ * in priceOf (nicht bei Handpreis), der Gesamtrabatt wirkt zusätzlich auf jede Zeile – auch auf Handpreise.
+ * Ergebnis { price (vor Gesamtrabatt), net, base (Listen- bzw. Handpreis), pct (wirksamer Rabatt der Zeile), cat, glob }
+ */
+export function rowMoney(totals, catDiscount, it) {
+  const manual = it.price_override != null && it.price_override !== '';
+  const price = totals.priceOf(it);
+  const glob = totals.badDiscount ? 0 : pctOk(totals.pct);
+  const cat = manual ? 0 : pctOk(catDiscount?.[it.category_id]);
+  const net = glob ? round2(price * (1 - glob / 100)) : price;
+  return { price, net, base: manual ? price : totals.listOf(it), pct: round2(100 - (100 - cat) * (1 - glob / 100)), cat, glob };
+}
 const pName = (p, i) => p.name || `Person ${i + 1}`;
 
 /** Zeilen des Entwurfs in Anzeige-Reihenfolge (je Person: Artikel, dann reservierte Plätze) */
@@ -61,7 +79,7 @@ export function draftRows(persons) {
 
 export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit, focusScan, onPickWanted, onWithoutBarcode, note, onNoteClose, old = [], late, waived, reissued, manager, flashOld, onRow, onHead, strips, narrow, stale }) {
   const { s, totals, days } = d;
-  const { persons, active, start, end, reservation, discount, catDiscount } = s;
+  const { persons, active, start, end, reservation, catDiscount } = s;
   const rows = draftRows(persons);
   const wrapRef = useRef(null);
   const [menu, setMenu] = useState(null); // key der Zeile mit offenem Menü
@@ -75,14 +93,46 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
     else groups.at(-1)?.rows.push(r);
   }
   // Personensummen mit Vornamen wie Personenspalte und Chips (DESIGN 2.7: „Max € 190,00 · Lena € 171,00 · Summe …“)
-  const sums = persons.map((p, i) => [firstName(pName(p, i)), p.items.reduce((t, it) => t + totals.priceOf(it), 0), p.items.length, i]).filter(([, , n]) => n);
+  // Summen nach Rabatt (Zeilenbeträge wie angezeigt)
+  const sums = persons.map((p, i) => [firstName(pName(p, i)), round2(p.items.reduce((t, it) => t + rowMoney(totals, catDiscount, it).net, 0)), p.items.length, i]).filter(([, , n]) => n);
+  const netSum = round2(totals.subtotal - totals.discountAmt);
   const inis = personInitials(persons);
+  // Spalte „Anmerkung“ nur, wenn eine Zeile eine hat (Preis von Hand, veralteter Preis, Schaden) – sonst fällt sie weg
+  const manual = (it) => it.price_override != null && it.price_override !== '';
+  const hasAnm = rows.some((r) => r.kind === 'neu' && (stale?.get(r.id) || manual(r.it)))
+    || old.some((r) => r.kind !== 'head' && rowFlags(r.it, r.r, reissued).damage);
 
   // gescannte/getroffene Zeile in Sicht rollen (rein optisch). Abstand zu Fade und Hinweisband regelt scroll-padding von
   // .dk-gwrap (styles.css). Erscheint das Band erst danach (z. B. Reservierungshinweis), wird die Zeile erneut gerollt.
   const flash = d.flash;
   const lastHit = useRef(null);
-  const toView = (key) => wrapRef.current?.querySelector(`[data-row="${key}"]`)?.scrollIntoView({ block: 'nearest' });
+  // Danach auf Zeilengrenzen einrasten: ragt unter dem klebenden Spalten- bzw. Verleihkopf noch der Rest einer
+  // weggerollten Zeile hervor (halber Avatar, halbe Pille), wird um diesen Rest weitergerollt – die Zielzeile bleibt sichtbar.
+  const snap = () => {
+    const w = wrapRef.current;
+    if (!w) return;
+    let edge = w.getBoundingClientRect().top + (w.querySelector('.dk-ghead')?.offsetHeight || 0);
+    for (const sec of w.querySelectorAll('.dk-sec')) {
+      const b = sec.getBoundingClientRect();
+      if (Math.abs(b.top - edge) < 1.5) edge = b.bottom;
+    }
+    const cut = [...w.querySelectorAll('.dk-row')].find((r) => {
+      const b = r.getBoundingClientRect();
+      return b.top < edge - 1 && b.bottom > edge + 1;
+    });
+    if (!cut) return;
+    const b = cut.getBoundingClientRect();
+    const before = w.scrollTop;
+    w.scrollTop = before + Math.ceil(b.bottom - edge);
+    // ganz unten geht es nicht weiter: dann die angeschnittene Zeile ganz zeigen (die Zielzeile rückt höchstens eine Zeile tiefer)
+    if (w.scrollTop - before < b.bottom - edge - 1) w.scrollTop = before - Math.ceil(edge - b.top);
+  };
+  const toView = (key) => {
+    const el = wrapRef.current?.querySelector(`[data-row="${key}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest' });
+    snap();
+  };
   useEffect(() => {
     if (flash) toView((lastHit.current = `n${flash.id}`));
   }, [flash]);
@@ -95,7 +145,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
   }, [hasNote]);
   // gewählte Zeile (z. B. Vertragskopf nach R2) in Sicht
   useEffect(() => {
-    if (sel && sel[0] === 'h') wrapRef.current?.querySelector(`[data-row="${sel}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (sel && sel[0] === 'h') toView(sel);
   }, [sel]);
 
   const rowEls = () => [...(wrapRef.current?.querySelectorAll('[data-row]') || [])];
@@ -151,7 +201,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
       </div>
       {strips}
       <div className="dk-gwrap scroll-fade fade-b" ref={wrapRef}>
-        <div className="dk-grid" role="grid" aria-label="Positionen" aria-rowcount={rows.length + old.length + 1}>
+        <div className={`dk-grid ${hasAnm ? '' : 'no-anm'}`} role="grid" aria-label="Positionen" aria-rowcount={rows.length + old.length + 1}>
           <div className="dk-ghead" role="row">
             <span className="dk-th dk-c-st" role="columnheader" aria-label="Status" title="Status" />
             <span className="dk-th" role="columnheader">Person</span>
@@ -211,7 +261,8 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   <span>{tage(days)}</span>
                   {reservation && <><i className="dk-dot" /><span>aus Reservierung {reservation.reservation_no}{count.res ? ` (${count.res} ${count.res === 1 ? 'Platz' : 'Plätze'} offen)` : ''}</span></>}
                   <span className="dk-sp" />
-                  <span className="dk-amt sum">Summe {fmtMoney(totals.subtotal)}</span>
+                  {totals.insuranceFee > 0 && <span className="dk-amt dk-amt-n" title="Bruchschutz kommt beim Kassieren dazu">+ Schutz {fmtMoney(totals.insuranceFee)}</span>}
+                  <span className="dk-amt sum" title={totals.discountAmt > 0 ? `${fmtMoney(totals.subtotal)} − Rabatt ${fmtMoney(totals.discountAmt)}` : undefined}>Summe {fmtMoney(netSum)}</span>
                 </div>
               </div>
               {rows.map((r) => (
@@ -224,7 +275,6 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
                   start={start}
                   end={end}
                   days={days}
-                  pct={catDiscount?.[r.it?.category_id] || discount}
                   flash={flash && r.kind === 'neu' && flash.id === r.id ? flash.n : null}
                   editing={priceEdit === r.id}
                   setEditing={(v) => setPriceEdit(v ? r.id : null)}
@@ -261,7 +311,7 @@ export default function PositionsGrid({ d, sel, setSel, priceEdit, setPriceEdit,
   );
 }
 
-function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan, stale }) {
+function Row({ r, d, sel, target, start, end, days, flash, editing, setEditing, menuOpen, setMenu, onSelect, onKey, remove, onPickWanted, focusScan, stale }) {
   const { p, pi } = r;
   const persons = d.s.persons;
   const name = pName(p, pi);
@@ -301,7 +351,9 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
   const size = [it.length_cm && `${it.length_cm} cm`, it.size].filter(Boolean).join(' · ');
   const model = [it.brand, it.model].filter(Boolean).join(' ');
   const overridden = it.price_override != null && it.price_override !== '';
-  const price = d.totals.priceOf(it);
+  const m = rowMoney(d.totals, d.s.catDiscount, it);
+  const price = m.price;
+  const pctTitle = m.pct > 0 ? [m.cat && `Umsatzart ${fmtPct(m.cat)} %`, m.glob && `Gesamtrabatt ${fmtPct(m.glob)} %`].filter(Boolean).join(' · ') : 'kein Rabatt';
   const setPrice = (v) => d.updatePerson(pi, { items: p.items.map((y) => (y.id === it.id ? { ...y, price_override: v } : y)) });
   return (
     <div className="dk-row" data-st="neu" data-stale={stale ? '1' : undefined} data-row={r.key} role="row" aria-selected={sel} tabIndex={sel ? 0 : -1}
@@ -319,9 +371,9 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
       <span className="dk-td dk-c-beg" role="gridcell">{when(start)}</span>
       <span className="dk-td dk-c-end" role="gridcell">{when(end)}</span>
       <span className="dk-td r" role="gridcell">{days}</span>
-      <span className="dk-td r dk-mut" role="gridcell">{parsePct(pct) ? fmtPct(pct) : '–'}</span>
+      <span className="dk-td r dk-mut" role="gridcell" title={pctTitle}>{m.pct > 0 ? fmtPct(m.pct) : '–'}</span>
       <span className="dk-td r" role="gridcell">
-        <PriceEdit value={price} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />
+        <PriceEdit value={price} shown={m.net} base={m.base} overridden={overridden} editing={editing} setEditing={setEditing} onChange={setPrice} />
       </span>
       <span className={`dk-td dk-c-anm dk-ell ${stale ? 'dk-over' : 'dk-mut'}`} role="gridcell">{stale || (overridden ? 'Preis von Hand' : '')}</span>
       <span className="dk-td dk-c-vtr dk-mut" role="gridcell">neu</span>
@@ -350,7 +402,7 @@ function Row({ r, d, sel, target, start, end, days, pct, flash, editing, setEdit
 }
 
 /** Preis der Zeile – Klick bzw. Menü „Preis ändern“ öffnet das Feld (Label „Preis“, streng gelesen mit readPrice) */
-function PriceEdit({ value, overridden, editing, setEditing, onChange }) {
+function PriceEdit({ value, shown = value, base = value, overridden, editing, setEditing, onChange }) {
   const toast = useToast();
   const [v, setV] = useState('');
   const [bad, setBad] = useState(false);
@@ -399,9 +451,11 @@ function PriceEdit({ value, overridden, editing, setEditing, onChange }) {
     );
   }
   return (
-    <button type="button" tabIndex={-1} className="dk-price" data-manual={overridden || undefined} title={overridden ? 'Preis von Hand geändert – klicken zum Ändern' : 'Preis ändern'} onClick={(e) => { e.stopPropagation(); setEditing(true); }}>
+    <button type="button" tabIndex={-1} className="dk-price" data-manual={overridden || undefined}
+      title={[shown !== base && `${overridden ? 'Handpreis' : 'Listenpreis'} ${fmtMoney(base)} · nach Rabatt ${fmtMoney(shown)}`, overridden ? 'Preis von Hand geändert – klicken zum Ändern' : 'Preis ändern'].filter(Boolean).join(' – ')}
+      onClick={(e) => { e.stopPropagation(); setEditing(true); }}>
       {overridden && <PenLine size={13} className="dk-price-man" aria-label="Preis von Hand" />}
-      {fmtMoney(value)}
+      {fmtMoney(shown)}
     </button>
   );
 }

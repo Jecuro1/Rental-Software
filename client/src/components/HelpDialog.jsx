@@ -50,6 +50,7 @@ function DeskHelp({ on }) {
           <K key={it.id} keys={keyParts(it.keys)}>{textOf(it.label)}{it.sub && typeof it.sub === 'string' ? ` – ${it.sub}` : ''}{HELP_EXTRA[it.id] || ''}</K>
         ))}
         <K keys={['Strg', '↑', '/', '↓']}>Vorherige / nächste Person</K>
+        <K keys={['Strg', '←', '/', '→']}>Vorheriger / nächster Kunde (leeres Scanfeld)</K>
         <K keys={['↑', '/', '↓']}>Leeres Scanfeld: ins Raster bzw. Heute</K>
         <K keys={['Enter']}>Rasterzeile: Aktionen · Feld: übernehmen</K>
         <K keys={['Leertaste', '/', 'Alt', '↓']}>Auswahlliste öffnen (Enter: zurück ins Scanfeld)</K>

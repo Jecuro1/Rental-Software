@@ -2308,6 +2308,8 @@ p.set-note { margin-top: 16px; }
   --fam-acc: var(--accent-fill); --fam-ok: var(--ok-fill); --fam-money: var(--violet-fill); --fam-danger: var(--danger-fill); --fam-neutral: #5b6577;
   --dk-note-bg: var(--note-bg); --dk-note-bar: var(--warn-fill);
   --dk-cols: 40px 116px 84px minmax(220px, 1fr) 96px 72px 124px 136px 176px 52px 56px 104px 120px 132px 40px;
+  /* ohne Anmerkungen (keine Zeile hat eine) entfällt die Spalte ganz */
+  --dk-cols-na: 40px 116px 84px minmax(220px, 1fr) 96px 72px 124px 136px 176px 52px 56px 104px 132px 40px;
 
   display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; row-gap: var(--dk-gap);
   height: 100%; min-height: 0; padding: var(--pad-t) var(--pad-x) var(--pad-b); overflow: hidden;
@@ -2329,11 +2331,19 @@ body:has(.dk) .toasts { bottom: calc(100px + 14px + 16px); }
 /* Werkzeug nur als Symbol (◀ ▶, Hilfe): quadratisch, Name im aria-label/title */
 .dk-tool.ico-a { width: var(--dk-btn); padding: 0; justify-content: center; }
 .dk-tool .dk-caret { width: 14px; height: 14px; margin-left: -3px; }
-/* „Drucken ▾“: Menü-Material wie die Menüleiste, unter dem Knopf */
+/* „Drucken ▾“ und bei S „Mehr ▾“: Menü-Material wie die Menüleiste, unter dem Knopf („Mehr“ rechtsbündig) */
 .mp.dk-printmenu { top: calc(100% + 6px); min-width: 320px; }
+.mp.dk-moremenu { top: calc(100% + 6px); min-width: 300px; }
 /* in der Glasleiste wirkt kein Weichzeichner (verschachteltes backdrop-filter) – daher deckend */
-.mp.dk-printmenu, .dk-tb .popover, .dk-tiles .popover { background: #fff; }
-[data-theme='dark'] :is(.mp.dk-printmenu, .dk-tb .popover, .dk-tiles .popover) { background: var(--menu-bg); }
+.mp.dk-printmenu, .mp.dk-moremenu, .dk-tb .popover, .dk-tiles .popover { background: #fff; }
+[data-theme='dark'] :is(.mp.dk-printmenu, .mp.dk-moremenu, .dk-tb .popover, .dk-tiles .popover) { background: var(--menu-bg); }
+/* „Mehr ▾“: ein eingeschalteter Modus darin (Tauschen, Schaden) zeigt einen Punkt am Knopf und ein Akzent-Symbol im Menü */
+.dk-tool.dk-more { position: relative; }
+.dk-tool.dk-more[data-on]::after { content: ''; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-fill); }
+.dk-moremenu .mi[data-on] .mi-ico { color: var(--accent); }
+/* Rückfall-Anker (Drucken bzw. Zeitraum nicht in der Leiste der Rolle): unten links an der Leiste */
+.dk-pop-fb { position: absolute; left: 8px; bottom: 0; width: 0; height: 0; }
+.dk-pop-fb > .popover { top: 8px; }
 .dk-ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk kbd { height: 20px; min-width: 20px; padding: 0 5px; font-size: var(--fs-xs); border-radius: 6px; }
 .dk :focus-visible { outline: none; }
@@ -2525,6 +2535,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk .dk-pct .input { padding-left: 8px; padding-right: 24px; }
 .dk .dk-pct > i { right: 8px; font-size: var(--dk-fs-xs); }
 .dk .dk-pct.is-warn .input { box-shadow: 0 0 0 1.5px var(--warn); }
+/* Rabattfeld mit Symbol-Präfix (nur S sichtbar, dort ersetzt es das Wort „Rabatt“) */
+.dk-pct-w { position: relative; display: flex; flex: none; min-width: 0; }
+.dk-rabatt-ico { display: none; position: absolute; left: 6px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; z-index: 1; }
+.dk-prot { flex: none; }
 
 /* Kaution Betrag: Knopf „Vorschlag € X“ rechts im leeren Feld (SPEC §1.5) – das Feld bleibt leer, sein € bleibt sichtbar */
 .dk-dep-amt { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
@@ -2828,10 +2842,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 [data-theme='dark'] .dk-tile[data-tone='danger'] .dk-tile-ico { --fam: var(--danger); }
 .dk-tile-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dk-tile-l {
-  font-size: 13.5px; font-weight: 600; line-height: 1.15; color: var(--text); letter-spacing: -0.005em;
-  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; hyphens: manual;
+  /* einzeilig ohne Silbentrennung (DESIGN-B §3.4): kurze Kachelwörter, voller Name im title */
+  display: block; font-size: 13.5px; font-weight: 600; line-height: 1.15; color: var(--text); letter-spacing: -0.005em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; hyphens: none;
 }
-.dk-tile-tx:has(.dk-tile-sub) .dk-tile-l { -webkit-line-clamp: 1; }
 .dk-tile-sub { font-size: var(--fs-s); color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .dk-tile-sub em { font-style: normal; font-weight: 650; }
 .dk-tile-more { display: inline-block; vertical-align: -2px; margin-left: 2px; color: var(--muted); }
@@ -2854,6 +2868,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   box-shadow: 0 0 0 2px #fff;
 }
 [data-theme='dark'] .dk-badge { box-shadow: 0 0 0 2px #1a2029; }
+/* Dunkel steht das Symbol ohne Kreis: der Zähler sitzt dann an der oberen rechten Ecke der Kachel statt auf dem Strich-
+   symbol (Bezug = .dk-tile); gilt für L und S gleich, die Attribut-Regel schlägt die S-Angabe der Dichte */
+[data-theme='dark'] .dk-tile-ico { position: static; }
+[data-theme='dark'] .dk-badges { top: -6px; right: -4px; }
+[data-theme='dark'] .dk-badge { box-shadow: 0 0 0 2px var(--surface, #0f141a); }
 .dk-badge[data-tone='warn'] { background: var(--warn-fill); }
 .dk-badge[data-tone='danger'] { background: var(--danger-fill); }
 .dk-badge[data-tone='ok'] { background: var(--ok-fill); }
@@ -2901,7 +2920,9 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-gridcard:has(.dk-alerts) .dk-gwrap { scroll-padding-bottom: 76px; }
 /* Hell: Wechselstreifen bis unten (leere Fläche wirkt wie freie Zeilen); dunkel: Füllzeilen-Linien */
 .dk-grid {
-  min-width: 100%; min-height: 100%; font-size: var(--dk-fs); padding-bottom: 6px;
+  /* unten eine Zeile Luft: so kann das Einrasten (PositionsGrid snap) auch am Ende eine angeschnittene Zeile unter den Kopf
+     schieben, die Geisterzeile bleibt sichtbar (border-box: ohne Überlauf entsteht kein Scrollen) */
+  min-width: 100%; min-height: 100%; font-size: var(--dk-fs); padding-bottom: var(--dk-row);
   background-image: repeating-linear-gradient(180deg, transparent 0 var(--dk-row), var(--row-zebra) var(--dk-row) calc(var(--dk-row) * 2));
   background-position: 0 var(--dk-th);
 }
@@ -2909,6 +2930,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--dk-row) - 1px), rgb(255 255 255 / 4.5%) calc(var(--dk-row) - 1px) var(--dk-row));
 }
 .dk-ghead, .dk-row { display: grid; grid-template-columns: var(--dk-cols); align-items: center; }
+.dk-grid.no-anm { --dk-cols: var(--dk-cols-na); }
+.dk-grid.no-anm .dk-c-anm { display: none; }
+/* Anmerkung (links bündig) steht nach der rechtsbündigen Geldspalte: 24 px Luft statt 16 */
+.dk-th.dk-c-anm, .dk-td.dk-c-anm, .dk-grid.no-anm .dk-c-vtr { padding-left: 16px; }
 .dk-ghead {
   position: sticky; top: 0; z-index: 3; height: var(--dk-th); background: var(--th-bg);
   box-shadow: inset 0 -1px 0 var(--line-2); font-size: var(--fs-s); font-weight: 650; color: var(--muted);
@@ -3056,8 +3081,9 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-gridcard:has(.dk-alerts) .dk-grid { padding-bottom: 64px; }
 
 @container dkgrid (max-width: 1500px) {
-  /* S: Status 30, Person 112, der Rest aus „Bezeichnung“; Kategorie, Beginn, Anmerkung und Verleih-Nr. ausgeblendet */
-  .dk-grid { --dk-cols: 30px 112px 76px minmax(200px, 1fr) 84px 64px 172px 44px 48px 92px 34px; }
+  /* S: Status 30, Person 112, der Rest aus „Bezeichnung“; Kategorie, Beginn, Anmerkung und Verleih-Nr. ausgeblendet.
+     „Tage“ 52 px, damit der Kopf ganz steht (nie „Ta…“) – die 8 px kommen von „Ende“ */
+  .dk-grid, .dk-grid.no-anm { --dk-cols: 30px 112px 76px minmax(200px, 1fr) 84px 64px 164px 52px 48px 92px 34px; }
   .dk-c-kat, .dk-c-beg, .dk-c-anm, .dk-c-vtr { display: none !important; }
   .dk-bez-suffix { display: inline; }
 }
@@ -3130,7 +3156,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-gbar .av-v b { font-size: var(--dk-fs-s); }
 .dk-today-lead { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 22px; font-size: var(--dk-fs-s); color: var(--muted); }
 .dk-today-lead svg { color: var(--faint); }
-.dk-today-list { --dk-today-cols: 120px 150px 220px 150px minmax(160px, 1fr) 120px 160px 140px 150px; }
+/* letzte Spalte = Knopfbreite (alle Knöpfe gleich breit, „Rücknehmen“ passt) + 14 px Luft zu „Offen“ + 18 px Rand */
+.dk-today-list { --dk-ab-w: 128px; --dk-today-cols: 120px 150px 220px 150px minmax(160px, 1fr) 120px 160px 140px 164px; }
 .dk-trow {
   display: grid; grid-template-columns: var(--dk-today-cols); align-items: center; height: var(--dk-row); cursor: pointer;
 }
@@ -3151,7 +3178,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-to { text-align: right; font-weight: 700; color: var(--text); }
 /* Anzahlung einer Abholung: schon bezahlt – leise grün, normales Gewicht, nicht wie ein offener Betrag */
 .dk-paid { color: var(--ok); font-weight: 400; font-size: var(--dk-fs-xs); }
-.dk-ta { display: flex; justify-content: flex-end; padding-right: 18px !important; overflow: visible !important; }
+.dk-ta { display: flex; justify-content: flex-end; padding-left: 14px !important; padding-right: 18px !important; overflow: visible !important; }
+.dk .dk-ta .td-act.dk-ab { width: var(--dk-ab-w); justify-content: center; }
 .dk .td-act.dk-ab { min-width: 0; height: 30px; padding: 0 12px; border-radius: 10px; font-size: var(--fs-s); font-weight: 650; gap: 6px; display: inline-flex; align-items: center; }
 .dk .td-act.dk-ab svg { width: 15px; height: 15px; }
 .dk .td-act.dk-ab:focus-visible { background: var(--accent-fill); color: var(--on-accent); }
@@ -3185,12 +3213,13 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-none { color: var(--faint); font-weight: 400; }
 /* Entwurf mit offenem Geld aus Rückgaben (§7.2): „Offen“ übernimmt die (beim Entwurf leere) Telefonspalte */
 .dk-to-warn { color: var(--warn); }
-.dk-trow[data-owed] { --dk-today-cols: 120px 150px 220px 150px minmax(120px, 1fr) 120px 0 minmax(300px, max-content) 150px; }
+.dk-trow[data-owed] { --dk-today-cols: 120px 150px 220px 150px minmax(120px, 1fr) 120px 0 minmax(300px, max-content) 164px; }
 .dk-trow[data-owed] .dk-tph { padding: 0; }
 .dk-gridcard:has(.dk-alerts) .dk-today-list { padding-bottom: 64px; }
 @container dkgrid (max-width: 1500px) {
-  .dk-today-list { --dk-today-cols: 112px 136px 156px 152px minmax(120px, 1fr) 0 0 136px 124px; }
-  .dk-trow[data-owed] { --dk-today-cols: 112px 136px 156px 152px minmax(100px, 1fr) 0 0 minmax(136px, max-content) 124px; }
+  .dk-today-list { --dk-ab-w: 122px; --dk-today-cols: 112px 136px 156px 152px minmax(120px, 1fr) 0 0 136px 152px; }
+  .dk-trow[data-owed] { --dk-today-cols: 112px 136px 156px 152px minmax(100px, 1fr) 0 0 minmax(136px, max-content) 152px; }
+  .dk-ta { padding-right: 16px !important; }
   .dk-tp, .dk-tph { padding: 0 !important; }
 }
 
@@ -3526,16 +3555,15 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-unit[data-u='mm'] > .dk-in.w-num { padding-right: 25px; }
   .dk-unit[data-u='cm'] > .dk-in.w-num { padding-right: 24px; }
   .dk-pole { display: none; }
-  /* Kacheln S: Kreis 25, Symbol 14, Text 12.5 */
+  /* Kacheln S: Kreis 24, Symbol 14, Text 12 – die Kachelwörter (bis „Bindungs-Text“) passen einzeilig in 124 px */
   .dk-tiles { padding: 7px; }
-  .dk-tile { gap: 7px; padding: 0 6px 0 5px; }
-  .dk-tile-ico { width: 25px; height: 25px; }
+  .dk-tile { gap: 6px; padding: 0 4px 0 5px; }
+  .dk-tile-ico { width: 24px; height: 24px; }
   .dk-tile-ico svg { width: 14px; height: 14px; }
   [data-theme='dark'] .dk-tile-ico { width: 18px; height: 18px; }
   [data-theme='dark'] .dk-tile-ico svg { width: 17px; height: 17px; }
-  .dk-tile-l { font-size: 12.5px; }
+  .dk-tile-l { font-size: 12px; letter-spacing: 0; }
   .dk-tile-sub { display: none; }
-  .dk-tile-tx:has(.dk-tile-sub) .dk-tile-l { -webkit-line-clamp: 2; }
   .dk-badges { top: -6px; right: -5px; }
   .dk-badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10.5px; }
   /* Raster S */
@@ -3653,12 +3681,17 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   select.dk-in.is-changed { background-position: 0 0, right 5px center; }
   .dk-tool .lbl-l { display: none; }
   .dk-tool .lbl-s { display: inline; }
-  .dk-tool.ico-s { width: var(--dk-btn); padding: 0; justify-content: center; }
-  .dk-tool.ico-s .lbl { display: none; }
 
   .dk-gbar-m:not(.dk-today .dk-gbar-m) { display: none; }
   .dk-rabatt-l { display: none; }
-  .dk .dk-pct { flex-basis: 58px; width: 58px; }
+  /* Schutz-Zeile S: Schalter + „10 %“ fest (nie überdeckt), das Rabattfeld füllt den Rest; Symbol statt Wort */
+  .dk-r:has(.dk-pct-w) .dk-switch { flex: none; }
+  .dk-r:has(.dk-pct-w) .dk-sp { flex: 0 0 0; }
+  .dk-pct-w { flex: 1 1 auto; min-width: 52px; }
+  .dk .dk-pct { flex: 1 1 auto; width: auto; min-width: 0; }
+  .dk-rabatt-ico { display: block; left: 5px; }
+  .dk .dk-pct .input { padding-left: 21px; padding-right: 18px; }
+  .dk .dk-pct > i { right: 6px; }
   /* Unterleiste: „davon“ und „Verspätung“ entfallen, die Beträge bleiben ungekürzt (Volltext im title) */
   .dk-s-hide { display: none; }
   .dk-s-only { display: inline; }

@@ -1642,6 +1642,24 @@ export default function Desk() {
     return () => window.removeEventListener('keydown', h);
   }, [backToScan]);
 
+  // Strg+←/→: vorheriger/nächster Kunde wie ◀ ▶ (nicht in Dialogen). In Feldern mit Text springt Strg+← wie gewohnt
+  // wortweise – dort nur im leeren Scanfeld; andere Eingabefelder, Auswahllisten und Textbereiche bleiben ausgenommen.
+  const histRef = useRef(null);
+  useEffect(() => {
+    const h = (e) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key) || document.querySelector(OVERLAY)) return;
+      const t = e.target;
+      const field = t?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+      if (field && !(field.tagName === 'INPUT' && field.closest('[role="search"]') && !field.value)) return;
+      const a = e.key === 'ArrowLeft' ? histRef.current?.back : histRef.current?.fwd;
+      if (!a?.on || !a.fn) return;
+      e.preventDefault();
+      a.fn();
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
   // Strg+S: Kunde speichern/anlegen – überall auf dem Schirm (Browser-„Speichern unter“ nie), nicht in Dialogen
   useSaveKey(() => saveBand());
 
@@ -1904,6 +1922,7 @@ export default function Desk() {
   };
   const histBack = recent[histAt + 1] ? { on: true, fn: () => histGo(histAt + 1), title: `Vorheriger Kunde – ${recent[histAt + 1].name}` } : { on: false, reason: 'Kein früherer Kunde' };
   const histFwd = histMoved && histAt > 0 ? { on: true, fn: () => histGo(histAt - 1), title: `Nächster Kunde – ${recent[histAt - 1].name}` } : { on: false, reason: 'Kein späterer Kunde' };
+  histRef.current = { back: histBack, fwd: histFwd };
   const etikett = customer ? { on: true, fn: () => openPrint(`/print/labels?kunde=${customer.id}`), title: `Etikett ${customer.customer_no || customerName(customer)}` } : { on: false, reason: 'Zuerst einen Kunden laden' };
   const zwertTool = { on: true, fn: () => runner.run({ cmd: 'zwert' }) };
   // Z-Wert-Rechner (§10 B12): Maße der gewählten Person; „Übernehmen“ setzt sie dort (Z-Wert rechnet die Person selbst)
@@ -2274,7 +2293,7 @@ export default function Desk() {
   return (
     <div className="dk" data-state={idle ? 'idle' : 'open'}>
       <h1 className="sr-only">Theke</h1>
-      <DeskToolbar items={toolItems} tools={tools} print={druckenFor(profile.role, profile.bon)} printActs={printActs} period={period} returnTime={fmtTime(end)} periodPop={periodPop} printPop={printPop} />
+      <DeskToolbar items={toolItems} tools={tools} print={druckenFor(profile.role, profile.bon)} printActs={printActs} period={period} returnTime={fmtTime(end)} periodPop={periodPop} printPop={printPop} narrow={narrow} />
 
       <div className="dk-band">
         <div className="dk-card dk-formcard">
