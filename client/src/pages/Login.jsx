@@ -50,7 +50,7 @@ export default function Login() {
     <div className="login-page">
       <div className="login-col">
         <div className="login-brand">
-          <BrandMark size={44} />
+          <BrandMark size={48} />
           <div>
             <b>AlpinRent</b>
             <span>{info.company_name || 'Verleih-Software'}</span>

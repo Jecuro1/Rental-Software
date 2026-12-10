@@ -95,3 +95,15 @@ export default function CatIcon({ name, size = 18, strokeWidth = 1.8 }) {
     </svg>
   );
 }
+
+/**
+ * Kategorie-Symbol als kleines Quadrat (DESIGN-B §4.5): hell in der Kategoriefarbe mit weißem Symbol,
+ * dunkel Graphit mit hellem Symbol; ohne Kategoriefarbe neutral. big: 32 px für zweizeilige Listen.
+ */
+export function CatSquare({ name, color, big = false }) {
+  return (
+    <span className={`cat-sq${big ? ' big' : ''}${color ? '' : ' neutral'}`} style={color ? { '--c': color } : undefined}>
+      <CatIcon name={name} size={big ? 17 : 14} strokeWidth={2} />
+    </span>
+  );
+}

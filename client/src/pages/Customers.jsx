@@ -302,8 +302,8 @@ export default function Customers() {
         <section className="card cust-card">
           {form ? (
             <>
-              <header className="cc-head">
-                <Avatar name={isNew ? customerName(form) || 'Neu' : customerName(form)} size={46} />
+              <header className="cc-head" data-pc="1">
+                <Avatar name={isNew ? customerName(form) || 'Neu' : customerName(form)} size={48} />
                 <div className="cc-who">
                   <b>{isNew ? customerName(form) || 'Neuer Kunde' : customerName(form)}</b>
                   {/* Ort steht schon in der Liste links und im Formular – hier nur Nummer und Telefon (bei 1366 sonst „Mü…“) */}

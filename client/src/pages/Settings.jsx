@@ -92,15 +92,18 @@ export default function SettingsPage() {
             </div>
           ))}
         </nav>
-        <div className={`settings-main ${tab === 'audit' ? 'is-fill' : 'scroll-fade'}`}>
-          {tab === 'account' && <Account />}
-          {tab === 'station' && <Station />}
-          {SHOP_PARTS[tab] && <Company key={tab} part={tab} onDirty={setDirty} />}
-          {tab === 'prices' && <Prices onDirty={setDirty} />}
-          {tab === 'categories' && <Categories />}
-          {tab === 'users' && <Users />}
-          {tab === 'backup' && <Backup />}
-          {tab === 'audit' && <Audit />}
+        {/* eine deckende Glasfläche für den Inhalt (nichts liegt direkt auf dem Himmel); innen scrollt der Bereich */}
+        <div className="settings-pane glass">
+          <div className={`settings-main ${tab === 'audit' ? 'is-fill' : 'scroll-fade'}`}>
+            {tab === 'account' && <Account />}
+            {tab === 'station' && <Station />}
+            {SHOP_PARTS[tab] && <Company key={tab} part={tab} onDirty={setDirty} />}
+            {tab === 'prices' && <Prices onDirty={setDirty} />}
+            {tab === 'categories' && <Categories />}
+            {tab === 'users' && <Users />}
+            {tab === 'backup' && <Backup />}
+            {tab === 'audit' && <Audit />}
+          </div>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { Check, Wrench } from 'lucide-react';
 import { fmtMoney } from '../lib/format.js';
 import { stamp, toDate } from '../lib/when.js';
-import CatIcon from './CatIcon.jsx';
+import { CatSquare } from './CatIcon.jsx';
 
 /**
  * Artikel eines Vertrags nach Personen (Reihenfolge wie im Vertrag).
@@ -38,7 +38,7 @@ export default function ItemLine({ it, now, onReturn, busy, flash, price, action
       ) : (
         <span className={`il-check ${done ? 'on' : ''}`}><Check size={14} strokeWidth={3} /></span>
       )}
-      <CatIcon name={it.category_name} />
+      <CatSquare name={it.category_name} color={it.category_color} />
       <span className="ln-cat">{it.category_name}</span>
       <span className="ln-art"><b>{model || it.category_name}</b>{size && <span className="ln-size"> · {size}</span>}</span>
       {it.damage_note ? <span className="pill warn il-dmg" title={it.damage_note}><Wrench size={12} /> {it.damage_note}</span> : <span />}

@@ -261,7 +261,7 @@ export function AvailabilityStrip() {
     <section className="card res-avail">
       <div className="lst-head av-head">
         <h3>Verfügbarkeit <span>frei je Tag{rows?.[0] ? ` · ${rows[0].cats.length} Kategorien` : ''}</span></h3>
-        <span className="lst-count"><span className="legend-chip red"><i />ausgebucht</span><span className="legend-chip amber"><i />knapp</span></span>
+        <span className="lst-count av-legend"><span className="pill ok">frei</span><span className="pill warn">knapp</span><span className="pill danger">ausgebucht</span></span>
       </div>
       {!rows ? <div className="muted center" style={{ padding: 20 }}>Lade …</div> : (
         <div className="lst-scroll">
@@ -288,7 +288,7 @@ export function AvailabilityStrip() {
                   {rows.map((r, i) => {
                     const x = r.cats.find((y) => y.id === c.id);
                     const pct = x.total ? x.free / x.total : 0;
-                    const cls = x.free <= 0 ? 'av-red' : pct < 0.25 ? 'av-amber' : '';
+                    const cls = x.free <= 0 ? 'av-red' : pct < 0.25 ? 'av-amber' : 'av-ok';
                     return (
                       <td key={i} className={`num ${cls} ${i === 0 ? 'av-today' : ''}`} title={`${x.free} frei / ${x.reserved} reserviert / ${x.rented} verliehen / ${x.total} gesamt`}>
                         {x.free}

@@ -10,7 +10,7 @@ import { articleLabel, condWarn, fmtMoney, customerName, numOrEmpty, numText, ST
 import { useNow, toDate, dueText } from '../lib/when.js';
 import { Button, Field, Input, Select, Modal, StatusBadge, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput } from '../components/ui.jsx';
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
-import CatIcon from '../components/CatIcon.jsx';
+import CatIcon, { CatSquare } from '../components/CatIcon.jsx';
 import { openPrint } from './RentalDetail.jsx';
 
 const ART_STATUS = Object.entries(STATUS).filter(([k]) => ['available', 'rented', 'service', 'defect', 'retired', 'sold'].includes(k)).map(([k, [l]]) => [k, l]);
@@ -178,7 +178,7 @@ export default function Inventory() {
                     </td>
                     <td className="cl-flex">
                       <div className="who">
-                        <span className="hist-ico"><CatIcon name={a.category_name} size={18} /></span>
+                        <CatSquare name={a.category_name} color={a.category_color} big />
                         <div className="who-t">
                           <b className="c2-main">{artName(a)}</b>
                           <span className="c2-sub">{artSub(a)}</span>

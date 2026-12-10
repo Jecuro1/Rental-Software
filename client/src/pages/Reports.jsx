@@ -76,9 +76,9 @@ export default function Reports() {
       {/* Karten scrollen unter dem stehenden Kopf – mit Fade am Schnittrand */}
       <div className="rep-body scroll-fade">
         <section className="kpi-strip surface">
-          <div className="kpi"><span>Mietumsatz</span><b>{fmtMoney(t.revenue)}</b><small>Verleihe mit Beginn im Zeitraum</small></div>
+          <div className="kpi"><span>Mietumsatz</span><b>{bigMoney(t.revenue)}</b><small>Verleihe mit Beginn im Zeitraum</small></div>
           <div className="kpi"><span>Verleihe</span><b>{t.rentals}</b><small>{period}</small></div>
-          <div className="kpi"><span>Ø Wert</span><b>{fmtMoney(t.avg_value)}</b><small>je Verleih</small></div>
+          <div className="kpi"><span>Ø Wert</span><b>{bigMoney(t.avg_value)}</b><small>je Verleih</small></div>
           <div className="kpi"><span>Ø Mietdauer</span><b>{String(t.avg_days ?? '–').replace('.', ',')} <em>Tage</em></b><small>je Verleih</small></div>
         </section>
 
@@ -141,6 +141,12 @@ export default function Reports() {
       </div>
     </div>
   );
+}
+
+/** großer Betrag: das €-Zeichen kleiner (60 %), die Zahl trägt */
+function bigMoney(v) {
+  const s = fmtMoney(v);
+  return s.startsWith('€') ? <><span className="cur">€</span>{s.slice(1)}</> : s;
 }
 
 function ArtCell({ a }) {
