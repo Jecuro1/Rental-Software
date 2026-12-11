@@ -32,6 +32,8 @@ const SWATCHES = ['#2563eb', '#3b82f6', '#06b6d4', '#14b8a6', '#10b981', '#22c55
 
 /** Rückfrage vor dem Verwerfen ungespeicherter Eingaben – gleicher Wortlaut wie in der Kundenmaske */
 const discardAsk = (what) => ({ title: 'Änderungen verwerfen?', message: `Die Änderungen ${what} sind noch nicht gespeichert.`, ok: 'Verwerfen', danger: true });
+/** Wortlaut des Bereichs in der Rückfrage: Ladeneinstellungen, dieser Arbeitsplatz oder Preisliste */
+const partText = (tab) => SHOP_PARTS[tab] || (tab === 'station' ? 'an diesem Arbeitsplatz' : 'an der Preisliste');
 
 /** Bereich meldet „ungespeicherte Eingaben“ an die Einstellungsseite; beim Verlassen des Bereichs wieder frei */
 function useReportDirty(dirty, onDirty) {
@@ -49,7 +51,7 @@ export default function SettingsPage() {
     const w = params.get('bereich');
     return w && keys.includes(w) ? w : can('manager') ? 'prices' : 'account';
   });
-  // Preise und Ladeneinstellungen melden ungespeicherte Eingaben: Bereichswechsel fragt dann nach, Neuladen/Schließen ebenso
+  // Preise, Ladeneinstellungen und dieser Arbeitsplatz melden ungespeicherte Eingaben: Bereichswechsel fragt dann nach, Neuladen/Schließen ebenso
   const [dirty, setDirty] = useState(false);
   const current = sections.flatMap((s) => s.items).find((it) => it.key === tab);
   useEffect(() => {
@@ -59,10 +61,10 @@ export default function SettingsPage() {
     return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
   // dieselbe Rückfrage beim Wechsel in eine andere Maske (Menüleiste, F2–F8, Logo, Suche, Abmelden); aufgehoben beim Verlassen
-  useEffect(() => (dirty ? setLeaveGuard(() => confirm(discardAsk(SHOP_PARTS[tab] || 'an der Preisliste'))) : undefined), [dirty, tab, confirm]);
+  useEffect(() => (dirty ? setLeaveGuard(() => confirm(discardAsk(partText(tab)))) : undefined), [dirty, tab, confirm]);
   const go = async (k) => {
     if (k === tab) return;
-    if (dirty && !(await confirm(discardAsk(SHOP_PARTS[tab] || 'an der Preisliste')))) return;
+    if (dirty && !(await confirm(discardAsk(partText(tab))))) return;
     setDirty(false);
     setTab(k);
   };
@@ -98,7 +100,7 @@ export default function SettingsPage() {
         <div className="settings-pane glass">
           <div className={`settings-main ${tab === 'audit' ? 'is-fill' : 'scroll-fade'}`}>
             {tab === 'account' && <Account />}
-            {tab === 'station' && <Station />}
+            {tab === 'station' && <Station onDirty={setDirty} />}
             {tab === 'look' && <Look />}
             {tab === 'view' && <ViewSettings />}
             {tab === 'services' && <Services />}
@@ -143,7 +145,7 @@ function Account() {
  * Dieser Arbeitsplatz (MENUE-SPEC §8.2): Name und Profil – nur auf diesem PC gespeichert. Rolle und „darf kassieren“ ändert
  * nur die Leitung; Töne mit Knopf „Test“ je Ton.
  */
-function Station() {
+function Station({ onDirty }) {
   const toast = useToast();
   const { can } = useAuth();
   const lead = can('manager');
@@ -151,6 +153,8 @@ function Station() {
   const [p, setP] = useState(getProfile);
   const base = JSON.stringify([localStorage.getItem('alpinrent.station') || '', getProfile()]);
   const dirty = JSON.stringify([name, p]) !== base;
+  // ungespeicherte Eingaben melden: Bereichswechsel, F2–F8, Menüleiste und Neuladen fragen dann nach
+  useReportDirty(dirty, onDirty);
   const save = () => {
     localStorage.setItem('alpinrent.station', name);
     setProfile({ ...p, scanAfter: secs(p.scanAfter), closeAfter: secs(p.closeAfter), logoutAfter: secs(p.logoutAfter) });
