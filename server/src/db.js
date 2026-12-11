@@ -321,14 +321,154 @@ const migrations = [
     details TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
   );
-  `
+  `,
+
+  // 2 – Verleih-Stammdaten: Gerätearten, Marken, Bindungen, Modelle, Preislisten-Rabatte; Verleihgruppen (= categories)
+  //     und Verleihartikel (= articles) erweitert. Nur neue Tabellen/Spalten – bestehende Daten bleiben unverändert.
+  () => {
+    db.exec(`
+    CREATE TABLE device_types (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      has_binding INTEGER NOT NULL DEFAULT 0,
+      properties TEXT NOT NULL DEFAULT '[]',
+      sort INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE brands (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE bindings (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT,
+      brand_id INTEGER REFERENCES brands(id),
+      check_required INTEGER NOT NULL DEFAULT 1,
+      purchase_price REAL NOT NULL DEFAULT 0,
+      sale_price REAL NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    );
+    CREATE TABLE models (
+      id INTEGER PRIMARY KEY,
+      device_type_id INTEGER REFERENCES device_types(id),
+      name TEXT NOT NULL,
+      year TEXT,
+      brand_id INTEGER REFERENCES brands(id),
+      external_id TEXT,
+      purchase_price REAL NOT NULL DEFAULT 0,
+      sale_price REAL NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    );
+    -- Preislisten als Prozent-Rabatt auf den Standardpreis (z. B. Hausgast 20 %, Kinder nach Alter)
+    CREATE TABLE rate_lists (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      percent REAL NOT NULL DEFAULT 0,
+      age_from INTEGER,
+      age_to INTEGER,
+      date_from TEXT,
+      date_to TEXT,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE category_rate_lists (
+      category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+      rate_list_id INTEGER NOT NULL REFERENCES rate_lists(id) ON DELETE CASCADE,
+      PRIMARY KEY (category_id, rate_list_id)
+    );
+
+    ALTER TABLE categories ADD COLUMN device_type_id INTEGER REFERENCES device_types(id);
+    ALTER TABLE categories ADD COLUMN reservable INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE categories ADD COLUMN no_discount INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE categories ADD COLUMN no_commission INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE categories ADD COLUMN popup_text TEXT;
+    ALTER TABLE categories ADD COLUMN swap_fee REAL NOT NULL DEFAULT 0;
+    ALTER TABLE categories ADD COLUMN price_h1 REAL;
+    ALTER TABLE categories ADD COLUMN price_h2 REAL;
+    ALTER TABLE categories ADD COLUMN price_h3 REAL;
+    ALTER TABLE categories ADD COLUMN price_halfday REAL;
+    ALTER TABLE categories ADD COLUMN downgrade_after_days INTEGER;
+    ALTER TABLE categories ADD COLUMN downgrade_to_id INTEGER REFERENCES categories(id);
+    ALTER TABLE categories ADD COLUMN service_after_rentals INTEGER;
+
+    ALTER TABLE articles ADD COLUMN barcode2 TEXT;
+    ALTER TABLE articles ADD COLUMN manufacturer_code TEXT;
+    ALTER TABLE articles ADD COLUMN item_state TEXT NOT NULL DEFAULT 'OK';
+    ALTER TABLE articles ADD COLUMN service_lock INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE articles ADD COLUMN model_id INTEGER REFERENCES models(id);
+    ALTER TABLE articles ADD COLUMN binding_id INTEGER REFERENCES bindings(id);
+    ALTER TABLE articles ADD COLUMN sale_price REAL;
+    ALTER TABLE articles ADD COLUMN multi_rent INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE articles ADD COLUMN notes_popup INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE articles ADD COLUMN product_id INTEGER REFERENCES products(id);
+    ALTER TABLE articles ADD COLUMN attrs TEXT NOT NULL DEFAULT '{}';
+    CREATE UNIQUE INDEX idx_articles_barcode2 ON articles(barcode2) WHERE barcode2 IS NOT NULL;
+
+    ALTER TABLE products ADD COLUMN purchase_price REAL;
+    `);
+    seedMasterData();
+  }
 ];
+
+const P = (key, label, required = false) => ({ key, label, required });
+/** Vorbelegung der Gerätearten: Eigenschaften = Zusatzfelder im Artikel-Fenster (length_cm/size = eigene Spalten) */
+export const DEVICE_TYPE_DEFAULTS = [
+  ['Ski', 1, [P('length_cm', 'Länge (cm)', true), P('mark', 'Kennzeichen'), P('color', 'Farbe'), P('jupiter', 'Jupiter-Code'), P('performance', 'Ski-Performance'), P('corr_r', 'Korrekturwert rechts'), P('corr_l', 'Korrekturwert links')]],
+  ['Snowboard', 1, [P('length_cm', 'Länge (cm)', true), P('mark', 'Kennzeichen'), P('color', 'Farbe')]],
+  ['Skischuh', 0, [P('size', 'Schuhgröße', true), P('sole', 'Sohle (mm)'), P('color', 'Farbe')]],
+  ['Snowboardschuh', 0, [P('size', 'Schuhgröße', true), P('color', 'Farbe')]],
+  ['Helm', 0, [P('size', 'Größe', true), P('mark', 'Kennzeichen'), P('color', 'Farbe')]],
+  ['Rodel', 0, [P('color', 'Farbe')]],
+  ['Langlaufset', 0, [P('length_cm', 'Länge (cm)'), P('size', 'Schuhgröße')]],
+  ['Stöcke', 0, [P('length_cm', 'Länge (cm)')]],
+  ['Bike', 0, [P('size', 'Rahmengröße'), P('color', 'Farbe')]],
+  ['Bekleidung', 0, [P('size', 'Größe'), P('color', 'Farbe')]],
+  ['Sonstige', 0, []]
+];
+const BRAND_DEFAULTS = ['Alpina', 'Armada', 'Atomic', 'Burton', 'Fischer', 'Head', 'K2', 'Kästle', 'Nordica', 'Petzl', 'Rossignol', 'Salomon', 'Tecnica', 'Uvex', 'Völkl'];
+
+function seedMasterData() {
+  const ins = db.prepare('INSERT INTO device_types(name, has_binding, properties, sort) VALUES (?,?,?,?)');
+  DEVICE_TYPE_DEFAULTS.forEach(([name, b, props], i) => ins.run(name, b, JSON.stringify(props), i));
+  const insB = db.prepare('INSERT OR IGNORE INTO brands(name) VALUES (?)');
+  for (const b of BRAND_DEFAULTS) insB.run(b);
+  // Marken aus vorhandenen Artikeln übernehmen (bestehende Datenbanken)
+  for (const { brand } of db.prepare("SELECT DISTINCT TRIM(brand) AS brand FROM articles WHERE TRIM(COALESCE(brand,'')) != ''").all()) insB.run(brand);
+  linkDeviceTypes();
+}
+
+/** Verleihgruppen ohne Geräteart nach Name/Gruppe zuordnen (einmalig nach Migration bzw. Erstinstallation) */
+export function linkDeviceTypes() {
+  const types = Object.fromEntries(db.prepare('SELECT id, name FROM device_types').all().map((t) => [t.name, t.id]));
+  const guess = (c) => {
+    const n = `${c.name} ${c.group_name || ''}`.toLowerCase();
+    if (/helm/.test(n)) return 'Helm';
+    if (/snowboard/.test(n) && /(boot|schuh)/.test(n)) return 'Snowboardschuh';
+    if (/(schuh|boot)/.test(n)) return 'Skischuh';
+    if (/snowboard/.test(n)) return 'Snowboard';
+    if (/langlauf/.test(n)) return 'Langlaufset';
+    if (/rodel/.test(n)) return 'Rodel';
+    if (/st(ö|oe)ck/.test(n)) return 'Stöcke';
+    if (/bike|rad/.test(n)) return 'Bike';
+    if (/ski|touren/.test(n)) return 'Ski';
+    return null;
+  };
+  const up = db.prepare('UPDATE categories SET device_type_id = ? WHERE id = ?');
+  for (const c of db.prepare('SELECT id, name, group_name FROM categories WHERE device_type_id IS NULL').all()) {
+    const t = types[guess(c)];
+    if (t) up.run(t, c.id);
+  }
+}
 
 function migrate() {
   const current = db.pragma('user_version', { simple: true });
   for (let i = current; i < migrations.length; i++) {
     db.transaction(() => {
-      db.exec(migrations[i]);
+      if (typeof migrations[i] === 'function') migrations[i]();
+      else db.exec(migrations[i]);
       db.pragma(`user_version = ${i + 1}`);
     })();
     console.log(`[db] Migration ${i + 1} angewendet`);
@@ -506,6 +646,11 @@ function seed() {
 migrate();
 seed();
 seedBikes();
+if (!getSettings().device_types_linked) {
+  // Erstinstallation: Demo-Gruppen entstehen erst nach der Migration – Geräteart jetzt einmalig zuordnen
+  linkDeviceTypes();
+  setSetting('device_types_linked', true);
+}
 
 /** Bike-Verleih: Kategorien, Preise und Demo-Artikel (einmalig, nur bei Demo-Daten oder Neuinstallation) */
 function seedBikes() {

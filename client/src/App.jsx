@@ -28,6 +28,7 @@ import RentalDetail from './pages/RentalDetail.jsx';
 import Reservations from './pages/Reservations.jsx';
 import Customers from './pages/Customers.jsx';
 import Inventory from './pages/Inventory.jsx';
+import MasterData from './pages/MasterData.jsx';
 import Cash from './pages/Cash.jsx';
 import Reports from './pages/Reports.jsx';
 import SettingsPage from './pages/Settings.jsx';
@@ -291,6 +292,7 @@ function Shell() {
               <Route path="/kunden" element={<Customers />} />
               <Route path="/kunden/:id" element={<Customers />} />
               <Route path="/inventar" element={<Inventory />} />
+              <Route path="/stammdaten" element={<MasterData />} />
               <Route path="/kasse" element={<Cash />} />
               <Route path="/auswertungen" element={<Reports />} />
               <Route path="/einstellungen" element={<SettingsPage />} />

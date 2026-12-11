@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Download, Tags, ScanLine, Layers, Package, ChevronRight, X } from 'lucide-react';
+import { Plus, Download, Tags, ScanLine, Layers, Package, ChevronRight, X, Printer, Settings } from 'lucide-react';
 import { useFKeys, useRowNav } from '../lib/fkeys.jsx';
 import { useMenuActions } from '../lib/menuActions.jsx';
 import { api } from '../lib/api.js';
 import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
-import { articleLabel, condWarn, fmtMoney, customerName, numOrEmpty, numText, STATUS } from '../lib/format.js';
+import { articleLabel, fmtMoney, customerName, numOrEmpty, numText, round2, STATUS } from '../lib/format.js';
 import { useNow, toDate, dueText } from '../lib/when.js';
-import { Button, Field, Input, Select, Modal, StatusBadge, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput } from '../components/ui.jsx';
+import { Button, Field, Input, Select, Modal, StatusBadge, ScanInput, Barcode, Tabs, useToast, useConfirm, beep, SearchBox, Segmented, TBMenu, Kbd, EmptyState, MoneyInput, Badge, FilterChips } from '../components/ui.jsx';
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon, { CatSquare } from '../components/CatIcon.jsx';
 import { openPrint } from './RentalDetail.jsx';
@@ -24,9 +24,67 @@ const FILTERS = [
   ['defect', 'Defekt', (a) => a.status === 'defect', 'red'],
   ['archive', 'Archiv', (a) => !isActive(a), null, 'Ausgeschieden und verkauft']
 ];
+/** Spalten der Artikelliste: per Zahnrad ein/aus und ordnen, pro Benutzer gemerkt (localStorage) */
+const COLS = {
+  code: { label: 'Code', text: (a) => a.barcode, cell: (a) => <><b className="c2-main mono">{a.barcode}</b>{a.barcode2 && <span className="c2-sub">{a.barcode2}</span>}</>, cls: 'nowrap' },
+  art: { label: 'Artikel', text: (a) => artName(a), cell: (a) => <div className="who"><CatSquare name={a.category_name} color={a.category_color} big /><div className="who-t"><b className="c2-main">{artName(a)}</b><span className="c2-sub">{[a.season, a.location].filter(Boolean).join(' · ')}</span></div></div>, cls: 'cl-flex' },
+  gruppe: { label: 'Verleihgruppe', text: (a) => a.category_name, cell: (a) => a.category_name },
+  marke: { label: 'Marke', text: (a) => a.brand || '', cell: (a) => a.brand || '–' },
+  groesse: { label: 'Länge/Größe', text: (a) => (a.length_cm ? `${a.length_cm} cm` : a.size || ''), sort: (a) => a.length_cm ?? parseFloat(String(a.size || '').replace(',', '.')) ?? 0, cell: (a) => (a.length_cm ? `${a.length_cm} cm` : a.size || '–'), cls: 'nowrap' },
+  status: { label: 'Verfügbarkeit', text: (a) => STATUS[a.status]?.[0] || a.status, cell: (a) => <StatusBadge status={a.status} />, cls: 'nowrap' },
+  zustand: { label: 'Status', text: (a) => [a.item_state, a.service_lock ? 'Service-Sperre' : ''].filter(Boolean).join(' '), cell: (a) => <>{a.item_state && a.item_state !== 'OK' ? <Badge color={stateColor(a.item_state)} dot>{a.item_state}</Badge> : <span className="dash">OK</span>}{a.service_lock ? <span className="c2-sub amber">Service-Sperre</span> : null}</>, cls: 'nowrap' },
+  verleihe: { label: 'Verleihe', num: true, text: (a) => a.rental_count || 0, cell: (a) => a.rental_count || 0 },
+  tage: { label: 'Verleihtage', num: true, text: (a) => a.rental_days || 0, cell: (a) => a.rental_days || 0 },
+  umsatz: { label: 'Umsatz', num: true, text: (a) => a.revenue || 0, cell: (a) => fmtMoney(a.revenue) },
+  serie: { label: 'Seriennummer', text: (a) => a.serial_no || '', cell: (a) => a.serial_no || '–' },
+  hersteller: { label: 'Herstellercode', text: (a) => a.manufacturer_code || '', cell: (a) => a.manufacturer_code || '–' },
+  saison: { label: 'Saison', text: (a) => a.season || '', cell: (a) => a.season || '–' },
+  ort: { label: 'Lagerplatz', text: (a) => a.location || '', cell: (a) => a.location || '–' },
+  ek: { label: 'EK', num: true, text: (a) => a.purchase_price || 0, cell: (a) => (a.purchase_price ? fmtMoney(a.purchase_price) : '–') },
+  vk: { label: 'VK', num: true, text: (a) => a.sale_price || 0, cell: (a) => (a.sale_price ? fmtMoney(a.sale_price) : '–') },
+  service: { label: 'Letzter Service', text: (a) => a.last_service_at || '', cell: (a) => (a.last_service_at ? a.last_service_at.slice(0, 10).split('-').reverse().join('.') : '–'), cls: 'nowrap' },
+  mehrfach: { label: 'Mehrfachverleih', text: (a) => (a.multi_rent ? 'ja' : ''), cell: (a) => (a.multi_rent ? 'ja' : '–') },
+  anmerkung: { label: 'Anmerkung', text: (a) => a.notes || '', cell: (a) => a.notes || '–' }
+};
+const DEFAULT_ORDER = Object.keys(COLS);
+const DEFAULT_HIDDEN = ['serie', 'hersteller', 'saison', 'ort', 'ek', 'vk', 'service', 'mehrfach', 'anmerkung'];
+function loadCols(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || 'null');
+    if (v?.order) return { order: [...v.order.filter((id) => COLS[id]), ...DEFAULT_ORDER.filter((id) => !v.order.includes(id))], hidden: (v.hidden || []).filter((id) => COLS[id]) };
+  } catch { /* unlesbar → Standard */ }
+  return { order: DEFAULT_ORDER, hidden: DEFAULT_HIDDEN };
+}
+/** Zusatz-Filter (Chips) über der Liste */
+const EXTRA_CHIPS = [
+  ['', 'Alle'],
+  ['frei', 'frei', (a) => a.status === 'available'],
+  ['sperre', 'Service-Sperre', (a) => !!a.service_lock],
+  ['zustand', 'Status nicht OK', (a) => a.item_state && a.item_state !== 'OK'],
+  ['mehrfach', 'Mehrfachverleih', (a) => !!a.multi_rent],
+  ['zweitcode', 'mit Zweitcode', (a) => !!a.barcode2]
+];
+function exportCsv(rows, cols) {
+  const esc = (v) => { const t = String(v ?? ''); return /[";\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const txt = '﻿' + [cols.map((c) => COLS[c].label), ...rows.map((a) => cols.map((c) => COLS[c].text(a)))].map((r) => r.map(esc).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
+  const l = document.createElement('a');
+  l.href = url;
+  l.download = 'verleihartikel.csv';
+  l.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function printList(rows, cols) {
+  const w = window.open('', '_blank');
+  if (!w) return;
+  const h = (t) => String(t ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Verleihartikel</title><style>body{font:12px system-ui,sans-serif}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:3px 6px;text-align:left}</style></head><body><h3>Verleihartikel (${rows.length})</h3><table><thead><tr>${cols.map((c) => `<th>${h(COLS[c].label)}</th>`).join('')}</tr></thead><tbody>${rows.map((a) => `<tr>${cols.map((c) => `<td>${h(COLS[c].text(a))}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`);
+  w.document.close();
+  w.focus();
+  w.print();
+}
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const artName = (a) => [a.brand, a.model].filter(Boolean).join(' ') || a.category_name;
-const artSub = (a) => [a.barcode, a.length_cm ? `${a.length_cm} cm` : '', a.size ? `Gr. ${a.size}` : '', a.season].filter(Boolean).join(' · ');
 /** frei/gesamt: ruhig, knapp (≤ 25 %) bernstein, nichts frei rot – wie „Jetzt frei“ auf der Theke */
 const freeTone = (c) => (!c.total ? '' : !c.available ? 'red' : c.available / c.total <= 0.25 ? 'amber' : '');
 
@@ -51,7 +109,43 @@ export default function Inventory() {
   }, [params]);
 
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k, , fn]) => [k, (data || []).filter(fn).length])), [data]);
-  const rows = useMemo(() => (data || []).filter(FILTERS.find(([k]) => k === status)[2]), [data, status]);
+  const [extra, setExtra] = useState('');
+  const [brand, setBrand] = useState('');
+  const [sort, setSort] = useState({ id: '', dir: 1 });
+  const [colCfg, setColCfg] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const { user } = useAuth();
+  const colKey = `alpinrent.artikelSpalten.${user?.id ?? 'x'}`;
+  const [colState, setColState] = useState(() => loadCols(colKey));
+  useEffect(() => setColState(loadCols(colKey)), [colKey]);
+  const { order: colOrder, hidden } = colState;
+  const visCols = colOrder.filter((id) => !hidden.includes(id));
+  const saveCols = (order, hid) => {
+    setColState({ order, hidden: hid });
+    try { localStorage.setItem(colKey, JSON.stringify({ order, hidden: hid })); } catch { /* voll */ }
+  };
+  const toggleCol = (id) => saveCols(colOrder, hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]);
+  const moveCol = (from, to) => {
+    if (from == null || to < 0 || from === to) return;
+    const o = [...colOrder];
+    const [x] = o.splice(from, 1);
+    o.splice(to, 0, x);
+    saveCols(o, hidden);
+  };
+  const base = useMemo(() => (data || []).filter(FILTERS.find(([k]) => k === status)[2]), [data, status]);
+  const brandChips = useMemo(() => [...new Set((data || []).map((a) => a.brand).filter(Boolean))].sort(), [data]);
+  const rows = useMemo(() => {
+    const fn = EXTRA_CHIPS.find(([k]) => k === extra)?.[2] || (() => true);
+    const out = base.filter((a) => fn(a) && (!brand || a.brand === brand));
+    if (sort.id && COLS[sort.id]) {
+      const v = COLS[sort.id].sort || COLS[sort.id].text;
+      out.sort((x, y) => {
+        const p = v(x), q2 = v(y);
+        return (typeof p === 'number' && typeof q2 === 'number' ? p - q2 : String(p ?? '').localeCompare(String(q2 ?? ''), 'de', { numeric: true })) * sort.dir;
+      });
+    }
+    return out;
+  }, [base, extra, brand, sort]);
   const groups = useMemo(() => {
     const g = new Map();
     for (const c of cats || []) {
@@ -136,7 +230,7 @@ export default function Inventory() {
 
         <section className="card lst">
           <div className="lst-head">
-            <SearchBox value={q} onChange={setQ} placeholder="Barcode, Marke, Modell, Größe, Seriennr. …" autoFocus />
+            <SearchBox value={q} onChange={setQ} placeholder="Code, Zweitcode, Bezeichnung, Marke, Länge/Größe, Seriennr. …" autoFocus />
             {catObj && (
               <span className="chip-wrap">
                 <button type="button" className="chip-btn on" onClick={() => setCat('')} title="Kategorie aufheben">
@@ -155,17 +249,41 @@ export default function Inventory() {
             {/* Anzahl nennen Segmente und Fußzeile – hier nur der Ladezustand */}
             {loading && !data && <span className="lst-count">Lade …</span>}
           </div>
+          <div className="inv-tools">
+            <FilterChips items={EXTRA_CHIPS.map(([k, l, fn]) => [k, l, k ? base.filter(fn).length : null])} value={extra} onChange={setExtra} />
+            {brandChips.length > 1 && <Select aria-label="Marke" placeholder="Alle Marken" className="inv-sel" options={brandChips.map((b) => [b, b])} value={brand} onChange={(e) => setBrand(e.target.value)} />}
+            <span className="lst-count" data-testid="treffer">{plural(rows.length, 'Treffer', 'Treffer')}</span>
+            <div className="grow" />
+            <button type="button" className="btn btn-quiet btn-sm" title="Liste als CSV" onClick={() => exportCsv(rows, visCols)}><Download size={15} /> CSV</button>
+            <button type="button" className="btn btn-quiet btn-sm" title="Liste drucken" onClick={() => printList(rows, visCols)}><Printer size={15} /> Drucken</button>
+            <span className="inv-cfg">
+              <button type="button" className="btn btn-quiet btn-sm" aria-label="Spalten wählen" title="Spalten wählen" onClick={() => setColCfg((v) => !v)}><Settings size={15} /></button>
+              {colCfg && (
+                <div className="inv-cfg-pop card" role="dialog" aria-label="Spalten">
+                  <b>Spalten</b>
+                  {colOrder.map((id, i) => (
+                    <div key={id} className="inv-cfg-row" draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => moveCol(drag, i)}>
+                      <label className="check"><input type="checkbox" checked={!hidden.includes(id)} onChange={() => toggleCol(id)} /> {COLS[id].label}</label>
+                      <button type="button" className="icon-btn" title="Nach oben" disabled={!i} onClick={() => moveCol(i, i - 1)}>↑</button>
+                    </div>
+                  ))}
+                  <button type="button" className="link-btn" onClick={() => saveCols(DEFAULT_ORDER, DEFAULT_HIDDEN)}>Standard</button>
+                </div>
+              )}
+            </span>
+          </div>
           <div className="lst-scroll has-foot">
-            <table className="table t2 lst-table">
+            <table className="table t2 lst-table inv-table">
               <thead>
                 <tr>
                   <th className="ck-col">
                     <input type="checkbox" aria-label="Alle markieren" checked={allSel} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((a) => a.id)) : new Set())} />
                   </th>
-                  <th style={{ width: '38%' }}>Artikel</th>
-                  <th className="col-cat">Kategorie</th>
-                  <th>Status</th>
-                  <th className="num">Umsatz</th>
+                  {visCols.map((id) => (
+                    <th key={id} className={`sortable ${COLS[id].num ? 'num' : ''}`} onClick={() => setSort((x) => ({ id, dir: x.id === id ? -x.dir : 1 }))} aria-sort={sort.id === id ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
+                      {COLS[id].label}{sort.id === id ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}
+                    </th>
+                  ))}
                   <th className="ra-col"><span className="sr-only">Aktion</span></th>
                 </tr>
               </thead>
@@ -176,31 +294,7 @@ export default function Inventory() {
                     <td className="ck-col" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" aria-label={`${a.barcode} markieren`} checked={selected.has(a.id)} onChange={() => toggle(a.id)} />
                     </td>
-                    <td className="cl-flex">
-                      <div className="who">
-                        <CatSquare name={a.category_name} color={a.category_color} big />
-                        <div className="who-t">
-                          <b className="c2-main">{artName(a)}</b>
-                          <span className="c2-sub">{artSub(a)}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="cl-flex">
-                      {/* nur Text – das Kategorie-Symbol steht schon vorne in der Artikelzeile */}
-                      <span className="c2-main">{a.category_name}</span>
-                      {(condWarn(a) || a.location) && (
-                        <span className="c2-sub">
-                          {condWarn(a) && <span className="amber">{a.condition}</span>}
-                          {condWarn(a) && a.location && ' · '}
-                          {a.location}
-                        </span>
-                      )}
-                    </td>
-                    <td className="nowrap"><StatusBadge status={a.status} /></td>
-                    <td className="num nowrap">
-                      <span className="c2-main">{fmtMoney(a.revenue)}</span>
-                      <span className="c2-sub">{a.rental_count ? `${a.rental_count}× verliehen` : a.status === 'rented' ? 'erster Einsatz' : 'noch nie verliehen'}</span>
-                    </td>
+                    {visCols.map((id) => <td key={id} className={COLS[id].num ? 'num nowrap' : COLS[id].cls || ''}>{COLS[id].cell(a)}</td>)}
                     <td className="ra-col">
                       <button type="button" className="btn btn-sm ra" title="Artikel öffnen (Enter)" onClick={(e) => { e.stopPropagation(); openArticle(a); }}>Öffnen <ChevronRight size={15} /></button>
                     </td>
@@ -208,7 +302,7 @@ export default function Inventory() {
                 ))}
                 {!rows.length && (
                   <tr className="empty-row">
-                    <td colSpan={6}>{loading ? 'Lade …' : <EmptyState icon={Package} title="Keine Artikel in dieser Ansicht">{q || cat ? 'Suche oder Kategorie anpassen' : 'Oben einen anderen Filter wählen'}</EmptyState>}</td>
+                    <td colSpan={visCols.length + 2}>{loading ? 'Lade …' : <EmptyState icon={Package} title="Keine Artikel in dieser Ansicht">{q || cat ? 'Suche oder Kategorie anpassen' : 'Oben einen anderen Filter wählen'}</EmptyState>}</td>
                   </tr>
                 )}
               </tbody>
@@ -216,12 +310,10 @@ export default function Inventory() {
                 <tfoot>
                   <tr>
                     <td />
-                    <td colSpan={3}>
-                      <span className="c2-main">{plural(rows.length, 'Artikel', 'Artikel')} · {plural(rows.reduce((s, a) => s + (a.rental_count || 0), 0), 'Einsatz', 'Einsätze')}</span>
-                      <span className="c2-sub lst-keys">↑ ↓ wählen · Enter öffnet · F11 Etiketten</span>
+                    <td colSpan={visCols.length + 1}>
+                      <span className="c2-main">{plural(rows.length, 'Artikel', 'Artikel')} · {plural(rows.reduce((s, a) => s + (a.rental_count || 0), 0), 'Verleih', 'Verleihe')} · Umsatz {fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</span>
+                      <span className="c2-sub lst-keys">↑ ↓ wählen · Enter oder Doppelklick öffnet · F11 Etiketten · Spaltenkopf sortiert</span>
                     </td>
-                    <td className="num nowrap">{fmtMoney(rows.reduce((s, a) => s + (a.revenue || 0), 0))}</td>
-                    <td />
                   </tr>
                 </tfoot>
               )}
@@ -242,6 +334,36 @@ const Unit = ({ u, ...p }) => (
   <span className="unit-in"><Input type="number" {...p} /><i>{u}</i></span>
 );
 
+/** Artikelstatus (Zustand) als farbiges Schild */
+export const ITEM_STATES = [
+  ['OK', 'green'], ['Defekt', 'red'], ['Verschlissen', 'amber'], ['Verschliffen', 'amber'], ['Gestohlen', 'red'], ['Abgängig', 'red']
+];
+const stateColor = (s) => ITEM_STATES.find(([k]) => k === s)?.[1] || 'gray';
+/** Feldnamen im Reiter „Verlauf“ */
+const FIELD_LABEL = {
+  barcode: 'Code', barcode2: 'Zweitcode', manufacturer_code: 'Herstellercode', serial_no: 'Seriennummer', item_state: 'Status',
+  service_lock: 'Service-Sperre', status: 'Verfügbarkeit', category_id: 'Verleihgruppe', model_id: 'Modell', binding_id: 'Bindung',
+  brand: 'Marke', model: 'Bezeichnung', size: 'Größe', length_cm: 'Länge', purchase_price: 'EK', sale_price: 'VK', multi_rent: 'Mehrfachverleih',
+  notes: 'Anmerkung', notes_popup: 'Anmerkung als Popup', product_id: 'Verkaufsartikel', attrs: 'Zusatzfelder', location: 'Lagerplatz',
+  season: 'Saison', purchase_date: 'Kaufdatum', condition: 'Zustand', last_service_at: 'Letzter Service'
+};
+const changeText = (raw) => {
+  if (!raw) return '';
+  try {
+    const d = JSON.parse(raw);
+    return Object.entries(d).map(([k, v]) => {
+      if (!Array.isArray(v)) return `${FIELD_LABEL[k] || k}: ${typeof v === 'object' ? 'geändert' : STATUS[v]?.[0] || v}`;
+      const show = (x) => (x == null || x === '' ? '–' : k === 'attrs' ? 'geändert' : STATUS[x]?.[0] || String(x));
+      return k === 'attrs' ? 'Zusatzfelder geändert' : `${FIELD_LABEL[k] || k}: ${show(v[0])} → ${show(v[1])}`;
+    }).join(' · ');
+  } catch {
+    return raw;
+  }
+};
+/** Eigenschaft der Geräteart: length_cm und size sind eigene Spalten, alles andere steht in attrs */
+const propGet = (a, key) => (key === 'length_cm' || key === 'size' ? a[key] ?? '' : a.attrs?.[key] ?? '');
+const propSet = (a, key, v) => (key === 'length_cm' || key === 'size' ? { ...a, [key]: v } : { ...a, attrs: { ...(a.attrs || {}), [key]: v } });
+
 function ArticleModal({ value, cats, onClose }) {
   const toast = useToast();
   const nav = useNavigate();
@@ -251,21 +373,75 @@ function ArticleModal({ value, cats, onClose }) {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('data');
   const [badDate, setBadDate] = useState(false); // Kaufdatum unlesbar → Speichern gesperrt
-  useEffect(() => { setA(value); setTab('data'); setBadDate(false); }, [value]);
+  const [saleCode, setSaleCode] = useState('');
+  const open = !!value;
+  const { data: models } = useApi(open ? '/models' : null, null, ['masterdata']);
+  const { data: bindings } = useApi(open ? '/bindings' : null, null, ['masterdata']);
+  const { data: brands } = useApi(open ? '/brands' : null, null, ['masterdata']);
+  useEffect(() => {
+    setA(value ? { item_state: 'OK', service_lock: 0, multi_rent: 0, notes_popup: 0, ...value, attrs: value.attrs || {} } : value);
+    setTab('data');
+    setBadDate(false);
+    setSaleCode(value?.product_barcode || '');
+  }, [value]);
   if (!a) return null;
   const ro = !can('manager');
   const f = (k) => ({ value: a[k] ?? '', onChange: (e) => setA({ ...a, [k]: e.target.value }), disabled: ro });
+  const flag = (k) => ({ checked: !!a[k], disabled: ro, onChange: (e) => setA({ ...a, [k]: e.target.checked ? 1 : 0 }) });
+  const cat = (cats || []).find((c) => c.id == a.category_id);
+  const props = cat?.properties || [];
+  const hasBinding = !!cat?.has_binding;
+  const modelList = (models || []).filter((m) => (m.active || m.id == a.model_id) && (!cat?.device_type_id || !m.device_type_id || m.device_type_id === cat.device_type_id));
+  const binding = (bindings || []).find((b) => b.id == a.binding_id);
+  const missing = props.filter((p) => p.required && String(propGet(a, p.key)).trim() === '').map((p) => p.label);
+
+  /** Modell wählen: Bezeichnung, Marke, EK und VK (+ Bindungspreis) kommen aus dem Modell */
+  const pickModel = (id) => {
+    const m = (models || []).find((x) => x.id == id);
+    if (!m) return setA({ ...a, model_id: id || null });
+    setA({
+      ...a, model_id: m.id, model: m.name, brand: m.brand_name || a.brand, season: a.season || m.year || '',
+      purchase_price: m.purchase_price ? numText(round2(m.purchase_price + (binding?.purchase_price || 0))) : a.purchase_price,
+      sale_price: m.sale_price ? numText(round2(m.sale_price + (binding?.sale_price || 0))) : a.sale_price
+    });
+  };
+  const pickBinding = (id) => {
+    const b = (bindings || []).find((x) => x.id == id);
+    const m = (models || []).find((x) => x.id == a.model_id);
+    const next = { ...a, binding_id: id || null };
+    // Preise neu aus Modell + Bindung, wenn ein Modell gewählt ist
+    if (m) {
+      if (m.purchase_price || b?.purchase_price) next.purchase_price = numText(round2((m.purchase_price || 0) + (b?.purchase_price || 0)));
+      if (m.sale_price || b?.sale_price) next.sale_price = numText(round2((m.sale_price || 0) + (b?.sale_price || 0)));
+    }
+    setA(next);
+  };
+  /** Verkaufsartikel nachschlagen (lokale Tabelle – die Warenwirtschafts-Schnittstelle gibt es noch nicht) */
+  const takeSale = async () => {
+    const code = saleCode.trim();
+    if (!code) return toast.error('Barcode des Verkaufsartikels eingeben oder scannen');
+    try {
+      const p = await api.get(`/products/lookup/${encodeURIComponent(code)}`);
+      setA({ ...a, product_id: p.id, product_name: p.name, model: p.name || a.model, purchase_price: p.purchase_price != null ? numText(p.purchase_price) : a.purchase_price, sale_price: numText(p.price) });
+      toast(`Daten von „${p.name}“ übernommen (Bezeichnung, EK, VK)`);
+    } catch (e) {
+      toast.error(e);
+    }
+  };
 
   const save = async () => {
     if (badDate) return toast.error(DATE_HINT);
+    if (missing.length) return toast.error(`Pflichtfelder fehlen: ${missing.join(', ')}`);
     /*
      * Bestehender Artikel: nur die im Dialog geänderten Felder schicken. Status, Service-Datum und Notizen ändern sich
-     * nebenbei über Theke, Rückgabe und Lager-Scan – der beim Öffnen geladene Stand darf sie nicht still zurückschreiben
+     * nebenbei über Verleihmaske, Rückgabe und Lager-Scan – der beim Öffnen geladene Stand darf sie nicht still zurückschreiben
      * (sonst stünde ein inzwischen verliehener Artikel wieder auf „verfügbar“ oder ein zurückgenommener auf „verliehen“).
      */
-    const body = a.id ? Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== value[k])) : { ...a };
-    // Einkaufspreis mit Komma („249,90“) als Zahl
-    if (!a.id || 'purchase_price' in body) body.purchase_price = numOrEmpty(a.purchase_price);
+    const orig = { ...value, attrs: value.attrs || {} };
+    const same = (k, v) => (k === 'attrs' ? JSON.stringify(v) === JSON.stringify(orig.attrs) : v === orig[k]);
+    const body = a.id ? Object.fromEntries(Object.entries(a).filter(([k, v]) => !same(k, v))) : { ...a };
+    // Preise mit Komma („249,90“) als Zahl
+    for (const k of ['purchase_price', 'sale_price']) if (!a.id || k in body) body[k] = numOrEmpty(a[k]);
     if (a.id && !Object.keys(body).length) return onClose(); // nichts geändert
     setBusy(true);
     try {
@@ -285,8 +461,8 @@ function ArticleModal({ value, cats, onClose }) {
   };
 
   const stats = a.id && [
-    plural(a.rental_count || 0, 'Einsatz', 'Einsätze'),
-    plural(a.rental_days || 0, 'Miettag', 'Miettage'),
+    plural(a.rental_count || 0, 'Verleih', 'Verleihe'),
+    plural(a.rental_days || 0, 'Verleihtag', 'Verleihtage'),
     `Umsatz ${fmtMoney(a.revenue)}`,
     a.purchase_price > 0 && `Amortisation ${Math.round((a.revenue / a.purchase_price) * 100)} %`,
     a.last_service_at && `Letzter Service ${listStamp(a.last_service_at, now, false)}`
@@ -296,12 +472,13 @@ function ArticleModal({ value, cats, onClose }) {
     <Modal
       open
       onClose={onClose}
-      title={a.id ? artName(a) : 'Neuer Artikel'}
-      width={820}
+      title={a.id ? <span className="art-title">{artName(a)} <Badge color={stateColor(a.item_state)} dot>{a.item_state}</Badge>{a.service_lock ? <Badge color="amber">Service-Sperre</Badge> : null}</span> : 'Neuer Artikel'}
+      width={900}
       footer={
         <>
           {a.id && <Button variant="quiet" icon={Tags} onClick={() => openPrint(`/print/labels?ids=${a.id}`)}>Etikett drucken</Button>}
           {badDate && <span className="foot-note warn">{DATE_HINT}</span>}
+          {!badDate && missing.length > 0 && <span className="foot-note warn">Pflicht: {missing.join(', ')}</span>}
           <div className="grow" />
           <Button variant="ghost" onClick={onClose}>{ro ? 'Schließen' : 'Abbrechen'}</Button>
           {!ro && <Button variant="primary" loading={busy} disabled={badDate} onClick={save}>Speichern</Button>}
@@ -310,33 +487,91 @@ function ArticleModal({ value, cats, onClose }) {
     >
       {a.id && (
         <div className="art-head">
-          <Tabs tabs={[['data', 'Stammdaten'], ['history', 'Verleih-Historie', a.history?.length], ['service', 'Werkstatt', a.services?.length]]} value={tab} onChange={setTab} />
+          <Tabs tabs={[['data', 'Stammdaten'], ['history', 'Verleih-Historie', a.history?.length], ['service', 'Werkstatt', a.services?.length], ['log', 'Verlauf', a.changes?.length]]} value={tab} onChange={setTab} />
           <Barcode value={a.barcode} height={34} />
         </div>
       )}
       {tab === 'data' && (
-        <form onSubmit={(e) => { e.preventDefault(); if (!ro) save(); }}>
+        <form className="art-form" onSubmit={(e) => { e.preventDefault(); if (!ro) save(); }}>
           <button type="submit" hidden />
           <div className="form-grid g4">
-            <Field label="Barcode *"><Input autoFocus={!a.id} {...f('barcode')} /></Field>
-            <Field label="Kategorie *"><Select placeholder="wählen" options={(cats || []).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
-            <Field label="Marke"><Input {...f('brand')} /></Field>
-            <Field label="Modell"><Input {...f('model')} /></Field>
-            <Field label="Länge"><Unit u="cm" {...f('length_cm')} /></Field>
-            <Field label="Größe"><Input {...f('size')} placeholder="z. B. 27,5 MP / M" /></Field>
-            <Field label="Saison"><Input {...f('season')} placeholder="2026/27" /></Field>
+            <Field label="Code *"><Input autoFocus={!a.id} {...f('barcode')} aria-label="Code" /></Field>
+            <Field label="Zweitcode" hint="auch scanbar"><Input {...f('barcode2')} aria-label="Zweitcode" /></Field>
+            <Field label="Herstellercode"><Input {...f('manufacturer_code')} /></Field>
             <Field label="Seriennummer"><Input {...f('serial_no')} /></Field>
-            <Field label="Status" hint={a.status === 'rented' ? 'folgt der Rückgabe' : undefined}>
+            <Field label="Status"><Select options={ITEM_STATES.map(([k]) => [k, k])} {...f('item_state')} aria-label="Artikelstatus" /></Field>
+            <Field label="Verfügbarkeit" hint={a.status === 'rented' ? 'folgt der Rückgabe' : undefined}>
               <Select options={ART_STATUS} {...f('status')} disabled={a.status === 'rented' || ro} />
             </Field>
-            <Field label="Zustand"><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} /></Field>
+            <div className="field span2 set-checks art-checks">
+              <label className="check"><input type="checkbox" {...flag('service_lock')} /> Service-Sperre</label>
+              <label className="check" title="Artikel darf gleichzeitig in mehreren Verleihen stehen"><input type="checkbox" {...flag('multi_rent')} /> Mehrfachverleih</label>
+            </div>
+          </div>
+
+          <div className="art-sec">Artikeldaten</div>
+          <div className="form-grid g4">
+            <Field label="Verleihgruppe *"><Select placeholder="wählen" options={(cats || []).filter((c) => c.active || c.id == a.category_id).map((c) => [c.id, c.name])} {...f('category_id')} /></Field>
+            <Field label="Modell" hint="füllt Bezeichnung, Marke, EK/VK"><Select placeholder="– ohne –" options={modelList.map((m) => [m.id, [m.brand_name, m.name, m.year].filter(Boolean).join(' ')])} value={a.model_id ?? ''} disabled={ro} onChange={(e) => pickModel(e.target.value)} aria-label="Modell" /></Field>
+            <Field label="Marke"><Input list="art-brands" {...f('brand')} /></Field>
+            <Field label="Bezeichnung"><Input {...f('model')} aria-label="Bezeichnung" /></Field>
+            {hasBinding && (
+              <Field label="Bindung"><Select placeholder="– ohne –" options={(bindings || []).filter((b) => b.active || b.id == a.binding_id).map((b) => [b.id, [b.name, b.type].filter(Boolean).join(' · ')])} value={a.binding_id ?? ''} disabled={ro} onChange={(e) => pickBinding(e.target.value)} aria-label="Bindung" /></Field>
+            )}
+            {props.map((p) => (
+              <Field key={p.key} label={`${p.label}${p.required ? ' *' : ''}`}>
+                <Input value={propGet(a, p.key)} disabled={ro} aria-label={p.label} inputMode={p.key === 'length_cm' ? 'numeric' : undefined}
+                  onChange={(e) => setA(propSet(a, p.key, e.target.value))} />
+              </Field>
+            ))}
+            {!props.some((p) => p.key === 'length_cm') && !cat?.device_type_id && <Field label="Länge"><Unit u="cm" {...f('length_cm')} /></Field>}
+            {!props.some((p) => p.key === 'size') && !cat?.device_type_id && <Field label="Größe"><Input {...f('size')} placeholder="z. B. 27,5 MP / M" /></Field>}
+            <Field label="Saison"><Input {...f('season')} placeholder="2026/27" /></Field>
             <Field label="Lagerplatz"><Input {...f('location')} placeholder="z. B. Regal A3" /></Field>
             <Field label="Kaufdatum"><DateField value={a.purchase_date || ''} disabled={ro} onChange={(v) => setA({ ...a, purchase_date: v })} onBad={setBadDate} /></Field>
+            <Field label="Zustand (Optik)"><Select options={['neu', 'sehr gut', 'gut', 'gebraucht', 'abgenutzt'].map((x) => [x, x])} {...f('condition')} /></Field>
+          </div>
+          <datalist id="art-brands">{(brands || []).filter((b) => b.active).map((b) => <option key={b.id} value={b.name} />)}</datalist>
+          {cat && !cat.device_type_id && <p className="muted art-hint">Die Verleihgruppe hat keine Geräteart – Zusatzfelder unter Verleih-Stammdaten › Verleihgruppen festlegen.</p>}
+
+          <div className="art-sec">Preise &amp; Verkaufsartikel</div>
+          <div className="form-grid g4">
             <Field label="Einkaufspreis"><MoneyInput value={numText(a.purchase_price ?? '')} disabled={ro} ariaLabel="Einkaufspreis" onChange={(v) => setA({ ...a, purchase_price: v })} /></Field>
-            <Field label="Notizen" span={3}><Input {...f('notes')} placeholder="z. B. Kratzer am Belag" /></Field>
+            <Field label="Verkaufspreis" hint={binding?.sale_price ? `inkl. Bindung ${fmtMoney(binding.sale_price)}` : undefined}><MoneyInput value={numText(a.sale_price ?? '')} disabled={ro} ariaLabel="Verkaufspreis" onChange={(v) => setA({ ...a, sale_price: v })} /></Field>
+            <Field label="Verkaufsartikel" hint={a.product_name ? `verknüpft: ${a.product_name}` : 'Barcode aus der Warenwirtschaft'}>
+              <Input value={saleCode} disabled={ro} aria-label="Verkaufsartikel" onChange={(e) => setSaleCode(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); takeSale(); } }} />
+            </Field>
+            <div className="field art-take">
+              {!ro && <Button variant="quiet" onClick={takeSale}>Daten aus Warenwirtschaft übernehmen</Button>}
+            </div>
+          </div>
+
+          <div className="form-grid g4">
+            <Field label="Anmerkung" span={3}><Input {...f('notes')} placeholder="z. B. Kratzer am Belag" /></Field>
+            <div className="field set-checks art-checks">
+              <label className="check" title="Anmerkung erscheint beim Scannen in der Verleihmaske"><input type="checkbox" {...flag('notes_popup')} /> als Popup zeigen</label>
+            </div>
           </div>
           {stats && <div className="art-stats">{stats.map((s) => <span key={s}>{s}</span>)}</div>}
         </form>
+      )}
+      {tab === 'log' && (
+        <div className="art-tab-scroll scroll-fade">
+          <table className="table t2">
+            <thead><tr><th>Zeit</th><th>Benutzer</th><th>Änderung</th></tr></thead>
+            <tbody>
+              {(a.changes || []).map((c) => (
+                <tr key={c.id}>
+                  <td className="nowrap">{listStamp(c.created_at, now)}</td>
+                  <td className="nowrap">{c.user_name || '–'}</td>
+                  <td className="cl-flex">{c.action === 'create' ? 'Angelegt' : c.action === 'status' ? `Status: ${changeText(c.details)}` : changeText(c.details) || 'Geändert'}</td>
+                </tr>
+              ))}
+              {!a.changes?.length && <tr className="empty-row slim"><td colSpan={3}><EmptyState compact icon={Package} title="Noch keine Änderungen protokolliert" /></td></tr>}
+            </tbody>
+          </table>
+        </div>
       )}
       {tab === 'history' && (
         <div className="art-tab-scroll scroll-fade">

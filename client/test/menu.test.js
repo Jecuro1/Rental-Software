@@ -32,7 +32,7 @@ const RUN_IDS = new Set([
 /** Programmbefehle, die die App (App.jsx `commands`) heute ausführt */
 const APP_CMDS = new Set(['palette', 'help', 'theme', 'logout', 'newCustomer', 'download', 'reprint', 'zwert', 'about']);
 /** Routen der App (App.jsx <Routes>) */
-const ROUTES = ['/', '/rueckgabe', '/vertraege', '/reservierungen', '/kunden', '/inventar', '/kasse', '/auswertungen', '/einstellungen'];
+const ROUTES = ['/', '/rueckgabe', '/vertraege', '/reservierungen', '/kunden', '/inventar', '/stammdaten', '/kasse', '/auswertungen', '/einstellungen'];
 const routeOk = (to) => ROUTES.includes(to.split('?')[0]);
 
 const ctxs = [{ theme: 'light', overdue: 0 }, { theme: 'dark', overdue: 4 }];

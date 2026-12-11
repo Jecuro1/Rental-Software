@@ -120,7 +120,7 @@ r.put('/service-orders/:id', (req, res) => {
     if (b.lines) saveLines(o.id, b.lines);
     // Interner Service fertig -> Artikel wieder verfügbar
     if (o.kind === 'internal' && o.article_id && ['ready', 'picked_up'].includes(data.status)) {
-      db.prepare("UPDATE articles SET status = 'available', last_service_at = ? WHERE id = ? AND status = 'service'").run(toLocal(), o.article_id);
+      db.prepare("UPDATE articles SET status = 'available', last_service_at = ?, service_lock = 0 WHERE id = ? AND status = 'service'").run(toLocal(), o.article_id);
     }
     if (b.payment?.amount) {
       pay(req.user, {
@@ -201,13 +201,13 @@ r.post('/depot/:bookingId/end', (req, res) => {
 r.get('/products', (req, res) => res.json(db.prepare('SELECT * FROM products ORDER BY active DESC, name').all()));
 
 r.post('/products', requireRole('manager'), (req, res) => {
-  const id = insertRow(db, 'products', pick(req.body, ['barcode', 'name', 'price', 'tax_rate', 'stock', 'active']));
+  const id = insertRow(db, 'products', pick(req.body, ['barcode', 'name', 'price', 'purchase_price', 'tax_rate', 'stock', 'active']));
   emitChange('products');
   res.status(201).json({ id });
 });
 
 r.put('/products/:id', requireRole('manager'), (req, res) => {
-  updateRow(db, 'products', req.params.id, pick(req.body, ['barcode', 'name', 'price', 'tax_rate', 'stock', 'active']));
+  updateRow(db, 'products', req.params.id, pick(req.body, ['barcode', 'name', 'price', 'purchase_price', 'tax_rate', 'stock', 'active']));
   emitChange('products');
   res.json({ ok: true });
 });

@@ -211,7 +211,14 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
       setNote({ tone: 'warn', text: <><b>{a.barcode}</b> ist schon erfasst{owner?.name ? ` – bei ${owner.name}` : ''}.</> });
       return false;
     }
-    if (a.status !== 'available') {
+    // Service-Sperre bzw. Artikelstatus Defekt/Gestohlen/Abgängig (Artikel-Fenster) – nicht verleihbar
+    const lockText = a.service_lock ? 'Service-Sperre' : ['Defekt', 'Gestohlen', 'Abgängig'].includes(a.item_state) ? a.item_state : '';
+    if (lockText && !(a.status === 'rented' && a.current)) {
+      beep(220, 200);
+      setNote({ tone: 'warn', text: <><b>{a.barcode}</b> · {articleLabel(a) || a.category_name} ist nicht verleihbar: {lockText}</> });
+      return false;
+    }
+    if (a.status !== 'available' && !(a.multi_rent && a.status === 'rented')) {
       beep(220, 200);
       const c = a.current;
       if (c?.rental_id) {
@@ -234,6 +241,9 @@ export function useRentalDraft({ resumeId, focusScan, onClearUi, focusNewPerson 
     pendingIds.current.add(a.id);
     bump(a.id);
     beep(1046);
+    // Hinweis-Popups: Anmerkung des Artikels („als Popup“) und Hinweis der Verleihgruppe
+    const pop = [a.notes_popup && a.notes, a.category_popup].filter(Boolean);
+    if (pop.length) toast.info(`${a.barcode}: ${pop.join(' · ')}`);
     return true;
   };
 

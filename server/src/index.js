@@ -15,6 +15,7 @@ import rentalRoutes from './routes/rentals.js';
 import reservationRoutes from './routes/reservations.js';
 import workshopRoutes from './routes/workshop.js';
 import adminRoutes from './routes/admin.js';
+import masterRoutes from './routes/masterdata.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -29,6 +30,7 @@ app.use('/api/reservations', requireAuth, reservationRoutes);
 app.use('/api', requireAuth, inventoryRoutes);
 app.use('/api', requireAuth, workshopRoutes);
 app.use('/api', requireAuth, adminRoutes);
+app.use('/api', requireAuth, masterRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Unbekannter API-Pfad' }));
 
 // Web-Oberfläche für die Client-PCs

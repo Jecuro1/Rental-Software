@@ -226,7 +226,7 @@ export const MENUS = [
     ]
   },
   {
-    id: 'artikel', label: 'Artikel & Lager', mn: 'a', match: ['/inventar'], groups: [
+    id: 'artikel', label: 'Artikel & Lager', mn: 'a', match: ['/inventar', '/stammdaten'], groups: [
       {
         group: 'Artikel', items: [
           { id: 'artikelliste', label: 'Artikelliste', short: 'Artikel', icon: 'Package', to: '/inventar', keys: 'F7', scope: 'global', help: true, start: true, words: 'inventar lager verleihartikel artikelsuche', kat: 'a' },
@@ -240,6 +240,7 @@ export const MENUS = [
       },
       {
         group: 'Stammdaten', items: [
+          { id: 'verleihStammdaten', label: 'Verleih-Stammdaten', sub: 'Gruppen, Gerätearten, Marken, Modelle, Bindungen', icon: 'Layers', to: '/stammdaten', role: 'manager', words: 'verleihgruppen gerätearten marken modelle bindungen verkaufsartikel preistabelle preislisten rabatt stammdaten', kat: 'a' },
           { id: 'kategorien', label: 'Kategorien', icon: 'Tag', to: '/einstellungen?bereich=categories', role: 'manager', words: 'verleihgruppe gerätearten stammdaten', kat: 'a' },
           { id: 'preislisten', label: 'Preislisten', icon: 'BadgePercent', to: '/einstellungen?bereich=prices', role: 'manager', words: 'preise staffel saison stammdaten', kat: 'a' },
           { id: 'leistungen', label: 'Leistungen', sub: 'Service-Preise', icon: 'ClipboardList', to: '/einstellungen?bereich=services', role: 'manager', words: 'servicearten service werkstatt preise', kat: 'a' }

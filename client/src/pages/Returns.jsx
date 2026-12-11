@@ -19,6 +19,9 @@ import DamageBar, { NO_DMG } from '../components/rental/DamageBar.jsx';
 import SwapBar from '../components/rental/SwapBar.jsx';
 import { itemText, leftOpen, leaveConfirm } from '../components/rental/leftOpen.js';
 
+/** Code oder Zweitcode einer Position (beide sind scanbar) */
+const hasCode = (i, code) => i.barcode === code || (!!i.barcode2 && i.barcode2 === code);
+
 export default function Returns() {
   const toast = useToast();
   const confirm = useConfirm();
@@ -194,10 +197,10 @@ export default function Returns() {
       Object.assign(body, { damage_note: dmg.note || 'Schaden', damage_fee: fee, to_service: true });
     }
     // Verspätung dieses Vertrags erlassen → auch der nächste Artikel ohne Verspätung (nur Artikel dieses Vertrags)
-    if (rental && waived === rental.id && open.some((i) => i.barcode === code)) body.waive_late_fee = true;
+    if (rental && waived === rental.id && open.some((i) => hasCode(i, code))) body.waive_late_fee = true;
     const r = await api.post('/rentals/return', body);
     setRental(r.rental);
-    const it = r.rental.items.find((i) => i.id === r.item?.id) || r.rental.items.find((i) => i.barcode === code);
+    const it = r.rental.items.find((i) => i.id === r.item?.id) || r.rental.items.find((i) => hasCode(i, code));
     if (it) setFlash(it.id);
     setDamage(NO_DMG);
     setSwap(null);
@@ -264,7 +267,7 @@ export default function Returns() {
     if (swap) return swapScan(code);
     // Artikel eines anderen Vertrags, dieser hier ist zurück, aber Geld/Kaution offen → erst fragen, dann buchen
     let asked = false;
-    if (rental && pending && !items.some((i) => i.barcode === code)) {
+    if (rental && pending && !items.some((i) => hasCode(i, code))) {
       if (!(await confirmLeave())) return refocus();
       asked = true;
     }
@@ -324,9 +327,9 @@ export default function Returns() {
   const swapScan = async (code) => {
     if (!swap.item) {
       if (rental) {
-        const it = open.find((i) => i.barcode === code);
+        const it = open.find((i) => hasCode(i, code));
         if (!it) {
-          toast.error(items.some((i) => i.barcode === code) ? `${code} ist schon zurück – nichts zu tauschen` : `${code} gehört nicht zu diesem Verleih`);
+          toast.error(items.some((i) => hasCode(i, code)) ? `${code} ist schon zurück – nichts zu tauschen` : `${code} gehört nicht zu diesem Verleih`);
           return refocus();
         }
         setSwap({ item: it });
@@ -355,7 +358,7 @@ export default function Returns() {
     const r = await act(() => api.post(`/rentals/${rental.id}/swap`, { item_id: old.id, barcode: code }), `Getauscht: ${old.barcode} → ${code}`);
     if (!r) return; // z. B. neuer Artikel schon verliehen – Tauschen bleibt aktiv, nächsten scannen
     setSwap(null);
-    const fresh = r.items.find((i) => i.barcode === code && !i.returned_at);
+    const fresh = r.items.find((i) => hasCode(i, code) && !i.returned_at);
     if (fresh) setFlash(fresh.id);
     beep(1046);
   };

@@ -3,7 +3,7 @@ import { db, nextNumber, audit, getSettings } from '../db.js';
 import { httpError, toLocal } from '../util.js';
 import { emitChange } from '../realtime.js';
 import { requireRole } from '../auth.js';
-import { priceFor, rentalDays, recalcRental, round2 } from '../pricing.js';
+import { priceFor, rentalDays, recalcRental, round2, applyGroupAutomation } from '../pricing.js';
 import { calculateDin, ageFrom } from '../din.js';
 
 const r = Router();
@@ -22,7 +22,7 @@ function loadRental(id) {
   rental.persons = db.prepare('SELECT * FROM rental_persons WHERE rental_id = ? ORDER BY id').all(id);
   rental.items = db
     .prepare(
-      `SELECT ri.*, a.barcode, a.brand, a.model, a.size, a.length_cm, a.status AS article_status,
+      `SELECT ri.*, a.barcode, a.barcode2, a.brand, a.model, a.size, a.length_cm, a.status AS article_status,
         c.name AS category_name, c.color AS category_color, c.needs_din
        FROM rental_items ri JOIN articles a ON a.id = ri.article_id JOIN categories c ON c.id = ri.category_id
        WHERE ri.rental_id = ? ORDER BY ri.person_id, c.sort, ri.id`
@@ -42,12 +42,19 @@ function loadRental(id) {
 function articleByBarcodeOrId({ barcode, article_id }) {
   const a = article_id
     ? db.prepare('SELECT * FROM articles WHERE id = ?').get(article_id)
-    : db.prepare('SELECT * FROM articles WHERE barcode = ?').get(String(barcode || '').trim());
+    : db
+        .prepare('SELECT * FROM articles WHERE barcode = @c OR barcode2 = @c ORDER BY barcode = @c DESC LIMIT 1')
+        .get({ c: String(barcode || '').trim() });
   if (!a) throw httpError(404, `Artikel ${barcode || article_id} nicht gefunden`);
   return a;
 }
 
 function assertRentable(a) {
+  // Artikelstatus (Zustand) und Service-Sperre aus dem Artikel-Fenster
+  if (a.service_lock) throw httpError(409, `Artikel ${a.barcode} hat eine Service-Sperre`);
+  if (['Defekt', 'Gestohlen', 'Abgängig'].includes(a.item_state)) throw httpError(409, `Artikel ${a.barcode} ist nicht verleihbar (${a.item_state})`);
+  // Mehrfachverleih: Artikel darf gleichzeitig in mehreren Verleihen stehen
+  if (a.status === 'rented' && a.multi_rent) return;
   if (a.status === 'rented') throw httpError(409, `Artikel ${a.barcode} ist bereits verliehen`);
   if (['retired', 'sold', 'defect'].includes(a.status)) throw httpError(409, `Artikel ${a.barcode} ist nicht verfügbar (${a.status})`);
 }
@@ -358,7 +365,9 @@ function returnItem(item, rental, user, { damage_note, damage_fee, to_service, w
   db.prepare('UPDATE rental_items SET returned_at = ?, returned_by = ?, damage_note = ?, damage_fee = ? WHERE id = ?').run(
     now, user.id, damage_note || null, round2(Number(damage_fee) || 0), item.id
   );
-  const status = to_service || damage_note ? 'service' : 'available';
+  let status = to_service || damage_note ? 'service' : 'available';
+  // Mehrfachverleih: solange der Artikel noch in einem anderen Verleih offen ist, bleibt er „verliehen“
+  if (status === 'available' && db.prepare('SELECT 1 FROM rental_items WHERE article_id = ? AND returned_at IS NULL AND id != ?').get(item.article_id, item.id)) status = 'rented';
   db.prepare(
     'UPDATE articles SET status = ?, rental_count = rental_count + 1, rental_days = rental_days + ?, revenue = revenue + ? WHERE id = ?'
   ).run(status, rentalDays(rental.start_at, now), item.price, item.article_id);
@@ -368,6 +377,7 @@ function returnItem(item, rental, user, { damage_note, damage_fee, to_service, w
        VALUES (?,?,?,?, 'internal', ?, ?)`
     ).run(nextNumber('service', 'S'), item.article_id, user.branch_id, user.id, `${item.brand || ''} ${item.model || ''} (${item.barcode})`.trim(), damage_note || 'Nach Rückgabe prüfen');
   }
+  applyGroupAutomation(item.article_id);
   if (late) db.prepare('UPDATE rentals SET late_fee = late_fee + ? WHERE id = ?').run(late, rental.id);
   return late;
 }
@@ -379,9 +389,10 @@ r.post('/return', (req, res) => {
     .prepare(
       `SELECT ri.*, a.barcode, a.brand, a.model FROM rental_items ri JOIN articles a ON a.id = ri.article_id
        JOIN rentals r ON r.id = ri.rental_id
-       WHERE a.barcode = ? AND ri.returned_at IS NULL AND r.status IN ${OPEN}`
+       WHERE (a.barcode = @c OR a.barcode2 = @c) AND ri.returned_at IS NULL AND r.status IN ${OPEN}
+       ORDER BY a.barcode = @c DESC, ri.issued_at LIMIT 1`
     )
-    .get(code);
+    .get({ c: code });
   if (!item) throw httpError(404, `Kein offener Verleih für Artikel ${code}`);
   const rental = db.prepare('SELECT * FROM rentals WHERE id = ?').get(item.rental_id);
   let late = 0;

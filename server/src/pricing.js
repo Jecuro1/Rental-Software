@@ -56,3 +56,59 @@ export function recalcRental(rentalId) {
     rentalId
   );
 }
+
+/** Preis nach Prozent-Rabatt einer Preisliste (z. B. Hausgast 20 %) */
+export const groupPrice = (base, percent) => round2(base * (1 - (Number(percent) || 0) / 100));
+
+/**
+ * Passende Preisliste (Rabatt) einer Verleihgruppe: entweder ausdrücklich gewählt (rateListId) oder automatisch nach Alter.
+ * Gilt nur, wenn die Liste der Gruppe zugeordnet, aktiv und am Datum gültig ist und die Gruppe keine Rabattsperre hat.
+ * Bei mehreren passenden Listen gilt der höchste Rabatt.
+ */
+export function rateFor(categoryId, { rateListId, age, date = new Date() } = {}) {
+  const cat = db.prepare('SELECT no_discount FROM categories WHERE id = ?').get(categoryId);
+  if (!cat || cat.no_discount) return null;
+  const d = localDate(new Date(date));
+  const lists = db
+    .prepare(
+      `SELECT l.* FROM rate_lists l JOIN category_rate_lists x ON x.rate_list_id = l.id
+       WHERE x.category_id = ? AND l.active = 1
+         AND (l.date_from IS NULL OR l.date_from <= ?) AND (l.date_to IS NULL OR l.date_to >= ?)
+       ORDER BY l.percent DESC`
+    )
+    .all(categoryId, d, d);
+  const fitsAge = (l) => age != null && age !== '' && (l.age_from != null || l.age_to != null) &&
+    (l.age_from == null || Number(age) >= l.age_from) && (l.age_to == null || Number(age) <= l.age_to);
+  if (rateListId != null && rateListId !== '') return lists.find((l) => l.id === Number(rateListId)) || null;
+  return lists.find(fitsAge) || null;
+}
+
+/**
+ * Automatik der Verleihgruppe nach einer Rückgabe:
+ * - Service-Sperre, sobald seit dem letzten Service X Verleihe zusammengekommen sind
+ * - Herabstufung in eine andere Gruppe nach X Verleihtagen insgesamt
+ */
+export function applyGroupAutomation(articleId) {
+  const a = db
+    .prepare(
+      `SELECT a.id, a.rental_days, a.last_service_at, c.service_after_rentals, c.downgrade_after_days, c.downgrade_to_id
+       FROM articles a JOIN categories c ON c.id = a.category_id WHERE a.id = ?`
+    )
+    .get(articleId);
+  if (!a) return {};
+  const out = {};
+  if (a.service_after_rentals > 0) {
+    const n = db
+      .prepare('SELECT COUNT(*) n FROM rental_items WHERE article_id = ? AND returned_at IS NOT NULL AND returned_at > ?')
+      .get(a.id, a.last_service_at || '').n;
+    if (n >= a.service_after_rentals) {
+      db.prepare('UPDATE articles SET service_lock = 1 WHERE id = ?').run(a.id);
+      out.service_lock = true;
+    }
+  }
+  if (a.downgrade_after_days > 0 && a.downgrade_to_id && a.rental_days >= a.downgrade_after_days) {
+    db.prepare('UPDATE articles SET category_id = ? WHERE id = ?').run(a.downgrade_to_id, a.id);
+    out.downgraded_to = a.downgrade_to_id;
+  }
+  return out;
+}
