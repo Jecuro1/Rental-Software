@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { setLeaveGuard } from '../lib/leaveGuard.js';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Save, Plus, Download, Copy, DatabaseBackup, ArrowUp, ArrowDown, Volume2, RotateCcw, Wrench, Check, Minus } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
@@ -68,10 +68,13 @@ export default function SettingsPage() {
     setDirty(false);
     setTab(k);
   };
-  // ?bereich=<Schlüssel> (Menü „System“, „Artikel & Lager › Kategorien“): Bereich öffnen – ohne Rolle der erste erlaubte
+  // ?bereich=<Schlüssel> (Menü „System“, „Artikel & Lager › Stammdaten“): Bereich öffnen – ohne Rolle der erste erlaubte
   const want = params.get('bereich');
+  const nav = useNavigate();
   useEffect(() => {
     if (!want) return;
+    // Verleihgruppen (früher „Kategorien“) liegen in den Verleih-Stammdaten
+    if (want === 'categories') return void nav('/stammdaten?reiter=gruppen', { replace: true });
     setParams({}, { replace: true });
     go(keys.includes(want) ? want : keys[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps

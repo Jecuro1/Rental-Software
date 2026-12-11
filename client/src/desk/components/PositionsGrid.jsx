@@ -15,6 +15,8 @@ import { shortDay, toDate } from '../../lib/when.js';
 import { dinOf, oddOf, readPrice, moveItem, personInitials, rowFlags } from '../../lib/rental/model.js';
 import { Popover, useToast } from '../../components/ui.jsx';
 import CatIcon from '../../components/CatIcon.jsx';
+import { Thumb } from '../../components/ImageBox.jsx';
+import { articleImage } from '../../lib/images.js';
 import { firstName } from './FormBand.jsx';
 import { HeadRow, OldRow, StCell, pcOf, gridCols, headCells, cellsOf, Two, money, oldShares } from './ContractRows.jsx';
 import { spread } from '../../lib/rental/money.js';
@@ -403,7 +405,7 @@ function Row({ r, d, cols, m, plName, userName, periodBad, sel, target, start, e
   const cells = {
     per,
     nr: [it.barcode, 'dk-code'],
-    art: [<><CatIcon name={it.category_name} size={16} /><Two top={<b className="dk-ell">{model || it.category_name}</b>} sub={[size, model ? it.category_name : ''].filter(Boolean).join(' · ')} /></>, 'dk-bez',
+    art: [<>{articleImage(it) ? <Thumb name={articleImage(it)} size={26} /> : <CatIcon name={it.category_name} size={16} />}<Two top={<b className="dk-ell">{model || it.category_name}</b>} sub={[size, model ? it.category_name : ''].filter(Boolean).join(' · ')} /></>, 'dk-bez',
       { title: [model || it.category_name, size, it.category_name].filter(Boolean).join(' · ') }],
     z: [z === '–' || z === 'prüfen' || z === 'fehlt' ? z : <span className="dk-zpill">{z}</span>, z === 'prüfen' || z === 'fehlt' ? 'dk-warn' : z === '–' ? 'dk-mut' : '', { title: it.needs_din ? 'Z-Wert der Person' : 'kein Z-Wert nötig' }],
     zeit,

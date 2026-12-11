@@ -12,6 +12,8 @@ import { Button, Field, Input, Select, Modal, StatusBadge, ScanInput, Barcode, T
 import { DateField, listStamp, DATE_HINT } from '../components/ListKit.jsx';
 import CatIcon, { CatSquare } from '../components/CatIcon.jsx';
 import { openPrint } from './RentalDetail.jsx';
+import ImageBox, { Thumb } from '../components/ImageBox.jsx';
+import { articleImage } from '../lib/images.js';
 
 const ART_STATUS = Object.entries(STATUS).filter(([k]) => ['available', 'rented', 'service', 'defect', 'retired', 'sold'].includes(k)).map(([k, [l]]) => [k, l]);
 const isActive = (a) => !['retired', 'sold'].includes(a.status);
@@ -26,6 +28,7 @@ const FILTERS = [
 ];
 /** Spalten der Artikelliste: per Zahnrad ein/aus und ordnen, pro Benutzer gemerkt (localStorage) */
 const COLS = {
+  bild: { label: 'Bild', text: () => '', sort: (a) => (articleImage(a) ? 0 : 1), cell: (a) => <Thumb name={articleImage(a)} />, cls: 'cl-img' },
   code: { label: 'Code', text: (a) => a.barcode, cell: (a) => <><b className="c2-main mono">{a.barcode}</b>{a.barcode2 && <span className="c2-sub">{a.barcode2}</span>}</>, cls: 'nowrap' },
   art: { label: 'Artikel', text: (a) => artName(a), cell: (a) => <div className="who"><CatSquare name={a.category_name} color={a.category_color} big /><div className="who-t"><b className="c2-main">{artName(a)}</b><span className="c2-sub">{[a.season, a.location].filter(Boolean).join(' · ')}</span></div></div>, cls: 'cl-flex' },
   gruppe: { label: 'Verleihgruppe', text: (a) => a.category_name, cell: (a) => a.category_name },
@@ -47,11 +50,11 @@ const COLS = {
   anmerkung: { label: 'Anmerkung', text: (a) => a.notes || '', cell: (a) => a.notes || '–' }
 };
 const DEFAULT_ORDER = Object.keys(COLS);
-const DEFAULT_HIDDEN = ['serie', 'hersteller', 'saison', 'ort', 'ek', 'vk', 'service', 'mehrfach', 'anmerkung'];
+const DEFAULT_HIDDEN = ['bild', 'serie', 'hersteller', 'saison', 'ort', 'ek', 'vk', 'service', 'mehrfach', 'anmerkung'];
 function loadCols(key) {
   try {
     const v = JSON.parse(localStorage.getItem(key) || 'null');
-    if (v?.order) return { order: [...v.order.filter((id) => COLS[id]), ...DEFAULT_ORDER.filter((id) => !v.order.includes(id))], hidden: (v.hidden || []).filter((id) => COLS[id]) };
+    if (v?.order) return { order: [...v.order.filter((id) => COLS[id]), ...DEFAULT_ORDER.filter((id) => !v.order.includes(id))], hidden: [...(v.hidden || []).filter((id) => COLS[id]), ...DEFAULT_HIDDEN.filter((id) => !v.order.includes(id))] };
   } catch { /* unlesbar → Standard */ }
   return { order: DEFAULT_ORDER, hidden: DEFAULT_HIDDEN };
 }
@@ -374,6 +377,7 @@ function ArticleModal({ value, cats, onClose }) {
   const [tab, setTab] = useState('data');
   const [badDate, setBadDate] = useState(false); // Kaufdatum unlesbar → Speichern gesperrt
   const [saleCode, setSaleCode] = useState('');
+  const [newImg, setNewImg] = useState(null); // Bild für einen neuen Artikel – wird nach dem Anlegen hochgeladen
   const open = !!value;
   const { data: models } = useApi(open ? '/models' : null, null, ['masterdata']);
   const { data: bindings } = useApi(open ? '/bindings' : null, null, ['masterdata']);
@@ -383,6 +387,7 @@ function ArticleModal({ value, cats, onClose }) {
     setTab('data');
     setBadDate(false);
     setSaleCode(value?.product_barcode || '');
+    setNewImg(null);
   }, [value]);
   if (!a) return null;
   const ro = !can('manager');
@@ -442,6 +447,8 @@ function ArticleModal({ value, cats, onClose }) {
     const body = a.id ? Object.fromEntries(Object.entries(a).filter(([k, v]) => !same(k, v))) : { ...a };
     // Preise mit Komma („249,90“) als Zahl
     for (const k of ['purchase_price', 'sale_price']) if (!a.id || k in body) body[k] = numOrEmpty(a[k]);
+    delete body.image;
+    delete body.model_image;
     if (a.id && !Object.keys(body).length) return onClose(); // nichts geändert
     setBusy(true);
     try {
@@ -450,7 +457,10 @@ function ArticleModal({ value, cats, onClose }) {
         throw new Error('Artikel wurde inzwischen verliehen – Status folgt der Rückgabe');
       }
       if (a.id) await api.put(`/articles/${a.id}`, body);
-      else await api.post('/articles', body);
+      else {
+        const { id } = await api.post('/articles', body);
+        if (newImg) await api.put(`/articles/${id}/image`, { data: newImg });
+      }
       toast('Artikel gespeichert');
       onClose();
     } catch (e) {
@@ -459,6 +469,28 @@ function ArticleModal({ value, cats, onClose }) {
       setBusy(false);
     }
   };
+
+  /** Bild: bestehender Artikel sofort speichern, neuer Artikel nach dem Anlegen */
+  const modelImage = (models || []).find((m) => m.id == a.model_id)?.image ?? (a.model_id == value?.model_id ? a.model_image : null);
+  const uploadImage = async (data) => {
+    if (!a.id) return setNewImg(data);
+    const { image } = await api.put(`/articles/${a.id}/image`, { data });
+    setA((x) => ({ ...x, image }));
+    toast('Bild gespeichert');
+  };
+  const removeImage = async () => {
+    if (!a.id) return setNewImg(null);
+    try {
+      await api.del(`/articles/${a.id}/image`);
+      setA((x) => ({ ...x, image: null }));
+      toast('Bild entfernt');
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const imageBox = (
+    <ImageBox image={a.image} pending={newImg} fallback={modelImage} disabled={ro} onUpload={uploadImage} onRemove={removeImage} label="Artikelbild" />
+  );
 
   const stats = a.id && [
     plural(a.rental_count || 0, 'Verleih', 'Verleihe'),
@@ -485,12 +517,13 @@ function ArticleModal({ value, cats, onClose }) {
         </>
       }
     >
-      {a.id && (
-        <div className="art-head">
-          <Tabs tabs={[['data', 'Stammdaten'], ['history', 'Verleih-Historie', a.history?.length], ['service', 'Werkstatt', a.services?.length], ['log', 'Verlauf', a.changes?.length]]} value={tab} onChange={setTab} />
-          <Barcode value={a.barcode} height={34} />
+      <div className={`art-head${a.id ? '' : ' new'}`}>
+        {a.id && <Tabs tabs={[['data', 'Stammdaten'], ['history', 'Verleih-Historie', a.history?.length], ['service', 'Werkstatt', a.services?.length], ['log', 'Verlauf', a.changes?.length]]} value={tab} onChange={setTab} />}
+        <div className="art-media">
+          {a.id && <Barcode value={a.barcode} height={34} />}
+          {imageBox}
         </div>
-      )}
+      </div>
       {tab === 'data' && (
         <form className="art-form" onSubmit={(e) => { e.preventDefault(); if (!ro) save(); }}>
           <button type="submit" hidden />
@@ -538,13 +571,13 @@ function ArticleModal({ value, cats, onClose }) {
           <div className="form-grid g4">
             <Field label="Einkaufspreis"><MoneyInput value={numText(a.purchase_price ?? '')} disabled={ro} ariaLabel="Einkaufspreis" onChange={(v) => setA({ ...a, purchase_price: v })} /></Field>
             <Field label="Verkaufspreis" hint={binding?.sale_price ? `inkl. Bindung ${fmtMoney(binding.sale_price)}` : undefined}><MoneyInput value={numText(a.sale_price ?? '')} disabled={ro} ariaLabel="Verkaufspreis" onChange={(v) => setA({ ...a, sale_price: v })} /></Field>
-            <Field label="Verkaufsartikel" hint={a.product_name ? `verknüpft: ${a.product_name}` : 'Barcode aus der Warenwirtschaft'}>
-              <Input value={saleCode} disabled={ro} aria-label="Verkaufsartikel" onChange={(e) => setSaleCode(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); takeSale(); } }} />
+            <Field label="Verkaufsartikel" span={2} hint={a.product_name ? `verknüpft: ${a.product_name}` : 'Barcode aus der Warenwirtschaft'}>
+              <div className="art-take">
+                <Input value={saleCode} disabled={ro} aria-label="Verkaufsartikel" onChange={(e) => setSaleCode(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); takeSale(); } }} />
+                {!ro && <Button variant="quiet" onClick={(e) => { e.preventDefault(); takeSale(); }}>Daten aus Warenwirtschaft übernehmen</Button>}
+              </div>
             </Field>
-            <div className="field art-take">
-              {!ro && <Button variant="quiet" onClick={takeSale}>Daten aus Warenwirtschaft übernehmen</Button>}
-            </div>
           </div>
 
           <div className="form-grid g4">

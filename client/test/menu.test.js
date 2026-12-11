@@ -190,7 +190,12 @@ test('Texte, die vom Zustand abhängen', () => {
 
 test('Hinweis-Wege kommen aus dem Modell (menuPath)', () => {
   assert.equal(menuPath('texte'), 'System › Texte auf Ausdrucken');
-  assert.equal(menuPath('kategorien'), 'Artikel & Lager › Kategorien');
+  assert.equal(menuPath('verleihStammdaten'), 'Artikel & Lager › Verleih-Stammdaten');
+  // „Kategorien“ gibt es nicht mehr doppelt – die Verleihgruppen liegen in den Verleih-Stammdaten
+  assert.equal(menuPath('kategorien'), '');
+  const all = MENUS.flatMap((m) => m.groups.flatMap((g) => g.items));
+  assert.ok(!all.some((it) => textOf(it.label) === 'Kategorien' || /bereich=categories/.test(it.to || '')));
+  assert.ok(!settingsSections().flatMap((g) => g.items).some((it) => it.key === 'categories'));
   assert.equal(menuPath('leistungen'), 'Artikel & Lager › Leistungen');
   assert.equal(menuPath('konto'), 'System › Mein Konto');
   assert.equal(menuPath('gibtsnicht'), '');

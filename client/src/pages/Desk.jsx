@@ -2035,7 +2035,7 @@ export default function Desk() {
     'Ohne Barcode': { on: true, fn: () => openPicker(''), kbd: 'F11' },
     Stöcke: poleCats.length
       ? { on: true, fn: () => (poleCats.length === 1 ? openPicker(poleCats[0].id) : menu === 'poles' ? closeMenu() : setMenu('poles')), sub: pole ? `Länge ≈ ${pole} cm` : undefined, title: `– ${poleCats.map((c) => c.name).join(', ')} ohne Barcode${pole ? ` · Länge ≈ ${pole} cm` : ''}`, expanded: poleCats.length > 1 ? menu === 'poles' : undefined }
-      : { on: false, reason: `Keine Kategorie ‚Stöcke‘ angelegt (${menuPath('kategorien')})`, hide: true }, // Einrichtung, kein kurzfristiger Zustand
+      : { on: false, reason: `Keine Kategorie ‚Stöcke‘ angelegt (${menuPath('verleihStammdaten')})`, hide: true }, // Einrichtung, kein kurzfristiger Zustand
     'Person hinzufügen': customer || newOk ? { on: true, fn: addPerson, kbd: 'F10' } : { on: false, reason: 'Zuerst einen Kunden laden' },
     Tauschen: tauschen,
     Verlängern: verlaengern,

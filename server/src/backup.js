@@ -10,9 +10,30 @@ export async function runBackup(tag = 'auto') {
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const file = path.join(config.backupDir, `alpinrent-${stamp}-${tag}.db`);
   await db.backup(file);
+  backupImages();
   prune();
   console.log(`[backup] ${file}`);
   return file;
+}
+
+/**
+ * Artikel- und Modellbilder liegen als Dateien neben der Datenbank (Ordner „bilder“) – die Sicherung spiegelt sie nach
+ * <Sicherungsordner>/bilder. Dateinamen sind eindeutig (neues Bild = neuer Name), daher genügt es, fehlende zu kopieren;
+ * so passen die Bilder zu jeder aufbewahrten Datenbank-Sicherung.
+ */
+export function backupImages() {
+  if (!fs.existsSync(config.imageDir)) return 0;
+  const target = path.join(config.backupDir, 'bilder');
+  fs.mkdirSync(target, { recursive: true });
+  let n = 0;
+  for (const f of fs.readdirSync(config.imageDir)) {
+    const dst = path.join(target, f);
+    if (!fs.existsSync(dst)) {
+      fs.copyFileSync(path.join(config.imageDir, f), dst);
+      n++;
+    }
+  }
+  return n;
 }
 
 export function listBackups() {

@@ -18,6 +18,7 @@ export const config = {
   host: process.env.HOST || '0.0.0.0',
   dataDir,
   dbFile: path.join(dataDir, 'alpinrent.db'),
+  imageDir: path.join(dataDir, 'bilder'),
   backupDir: path.resolve(process.env.ALPINRENT_BACKUPS || path.join(dataDir, 'backups')),
   backupKeep: Number(process.env.ALPINRENT_BACKUP_KEEP || 30),
   publicDir: path.resolve(root, 'public'),

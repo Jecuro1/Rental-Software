@@ -410,7 +410,12 @@ const migrations = [
     ALTER TABLE products ADD COLUMN purchase_price REAL;
     `);
     seedMasterData();
-  }
+  },
+  // 3 – Bilder an Artikel und Modell (Datei im Datenverzeichnis „bilder“, hier nur der Dateiname)
+  `
+  ALTER TABLE articles ADD COLUMN image TEXT;
+  ALTER TABLE models ADD COLUMN image TEXT;
+  `
 ];
 
 const P = (key, label, required = false) => ({ key, label, required });

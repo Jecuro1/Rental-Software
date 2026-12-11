@@ -6,6 +6,7 @@ import { useApi, useDebounced } from '../lib/hooks.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtMoney, numText, parseNum } from '../lib/format.js';
 import { Button, Field, Input, Select, Modal, Badge, SearchBox, FilterChips, Tabs, EmptyState, useToast, Spinner } from '../components/ui.jsx';
+import ImageBox from '../components/ImageBox.jsx';
 
 /**
  * Verleih-Stammdaten (Artikel & Lager › Verleih-Stammdaten, Route /stammdaten?reiter=…):
@@ -325,8 +326,25 @@ function ModelsTab({ ro, newReq }) {
   ], [types, data]);
   const { rows, head } = useListFilter(data, MO_FIELDS, extra);
   const { save, busy } = useSaver('/models', () => { setEdit(null); reload(); });
+  const toast = useToast();
   if (!data) return <Spinner />;
   const set = (patch) => setEdit({ ...edit, ...patch });
+  /** Modellbild sofort speichern – Artikel ohne eigenes Bild zeigen es */
+  const uploadImage = async (img) => {
+    const { image } = await api.put(`/models/${edit.id}/image`, { data: img });
+    setEdit((x) => ({ ...x, image }));
+    toast('Bild gespeichert');
+    reload();
+  };
+  const removeImage = async () => {
+    try {
+      await api.del(`/models/${edit.id}/image`);
+      setEdit((x) => ({ ...x, image: null }));
+      reload();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
   const f = (k) => ({ value: edit[k] ?? '', disabled: ro, onChange: (e) => set({ [k]: e.target.value }) });
   let lastType = null;
   return (
@@ -364,6 +382,12 @@ function ModelsTab({ ro, newReq }) {
             <Field label="Verkaufspreis"><Input inputMode="decimal" {...f('sale_price')} placeholder="0,00" /></Field>
             <div className="field set-checks"><Check label="Aktiv" checked={edit.active} disabled={ro} onChange={(v) => set({ active: v })} /></div>
             {edit.id && <p className="muted span3">In Verwendung: {edit.articles || 0} Artikel</p>}
+            <div className="field span3 md-image">
+              <span className="field-label">Bild</span>
+              {edit.id
+                ? <div className="md-image-row"><ImageBox image={edit.image} disabled={ro} onUpload={uploadImage} onRemove={removeImage} label="Modellbild" /><span className="muted">Artikel ohne eigenes Bild zeigen dieses Bild.</span></div>
+                : <span className="muted">Bild nach dem ersten Speichern hinzufügen.</span>}
+            </div>
           </div>
         )}
       </EditModal>

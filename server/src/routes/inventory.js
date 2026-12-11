@@ -237,8 +237,8 @@ r.get('/articles', (req, res) => {
   p.limit = Math.min(Number(req.query.limit) || 300, 5000);
   const rows = db
     .prepare(
-      `SELECT a.*, c.name AS category_name, c.color AS category_color, c.needs_din
-       FROM articles a JOIN categories c ON c.id = a.category_id
+      `SELECT a.*, c.name AS category_name, c.color AS category_color, c.needs_din, mo.image AS model_image
+       FROM articles a JOIN categories c ON c.id = a.category_id LEFT JOIN models mo ON mo.id = a.model_id
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY c.sort, a.brand, a.length_cm, a.size, a.barcode LIMIT @limit`
     )
@@ -259,8 +259,8 @@ r.get('/articles/export.csv', requireRole('manager'), (req, res) => {
 r.get('/articles/barcode/:code', (req, res) => {
   const a = db
     .prepare(
-      `SELECT a.*, c.name AS category_name, c.color AS category_color, c.needs_din, c.popup_text AS category_popup
-       FROM articles a JOIN categories c ON c.id = a.category_id WHERE a.barcode = @c OR a.barcode2 = @c
+      `SELECT a.*, c.name AS category_name, c.color AS category_color, c.needs_din, c.popup_text AS category_popup, mo.image AS model_image
+       FROM articles a JOIN categories c ON c.id = a.category_id LEFT JOIN models mo ON mo.id = a.model_id WHERE a.barcode = @c OR a.barcode2 = @c
        ORDER BY a.barcode = @c DESC LIMIT 1`
     )
     .get({ c: req.params.code.trim() });
@@ -280,7 +280,7 @@ r.get('/articles/:id', (req, res) => {
     .prepare(
       `SELECT a.*, c.name AS category_name, c.color AS category_color, c.device_type_id, t.name AS device_type_name,
         t.has_binding, t.properties, b.name AS binding_name, b.sale_price AS binding_sale_price,
-        b.purchase_price AS binding_purchase_price, m.name AS model_name, p.name AS product_name, p.barcode AS product_barcode
+        b.purchase_price AS binding_purchase_price, m.name AS model_name, m.image AS model_image, p.name AS product_name, p.barcode AS product_barcode
        FROM articles a JOIN categories c ON c.id = a.category_id LEFT JOIN device_types t ON t.id = c.device_type_id
        LEFT JOIN bindings b ON b.id = a.binding_id LEFT JOIN models m ON m.id = a.model_id LEFT JOIN products p ON p.id = a.product_id
        WHERE a.id = ?`

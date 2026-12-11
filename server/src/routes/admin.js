@@ -297,7 +297,7 @@ r.post('/backups', requireRole('admin'), async (req, res) => {
 r.get('/backups/:name', requireRole('admin'), (req, res) => {
   const name = path.basename(req.params.name);
   const file = path.join(config.backupDir, name);
-  if (!fs.existsSync(file)) throw httpError(404, 'Sicherung nicht gefunden');
+  if (!name.endsWith('.db') || !fs.existsSync(file)) throw httpError(404, 'Sicherung nicht gefunden');
   res.download(file);
 });
 
