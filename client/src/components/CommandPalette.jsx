@@ -103,9 +103,10 @@ export default function CommandPalette({ onClose: closeParent, ctx }) {
   const exec = async (g) => {
     if (!g) return;
     if (g.menu) {
-      // Menüeintrag: gesperrt → Grund, Suche bleibt offen; „Neuer Kunde“ → Neukunde-Dialog wie bisher hier in der Suche
+      // Menüeintrag: gesperrt → Grund, Suche bleibt offen. Sonst genau wie in der Menüleiste über das Menümodell –
+      // auch „Neuer Kunde“: run löst 'kunde.neu' aus (Theke: Neukunde im Band, Kundenliste: eigener Dialog);
+      // meldet keine Seite die Kennung, öffnet der Rückfall { cmd: 'newCustomer' } den Neukunde-Dialog der App.
       if (!g.on) return toast.info(g.reason);
-      if (g.menu.id === 'neuerKunde') return setNewCust(newCustomerFrom(''));
       onClose(true);
       return run(g.menu, ctx);
     }
@@ -137,7 +138,7 @@ export default function CommandPalette({ onClose: closeParent, ctx }) {
     }
   };
 
-  // „… als neuen Kunden anlegen“: Suche schließt, der Dialog bleibt; gespeichert → Verleih auf der Theke
+  // nur „Kunde ‚Suchtext‘ anlegen“ (g.create): Suche schließt, der Dialog bleibt; gespeichert → Verleih auf der Theke
   if (newCust) return <CustomerModal open customer={newCust} onClose={() => onClose()} onSaved={(c) => go(`/?customer=${c.id}`)} />;
 
   return (
