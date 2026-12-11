@@ -442,7 +442,7 @@ function ContactGroup({ d, cust, band, reading, onEdit, onScanCode, backToScan, 
           ) : null}
           {!hotel && !idno && !idOdd && !note && !cust.walkin ? (
             <button type="button" className="dk-cadd" onClick={() => onEdit('hotel')} title="Hotel, Ausweis-Nr. oder Hinweis eintragen">
-              <Plus size={13} aria-hidden="true" /> Hotel, Ausweis, Hinweis
+              <Plus size={13} aria-hidden="true" /><span>Hotel, Ausweis, Hinweis</span>
             </button>
           ) : null}
         </div>

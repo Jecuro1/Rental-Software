@@ -2760,6 +2760,10 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   justify-self: start; display: inline-flex; align-items: center; gap: 6px; height: var(--dk-fh); padding: 0 11px; border-radius: var(--dk-r-f);
   border: 1px dashed var(--line-2); background: transparent; color: var(--muted); font-size: var(--fs-s); font-weight: 600;
 }
+/* einzeilig: bei schmaler Spalte lieber Ellipse (voller Text im title) als ein allein stehendes „+“ */
+.dk-cadd { max-width: 100%; min-width: 0; white-space: nowrap; }
+.dk-cadd svg { flex: none; }
+.dk-cadd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dk-cadd:hover { color: var(--accent-ink); border-color: var(--accent); }
 .dk-cnote:focus-visible, .dk-cadd:focus-visible, .dk-link:focus-visible { box-shadow: 0 0 0 1.5px var(--accent), var(--ring); }
 
@@ -3625,7 +3629,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   .dk-ci { gap: 6px; }
   .dk-ci dd { font-size: 12.5px; gap: 6px; }
   .dk-cnote { padding: 5px 8px; font-size: 12.5px; }
-  .dk-cadd { padding: 0 9px; }
+  .dk-cadd { padding: 0 7px; gap: 4px; }
   .dk-tls { gap: 4px; }
   .dk-tl { height: 44px; padding: 0 2px 0 5px; border-radius: 9px; gap: 0; }
   .dk-tl-l { font-size: 12.5px; line-height: 15px; }
