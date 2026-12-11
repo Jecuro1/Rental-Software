@@ -25,7 +25,7 @@ import { getDraft, dropDraft, findDraft } from '../lib/drafts.js';
 import { setLeaveGuard, canLeave } from '../lib/leaveGuard.js';
 import { useFKeys, useSaveKey } from '../lib/fkeys.jsx';
 import { useMenuActions, useMenuRunner } from '../lib/menuActions.jsx';
-import { WERKZEUGE, KACHELN, SPALTEN, druckenFor, menuPath } from '../lib/menu.js';
+import { WERKZEUGE, KACHELN, KACHELN_LEER, SPALTEN, druckenFor, menuPath, findItem } from '../lib/menu.js';
 import { getProfile, getView, withSeps, getRecent, pushRecent, saveRecent, opt, missingRequired, nameCase, birthdayToday, secs } from '../lib/station.js';
 import { useLocalVersion } from '../lib/useLocal.js';
 import { fmtMoney, fmtTime, fmtDin, customerName, articleLabel, round2, DATE_HINT } from '../lib/format.js';
@@ -33,7 +33,7 @@ import { isoDay, toDate } from '../lib/when.js';
 import { dinOf, oddOf, poleLength, dayLabel, dirtyReasons, hasArticle, isPlaceholder, newPerson, personFromRental, applyArticle, articleTarget, moveItem, suggestPersonAfterReturn } from '../lib/rental/model.js';
 import { blockReason as blockReasonOf } from '../lib/rental/money.js';
 import { useRentalDraft, freshCustomer } from '../lib/rental/useRentalDraft.jsx';
-import { useScanRouting, useScanCapture, OVERLAY } from '../lib/rental/useScanRouting.js';
+import { useScanRouting, useScanCapture, OVERLAY, FOCUS_MS } from '../lib/rental/useScanRouting.js';
 import { beep, sound, useToast, useConfirm, Popover, Modal } from '../components/ui.jsx';
 import SignaturePad from '../components/SignaturePad.jsx';
 import { useUniSearch, newCustomerFrom, lookupBarcode, LIMITS_LOW } from '../components/UniSearch.jsx';
@@ -202,7 +202,15 @@ export default function Desk() {
   const devRef = useRef(dev);
   devRef.current = dev;
 
-  const { focusScan, backToScan } = useScanRouting({ scanRef, rowSelector: '.dk-row, .dk-sec-old' });
+  const { backToScan } = useScanRouting({ scanRef, rowSelector: '.dk-row, .dk-sec-old' });
+  // Fokus-Reihenfolge: ein gezielter Feld-Fokus (focusField) gewinnt gegen ein noch ausstehendes focusScan von vorher –
+  // z. B. „Neuer Kunde“ bei geladenem Kunden: Schließen plant focusScan, der Neukunde-Modus will den Nachnamen
+  const fieldGen = useRef(0);
+  // (sonst wie useScanRouting: nie einem offenen Dialog oder der Suche den Fokus wegnehmen)
+  const focusScan = useMemo(() => () => {
+    const g = fieldGen.current;
+    return setTimeout(() => g === fieldGen.current && !document.querySelector(OVERLAY) && scanRef.current?.focus(), FOCUS_MS);
+  }, []);
   const closeMenu = () => {
     setMenu(null);
     backToScan();
@@ -231,6 +239,7 @@ export default function Desk() {
   const [custEdit, setCustEdit] = useState(false);
   /** Fokus auf ein Bandfeld (fehlender Nachname, unlesbares Datum, Pflichtfeld); öffnet dafür das Formular der Kundenkarte */
   const focusField = (k) => {
+    fieldGen.current += 1;
     setCustEdit(true);
     setTimeout(() => {
       const el = document.querySelector(`.dk :is(input, select, textarea)[aria-label="${FIELD_LABEL[k] || k}"]`);
@@ -2293,7 +2302,17 @@ export default function Desk() {
   const toolState = (it) => (it.id === 'wz.drucken' ? { on: druckenFor(profile.role, profile.bon).some((x) => usable(printActs[x.id])) } : tools[it.label]);
   const toolItems = withSeps(view.tools.map((id) => WERKZEUGE.find((x) => x.id === id)).filter((it) => it && !gone(toolState(it))));
   const tileAll = view.tiles.map((id) => KACHELN.find((x) => x.id === id)).filter((it) => it && !tiles[it.label]?.hide);
-  const tileItems = tileAll.filter((it) => !gone(tiles[it.label]));
+  const tileRole = tileAll.filter((it) => !gone(tiles[it.label]));
+  // leere Theke: freie Plätze (gleiche Zeilenzahl wie mit Kunde) mit Menübefehlen, die ohne Kunden etwas tun (KACHELN_LEER)
+  const tileRows = Math.ceil(tileAll.length / 3);
+  const tileLeer = blank
+    ? KACHELN_LEER.filter((x) => !(x.dup && tileRole.some((t) => t.id === x.dup)) && findItem(x.ref)).slice(0, Math.max(0, tileRows * 3 - tileRole.length))
+    : [];
+  const tileItems = [...tileRole, ...tileLeer];
+  const tileActs = { ...Object.fromEntries(tileLeer.map((x) => {
+    const it = findItem(x.ref);
+    return [x.label, { on: true, fn: () => runner.run(it), kbd: it.scope === 'global' ? it.keys : undefined }];
+  })), ...tiles };
   /** Verleihschein unterschreiben (§10 B3): Druckfenster sofort öffnen (Popup-Sperre), Unterschrift speichern, dann drucken */
   const saveSignature = async (sig) => {
     const r = signFor;
@@ -2366,7 +2385,7 @@ export default function Desk() {
             }}
           />
         </div>
-        <QuickTiles list={tileItems} tiles={tiles} rows={Math.ceil(tileAll.length / 3)} more={tileAll.length > tileItems.length}>
+        <QuickTiles list={tileItems} tiles={tileActs} rows={tileRows}>
           <Popover open={menu === 'service'} onClose={closeMenu} align="right" width={420} className="dk-menu dk-tile-pop dk-svc">
             <ServicePanel />
           </Popover>
@@ -2433,6 +2452,24 @@ export default function Desk() {
         />
       )}
 
+      {/* Modusleiste (Schaden/Tausch): eigene Zeile über der Unterleiste – die Liste darüber wird kürzer, nichts wird überdeckt */}
+      {mode?.kind === 'damage' && (
+        <div className="dk-mode">
+          <DamageBar
+            damage={{ on: true, note: mode.note, fee: mode.fee }}
+            setDamage={(x) => setMode({ kind: 'damage', note: x.note, fee: x.fee })}
+            toggle={endMode}
+            onScan={(code, x) => { setMode({ kind: 'damage', note: x.note, fee: x.fee }); routeCode(code); }}
+            refocus={focusScan}
+          />
+        </div>
+      )}
+      {mode?.kind === 'swap' && (
+        <div className="dk-mode">
+          <SwapBar swap={mode} onCancel={endMode} />
+        </div>
+      )}
+
       <BottomStrip
         scan={scanBox}
         status={status}
@@ -2448,24 +2485,7 @@ export default function Desk() {
         lateSoon={lateSoon}
         depBack={depBack}
         cta={{ on: !ctaReason, reason: ctaReason, fn: openCheckout, label: 'Kassieren', amount: amount > 0.009 ? fmtMoney(amount) : amount < -0.009 ? `Guthaben ${fmtMoney(-amount)}` : '' }}
-      >
-        {mode?.kind === 'damage' && (
-          <div className="dk-mode">
-            <DamageBar
-              damage={{ on: true, note: mode.note, fee: mode.fee }}
-              setDamage={(x) => setMode({ kind: 'damage', note: x.note, fee: x.fee })}
-              toggle={endMode}
-              onScan={(code, x) => { setMode({ kind: 'damage', note: x.note, fee: x.fee }); routeCode(code); }}
-              refocus={focusScan}
-            />
-          </div>
-        )}
-        {mode?.kind === 'swap' && (
-          <div className="dk-mode">
-            <SwapBar swap={mode} onCancel={endMode} />
-          </div>
-        )}
-      </BottomStrip>
+      />
 
       <ArticlePicker
         open={!!picker}

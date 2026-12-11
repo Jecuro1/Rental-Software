@@ -14,7 +14,7 @@ export const OVERLAY_OR_POPOVER = `${OVERLAY}, .popover`;
 /** Zeile der Artikelliste (Tastatur: Entf entfernt, Enter ändert den Preis) */
 export const ROW = '.ln';
 /** Verzögerung, nach der der Fokus ins Scanfeld geht (nach Dialog-Schließen und Fokus-Rückgabe) */
-const FOCUS_MS = 60;
+export const FOCUS_MS = 60;
 
 /**
  * focusScan: Scanfeld fokussieren – aber nie einem offenen Dialog oder der Suche (Strg+K) den Fokus wegnehmen.

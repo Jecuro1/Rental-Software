@@ -690,6 +690,10 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
   const { insurance, discount, reservation, end } = s;
   const pct = settings?.insurance_percent;
   const res = reservation;
+  // S: das Feld ist zu schmal für „R-2026-000003“ – Kurzform ohne Jahr mit den unterscheidenden Endziffern („R-…000003“);
+  // die volle Nummer steht im title
+  const narrow = useMedia('(max-width: 1600px)');
+  const resNo = (no) => (narrow ? String(no || '').replace(/^([A-Za-z]+)-\d{4}-/, '$1-…') : no || '');
   return (
     <section className="dk-grp" aria-label="Verleih">
       <header className="dk-gh">
@@ -742,7 +746,7 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
           {res ? (
             <>
               <span className="dk-ro-wrap grow">
-                <input id="dk-res" className="dk-in ro" aria-label="Reservierung" value={res.reservation_no || ''} readOnly title={`${res.reservation_no} übernommen`} />
+                <input id="dk-res" className="dk-in ro" aria-label="Reservierung" value={resNo(res.reservation_no)} readOnly title={`${res.reservation_no} übernommen`} />
                 <Lock size={12} className="dk-lock" aria-hidden="true" />
               </span>
               <button type="button" className="dk-mini" onClick={() => { d.dropReservation(); backToScan(); }} aria-label="Reservierung lösen" title="Reservierung vom Verleih lösen – offene Plätze fallen weg"><span className="dk-s-hide">Lösen</span><span className="dk-s-only"><Unlink size={14} aria-hidden="true" /></span></button>
@@ -753,7 +757,7 @@ function RentalGroup({ d, idle, priceList, settings, onDays, onDiscount, onScanC
                 id="dk-res"
                 className={`dk-in grow ${resHint ? 'has-offer' : ''}`}
                 aria-label="Reservierung"
-                placeholder={resHint ? resHint.r.reservation_no : 'R-…'}
+                placeholder={resHint ? resNo(resHint.r.reservation_no) : 'R-…'}
                 autoComplete="off"
                 spellCheck={false}
                 disabled={false}

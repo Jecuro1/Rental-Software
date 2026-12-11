@@ -141,7 +141,7 @@
   --dock-ok: #7ff0ad; --dock-warn: #ffc46b; --dock-acc: #9cc7ff; --dock-bad: #ff9a9a;
   --dock-zero: rgb(255 255 255 / 62%);
   --dock-scan-bg: #ffffff; --dock-scan-tx: #15171c; --dock-scan-ph: #5f6672;
-  --dock-scan-ring: 0 0 0 4px rgb(64 156 255 / 45%), 0 8px 24px -8px rgb(0 0 0 / 50%);
+  --dock-scan-ring: 0 0 0 4px color-mix(in srgb, color-mix(in srgb, var(--accent) 65%, #fff) 50%, transparent), 0 8px 24px -8px rgb(0 0 0 / 50%);
 
   /* Schatten und Ringe */
   --shadow-sm: inset 0 0 0 1px var(--line), 0 1px 2px rgb(10 30 70 / 6%);
@@ -266,7 +266,7 @@
   --dock-ok: #4ade80; --dock-warn: #fbbf24; --dock-acc: #8ab8ff; --dock-bad: #f87171;
   --dock-zero: #9aa3b2;
   --dock-scan-bg: linear-gradient(180deg, #0a0e14, #0d1219); --dock-scan-tx: #eef2f7; --dock-scan-ph: #8891a1;
-  --dock-scan-ring: inset 0 0 0 1px var(--accent), 0 0 0 4px rgb(47 128 255 / 14%), 0 0 30px -6px rgb(47 128 255 / 60%);
+  --dock-scan-ring: inset 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent), 0 0 30px -6px color-mix(in srgb, var(--accent) 60%, transparent);
 
   --shadow-sm: inset 0 0 0 1px var(--line-2);
   --shadow: var(--rim), 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 45%), 0 12px 32px -18px rgb(0 0 0 / 90%);
@@ -294,11 +294,11 @@
     --gap: 8px; --pad-x: 12px; --pad-t: 6px; --pad-b: 8px;
     --hdr-h: 36px; --bar-h: 42px; --ctl-h: 34px; --ctl-h-s: 28px; --ico: 16px; --th-h: 32px;
     --r-xl: 19px; --r-lg: 15px; --r: 10px; --r-sm: 8px; --r-menu: 14px; --r-dlg: 24px;
-    --dock-scan-ring: 0 0 0 3px rgb(64 156 255 / 45%), 0 8px 24px -8px rgb(0 0 0 / 50%);
+    --dock-scan-ring: 0 0 0 3px color-mix(in srgb, color-mix(in srgb, var(--accent) 65%, #fff) 50%, transparent), 0 8px 24px -8px rgb(0 0 0 / 50%);
   }
   [data-theme='dark'] {
     --r-xl: 12px; --r-lg: 10px; --r: 8px; --r-sm: 6px; --r-menu: 10px; --r-dlg: 16px;
-    --dock-scan-ring: inset 0 0 0 1px var(--accent), 0 0 0 4px rgb(47 128 255 / 14%), 0 0 30px -6px rgb(47 128 255 / 60%);
+    --dock-scan-ring: inset 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent), 0 0 30px -6px color-mix(in srgb, var(--accent) 60%, transparent);
   }
 }
 
@@ -894,7 +894,8 @@ input[type='radio'] { accent-color: var(--accent); }
   border-radius: 14px; background: var(--field); box-shadow: var(--field-edge); color: var(--muted); transition: background var(--ease), box-shadow var(--ease), color var(--ease);
 }
 .scan:focus-within { background: var(--field-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); color: var(--accent); }
-[data-theme='dark'] .scan:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 4px rgb(47 128 255 / 14%), 0 0 30px -6px rgb(47 128 255 / 60%); color: var(--accent-ink); }
+/* Leuchtring vom Akzent abgeleitet (html[data-accent]) – eine Definition: --dock-scan-ring */
+[data-theme='dark'] .scan:focus-within { box-shadow: var(--dock-scan-ring); color: var(--accent-ink); }
 .scan input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font-size: var(--fs-t); color: var(--text); }
 .scan input::placeholder { color: var(--placeholder); }
 .scan svg { flex: none; }
@@ -2384,12 +2385,12 @@ body:has(.dk) .toasts { bottom: calc(100px + 14px + 16px); }
 
 /* ---------------- 1 Werkzeugleiste (DESIGN-B §3.2) ---------------- */
 .dk-tb {
-  display: flex; align-items: center; gap: 2px; height: var(--dk-tbh); min-width: 0;
+  display: flex; align-items: center; gap: 1px; height: var(--dk-tbh); min-width: 0;
   padding: 0 8px; border-radius: var(--r-lg);
 }
 [data-theme='dark'] .dk-tb { background: #0e1217; }
 .dk-tool {
-  display: inline-flex; align-items: center; gap: 7px; height: var(--dk-btn); padding: 0 7px; flex: none;
+  display: inline-flex; align-items: center; gap: 6px; height: var(--dk-btn); padding: 0 6px; flex: none;
   border-radius: var(--r); background: transparent;
   font-size: var(--fs); font-weight: 600; color: var(--text); white-space: nowrap;
   transition: box-shadow var(--ease), background var(--ease), color var(--ease);
@@ -2581,7 +2582,8 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-prot { flex: none; }
 
 /* Kaution Betrag: Knopf „Vorschlag € X“ rechts im leeren Feld (SPEC §1.5) – das Feld bleibt leer, sein € bleibt sichtbar */
-.dk-dep-amt { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+/* Betrag nie unter „€ 0,00“ (Kritik: „€ 0,0(“) – wird es eng, gibt die Auswahl „Art“ Platz ab */
+.dk-dep-amt, .dk-fx > .dk-dep-amt.grow { position: relative; display: flex; flex: 1 1 0; min-width: 76px; }
 .dk-dep-amt > .dk-money { flex: 1 1 0; }
 .dk-sugg {
   position: absolute; right: 3px; top: 3px; bottom: 3px; z-index: 2; display: inline-flex; align-items: center; justify-content: flex-end;
@@ -2875,7 +2877,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 [data-theme='dark'] .dk-tile:hover { background: #212833; }
 .dk-tile-ico {
   --fam: var(--fam-neutral);
-  position: relative; flex: none; display: grid; place-items: center; width: 31px; height: 31px; border-radius: 50%;
+  flex: none; display: grid; place-items: center; width: 31px; height: 31px; border-radius: 50%;
   background: var(--fam); color: #fff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 2px 6px -2px color-mix(in srgb, var(--fam) 70%, transparent);
 }
@@ -2911,17 +2913,14 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-sign-terms { max-height: 120px; overflow-y: auto; margin: 0 0 10px; }
 .dk-tile-sub em.warn { color: var(--warn); }
 .dk-tile-sub em.danger { color: var(--danger); }
-.dk-badges { position: absolute; top: -8px; right: -6px; display: flex; gap: 2px; }
+/* Zähler (Reservierungen, Rückgaben): hell und dunkel, L und S gleich an der oberen rechten Ecke der Kachel (Bezug = .dk-tile),
+   nie über dem Symbol; ein Ring in der Kartenfarbe trennt ihn sauber von der Kachelkante */
+.dk-badges { position: absolute; top: -6px; right: -6px; display: flex; gap: 2px; pointer-events: none; }
 .dk-badge {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; display: inline-grid; place-items: center;
   background: var(--accent-fill); color: #fff; font-size: var(--dk-fs-min); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 2px #fff;
 }
-[data-theme='dark'] .dk-badge { box-shadow: 0 0 0 2px #1a2029; }
-/* Dunkel steht das Symbol ohne Kreis: der Zähler sitzt dann an der oberen rechten Ecke der Kachel statt auf dem Strich-
-   symbol (Bezug = .dk-tile); gilt für L und S gleich, die Attribut-Regel schlägt die S-Angabe der Dichte */
-[data-theme='dark'] .dk-tile-ico { position: static; }
-[data-theme='dark'] .dk-badges { top: -6px; right: -4px; }
 [data-theme='dark'] .dk-badge { box-shadow: 0 0 0 2px var(--surface, #0f141a); }
 .dk-badge[data-tone='warn'] { background: var(--warn-fill); }
 .dk-badge[data-tone='danger'] { background: var(--danger-fill); }
@@ -2936,11 +2935,6 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 [data-theme='dark'] .dk-tile[aria-disabled='true'] .dk-tile-ico { background: none; color: var(--faint); }
 .dk-tile[aria-disabled='true'] .dk-tile-l { color: var(--muted); font-weight: 550; }
 .dk-tile[aria-disabled='true'] .dk-tile-sub { color: var(--faint); }
-/* leere Theke: die gesperrten Kacheln entfallen; in der letzten freien Zeile ein leiser Hinweis */
-.dk-tiles-more {
-  grid-column: 1 / -1; align-self: center; justify-self: center; margin: 0; padding: 0 8px;
-  font-size: var(--fs-s); font-weight: 500; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
-}
 
 /* ---------------- 3 Positionsraster ---------------- */
 .dk-gridcard {
@@ -3050,7 +3044,7 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-two-b .dk-over-n { padding: 0 4px; line-height: 1.35; }
 .dk-strong { font-weight: 700; color: var(--text); }
 /* Sprung zu den überfälligen Zeilen im klebenden Verleihkopf */
-.dk-over-jump { min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.dk-over-jump { flex: none; white-space: nowrap; cursor: pointer; }
 .dk-over-jump:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .dk-mut { color: var(--muted); }
 .dk-warn { color: var(--warn); font-weight: 600; }
@@ -3193,11 +3187,13 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-strip.warn { background: var(--warn-soft); color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); font-weight: 600; }
 .dk-strip.muted { background: var(--surface-2); color: var(--muted); }
 .dk-strip-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Modusleiste (Schaden/Tausch) dockt oben an der Unterleiste an */
+/* Modusleiste (Schaden/Tausch): eigene Zeile im Raster der Theke direkt über der Unterleiste (implizite Zeile, auto) –
+   die Karte darüber schrumpft, nichts wird überdeckt; deckende Fläche in hell und dunkel */
 .dk-bar { position: relative; }
-.dk-mode { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px); z-index: 6; }
-.dk-mode .dmg-bar { margin: 0; max-width: none; box-shadow: var(--shadow); }
+.dk-mode { min-width: 0; }
+.dk-mode .dmg-bar { margin: 0; max-width: none; padding-top: 7px; padding-bottom: 7px; background: color-mix(in srgb, var(--surface) 86%, var(--warn)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent); }
 [data-theme='dark'] .dk-mode .dmg-bar { background: color-mix(in srgb, var(--surface) 80%, var(--warn)); }
+.dk-mode .swap-bar { background: color-mix(in srgb, var(--surface) 88%, var(--accent)); box-shadow: inset 0 0 0 1.5px var(--accent-soft); }
 .dk-l-long { display: none; }
 .dk-s-only { display: none; }
 /* Rückfragen/Dialoge des Schirms */
@@ -3656,7 +3652,6 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
   [data-theme='dark'] .dk-tile-ico svg { width: 17px; height: 17px; }
   .dk-tile-l { font-size: 12px; letter-spacing: 0; }
   .dk-tile-sub { display: none; }
-  .dk-badges { top: -6px; right: -5px; }
   .dk-badge { min-width: 18px; height: 18px; padding: 0 4px; font-size: var(--dk-fs-min); }
   /* Raster S */
   .dk-gbar { height: 36px; padding: 0 12px 0 16px; gap: 10px; }
@@ -3770,7 +3765,12 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
      der Vorschlag steht (der Knopf zeigt den Betrag ganz, „€“ steht in title und aria-label) – nie „€+280,00“. Links bleibt
      ein schmaler Streifen des Feldes frei: Klick dorthin (oder Tab aus „Kaution Art“) für einen eigenen Betrag */
   .dk-sugg { right: 2px; top: 2px; bottom: 2px; max-width: calc(100% - 10px); padding: 0 4px; }
-  .dk-in.w-dep { flex-basis: 78px; width: 78px; padding-left: 6px; }
+  /* Kaution S: „wählen“ ungekürzt (schmaler Pfeil wie beim Staat) und daneben der Betrag ab „€ 100,00“ ohne Abschneiden */
+  .dk-in.w-dep { flex: 0 0 64px; width: 64px; padding: 0 13px 0 5px; background-size: 10px; background-position: right 3px center; }
+  select.dk-in.w-dep.is-changed { background-size: auto, 10px; background-position: 0 0, right 3px center; }
+  .dk-fx > .dk-dep-amt.grow { min-width: 60px; }
+  .dk .dk-dep-amt .dk-money .input { padding-left: 15px; padding-right: 4px; }
+  .dk .dk-dep-amt .dk-money > i { left: 5px; }
   /* Auswahlfelder: schmaler Pfeil, damit „AT“, „Ausweis“ und Stufen ungekürzt bleiben */
   select.dk-in { padding-right: 17px; background-position: right 5px center; }
   select.dk-in.is-changed { background-position: 0 0, right 5px center; }

@@ -103,9 +103,8 @@ function Big({ label, value, tone }) {
  * bzw. „n Verträge“; hasCustomer: Kunde geladen (ohne Kunde bleibt der Untertext von „Geräte offen“ leer);
  * alt: Saldo der angezeigten Altverträge (signiert), amount = alt + neu (< 0 → „Guthaben“);
  * lateSoon: Verspätung bei Rückgabe jetzt (nur Zusatzzeile „≈ + …“, G7); depBack: „Kaution zurück: € 100,00 bar · 1 Ausweis“.
- * children: Modusleiste (Schaden/Tausch) – dockt oben an der Unterleiste an.
  */
-export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', hasCustomer = false, newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta, children }) {
+export default function BottomStrip({ scan, status, z, devices, devTotal = 0, devWhere = '', hasCustomer = false, newCount, newAmount, amount, alt = 0, lateSoon = 0, depBack = '', cta }) {
   const credit = amount < -0.009;
   const hasAlt = Math.abs(alt) > 0.009;
   const ToneIcon = TONE_ICON[status?.tone] || Info;
@@ -179,7 +178,6 @@ export default function BottomStrip({ scan, status, z, devices, devTotal = 0, de
           <kbd aria-hidden="true">F9</kbd>
         </button>
       </div>
-      {children}
     </div>
   );
 }

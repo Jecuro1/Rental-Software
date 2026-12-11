@@ -4,9 +4,10 @@
  * „Schließen“ (F12/Esc, Menü „Kunden › Kunde abschließen“ – tiles['Schließen'] bleibt als Funktion für Menü und Taste).
  * Sichtbarer Text = kurzes Kachelwort (KACHELN.short, sonst der Name) in einer Zeile ohne Silbentrennung; er ist auch der
  * Zugangsname, der volle Name steht im title. Zusatzzeile und Zähler sind aria-hidden, ihre Bedeutung steht im title. Gesperrt = aria-disabled + title mit Grund; ein Klick zeigt den Grund als Toast.
- * Auf der leeren Theke (ohne Kunde und Vorgang) übergibt die Theke nur die bedienbaren Kacheln (Kritik „viel Ausgegrautes“):
- * rows hält die Zeilenzahl der vollen Auswahl fest (die Kacheln behalten ihre Größe), more zeigt im freien Platz den Hinweis,
- * dass die übrigen mit einem Kunden erscheinen.
+ * Auf der leeren Theke (ohne Kunde und Vorgang) übergibt die Theke nur die bedienbaren Kacheln (Kritik „viel Ausgegrautes“)
+ * und füllt die freien Plätze mit Menübefehlen, die ohne Kunden etwas tun (KACHELN_LEER: Verfügbarkeit, Kunden, Kasse …);
+ * rows hält die Zeilenzahl der vollen Auswahl fest – die Kacheln behalten ihre Größe, beim Laden eines Kunden springt nichts.
+ * Zähler (badges) sitzen an der oberen rechten Ecke der Kachel, nie auf dem Symbol.
  * tiles: { [Name]: { on, reason, fn, sub, badges: [[n, tone, title]], kbd, pressed, expanded } } – expanded: Kachel öffnet ein
  * Popover (Rabatt, Stöcke mit mehreren Kategorien); children: diese Popover (links neben den Kacheln angedockt).
  */
@@ -31,11 +32,13 @@ const LOOK = {
   'k.guthaben': [ICONS.HandCoins, 'money'],
   'k.analyse': [LineChart, 'neutral'],
   'k.bindung': [ICONS.FileSignature, 'neutral'],
-  'k.zwert': [ICONS.Gauge, 'neutral']
+  'k.zwert': [ICONS.Gauge, 'neutral'],
+  'l.verfuegbarkeit': [ICONS.CalendarSearch, 'acc'],
+  'l.kasse': [ICONS.Banknote, 'money']
 };
 
 /** list: Kacheln aus KACHELN (lib/menu.js) in der Auswahl und Reihenfolge der Arbeitsplatz-Rolle (Ansicht anpassen) */
-export default function QuickTiles({ list, tiles, rows, more, children }) {
+export default function QuickTiles({ list, tiles, rows, children }) {
   const toast = useToast();
   // clickable (wie in der Werkzeugleiste): gesperrt, aber ein Klick öffnet trotzdem die Auswahl (Bindungs-Text bei mehreren
   // Verleihen → „Verleih wählen“)
@@ -56,12 +59,12 @@ export default function QuickTiles({ list, tiles, rows, more, children }) {
             aria-haspopup={t.popup || (t.expanded !== undefined ? 'dialog' : undefined)} aria-expanded={t.expanded} title={title} onClick={click(t)}>
             <span className="dk-tile-ico" aria-hidden="true">
               {Icon ? <Icon size={17} strokeWidth={2} /> : null}
-              {t.badges?.length ? (
-                <span className="dk-badges">
-                  {t.badges.map(([n, bt], i) => <span key={i} className="dk-badge" data-tone={bt}>{n}</span>)}
-                </span>
-              ) : null}
             </span>
+            {t.badges?.length ? (
+              <span className="dk-badges" aria-hidden="true">
+                {t.badges.map(([n, bt], i) => <span key={i} className="dk-badge" data-tone={bt}>{n}</span>)}
+              </span>
+            ) : null}
             <span className="dk-tile-tx">
               <span className="dk-tile-l">{word}{it.submenu ? <ChevronRight size={13} className="dk-tile-more" aria-hidden="true" /> : null}</span>
               {t.sub ? <span className="dk-tile-sub" aria-hidden="true">{t.sub}</span> : null}
@@ -69,7 +72,6 @@ export default function QuickTiles({ list, tiles, rows, more, children }) {
           </button>
         );
       })}
-      {more && rows && Math.ceil(list.length / 3) < rows ? <p className="dk-tiles-more" style={{ gridRow: `${rows} / ${rows + 1}` }}>Weitere Knöpfe erscheinen mit einem Kunden</p> : null}
       {children}
     </div>
   );

@@ -4,8 +4,10 @@
  * Trenner stehen zwischen den Gruppen. Jeder Knopf trägt den vollen Namen als aria-label und im title Name + Taste bzw. den
  * Sperrgrund. Gesperrt = aria-disabled (flach, gestrichelt); auf der leeren Theke (ohne Kunde und Vorgang) gibt die Theke
  * die gesperrten Werkzeuge gar nicht erst mit (Kritik „viel Ausgegrautes“) – sie erscheinen mit dem Kunden.
- * Jedes Werkzeug zeigt Symbol + Wort; nur ◀ ▶ (und bei L Etikett, Benutzer, Hilfe) stehen als Symbol mit Tooltip (icoA).
- * Bei S (narrow, ≤ 1600 px) wandern die selten gebrauchten Befehle (LOOK.more) in das Menü „Mehr ▾“ am rechten Ende –
+ * Jedes Werkzeug zeigt Symbol + Wort; nur ◀ ▶ stehen als Symbol mit Tooltip (icoA). Etikett, Benutzer und Hilfe tragen bei L
+ * ein kurzes Wort (voller Name im Tooltip), bei S stehen sie in „Mehr ▾“ – nie als nacktes Symbol.
+ * Bei S (narrow, ≤ 1600 px) – und bei L, falls die Auswahl nicht in eine Zeile passt – wandern die selten gebrauchten
+ * Befehle (LOOK.more) in das Menü „Mehr ▾“ am rechten Ende –
  * dort mit Symbol, vollem Namen, Taste und Sperrgrund; die übrigen Knöpfe behalten ihr Wort.
  * tools: { [Name]: { on, reason, fn, title, kbd, pressed, danger, popup, expanded, clickable } } – clickable: gesperrt, aber ein
  * Klick öffnet trotzdem etwas (Druck bei mehreren Verleihen: Auswahlliste, SPEC §6.4).
@@ -13,7 +15,7 @@
  * periodPop: Zeitraum-Popover. Fehlt „Drucken“ bzw. „Zeitraum“ in der Leiste der Rolle, hängen beide in einem eigenen Anker
  * unten links an der Leiste – so öffnen Menü, Kachel und Suche sie trotzdem (nie doppelt).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import { Keys, useToast } from '../../components/ui.jsx';
 import { ICONS } from '../../components/menuIcons.js';
@@ -33,10 +35,10 @@ const LOOK = {
   'wz.tauschen': { more: true },
   'wz.schaden': { more: true },
   'wz.storno': { more: true, keys: 'Entf' },
-  'wz.etikett': { icoA: true, more: true },
+  'wz.etikett': { label: 'Etikett', more: true },
   'wz.zwert': { label: 'Z-Wert', more: true },
-  'wz.benutzer': { icoA: true, more: true, keys: 'Strg+B' },
-  'wz.hilfe': { icoA: true, more: true, keys: 'F1' }
+  'wz.benutzer': { label: 'Benutzer', more: true, keys: 'Strg+B' },
+  'wz.hilfe': { label: 'Hilfe', more: true, keys: 'F1' }
 };
 
 function Tool({ name, icon: Icon, t = {}, label, icoA, kbd, keys, children }) {
@@ -205,7 +207,19 @@ function tidy(list) {
 }
 
 export default function DeskToolbar({ items: all, tools, print, printActs, period, returnTime, periodPop, printPop, narrow }) {
-  const moved = narrow ? all.filter((it) => it !== '|' && LOOK[it.id]?.more) : [];
+  // Sicherheitsnetz bei L: passt die Auswahl der Rolle nicht in eine Zeile (lange Zeitraum-Angabe, eigene Werkzeugwahl),
+  // wandern die seltenen Befehle wie bei S in „Mehr ▾“ – nie abgeschnittene Knöpfe am rechten Rand. Gemessen wird je Auswahl
+  // (key); ändert sie sich (Kunde geladen/geschlossen), wird neu gemessen.
+  const barRef = useRef(null);
+  const key = all.map((it) => (it === '|' ? '|' : it.id)).join(',');
+  const [crowd, setCrowd] = useState('');
+  const fold = narrow || crowd === key;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (fold || !el) return;
+    if (el.scrollWidth > el.clientWidth + 1) setCrowd(key);
+  });
+  const moved = fold ? all.filter((it) => it !== '|' && LOOK[it.id]?.more) : [];
   const items = moved.length ? tidy(all.filter((it) => !moved.includes(it))) : all;
   const firstExtra = items.findIndex((it) => it !== '|' && it.grp === 'extra');
   const hasPrint = items.some((it) => it.id === 'wz.drucken');
@@ -213,7 +227,7 @@ export default function DeskToolbar({ items: all, tools, print, printActs, perio
   const moreItems = moved.map((it) => ({ id: it.id, label: it.label, icon: it.icon, keys: LOOK[it.id]?.kbd || LOOK[it.id]?.keys }));
   const moreActs = Object.fromEntries(moved.map((it) => [it.id, tools[it.label] || {}]));
   return (
-    <div className="dk-tb" role="toolbar" aria-label="Werkzeuge">
+    <div className="dk-tb" role="toolbar" aria-label="Werkzeuge" ref={barRef}>
       {items.map((it, i) => {
         if (it === '|') return i + 1 === firstExtra ? <span key={`s${i}`} className="dk-sp" /> : <Sep key={`s${i}`} />;
         if (it.id === 'wz.drucken') {

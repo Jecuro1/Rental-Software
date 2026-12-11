@@ -194,9 +194,9 @@ export function HeadRow({ row, sel, onSelect, onKey, menuOpen, setMenu, late, wa
         {!narrow && <span className="dk-mut">ausgegeben {when(r.start_at)}</span>}
         {r.status === 'cancelled' ? <span className="dk-tag danger">storniert</span>
           : over ? (
-            <button type="button" tabIndex={-1} className="dk-tag danger dk-over-jump" title={`überfällig seit ${when(r.end_at)} – zu ${overNames.length === 1 ? 'der Zeile' : 'den Zeilen'}`}
+            <button type="button" tabIndex={-1} className="dk-tag danger dk-over-jump" title={`überfällig seit ${when(r.end_at)}: ${overNames.join(', ')} – Klick springt zu ${overNames.length === 1 ? 'der Zeile' : 'den Zeilen'}`}
               onClick={(e) => { e.stopPropagation(); onJump?.(); }}>
-              {overNames.length} überfällig: {overNames.join(', ')}
+              {overNames.length} überfällig
             </button>
           )
             : open ? <span className="dk-mut">bis {when(r.end_at)}</span> : <span className="dk-tag">abgeschlossen</span>}

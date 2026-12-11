@@ -93,6 +93,21 @@ export const KACHELN = [
 ];
 
 /**
+ * Leere Theke (ohne Kunde und Vorgang): die gesperrten Kacheln entfallen; die frei gewordenen Plätze füllen Befehle, die
+ * ohne Kunden etwas tun – nur Einträge der Menüleiste (ref = Kennung in MENUS), nichts Erfundenes. Nicht dabei, was die
+ * Werkzeugleiste schon zeigt (Neuer Kunde, Kunde suchen, Ohne Barcode); dup = gleichwertige Kachel der Rolle (dann entfällt
+ * diese). Sie erscheinen nur so weit, wie Plätze frei sind – das Raster behält seine Zeilenzahl.
+ */
+export const KACHELN_LEER = [
+  { id: 'l.verfuegbarkeit', ref: 'verfuegbarkeit', label: 'Verfügbarkeit prüfen', short: 'Verfügbarkeit', icon: 'CalendarSearch' },
+  { id: 'l.zwert', ref: 'zwert', label: 'Z-Wert-Rechner', short: 'Z-Wert', icon: 'Gauge', dup: 'k.zwert' },
+  { id: 'l.kunden', ref: 'kundenliste', label: 'Kundenliste', short: 'Kunden', icon: 'Users' },
+  { id: 'l.artikel', ref: 'artikelliste', label: 'Artikelliste', short: 'Artikel', icon: 'Package' },
+  { id: 'l.kasse', ref: 'kasse', label: 'Kasse & Tagesabschluss', short: 'Kasse', icon: 'Banknote' },
+  { id: 'l.defekte', ref: 'defekte', label: 'Defekte Artikel', short: 'Defekte', icon: 'CircleAlert' }
+];
+
+/**
  * Spalten des Positionsrasters der Theke – feste Liste; Auswahl und Reihenfolge je Rolle: lib/station.js COLS_DEFAULT,
  * „Ansicht anpassen › Spalten“. Status (Symbol) und Aktionen (⋯) stehen immer am Rand und sind hier nicht aufgeführt.
  * need = Pflicht (immer gezeigt), std = in der Vorgabe; head = Kopftext im Raster (sonst label), r = rechtsbündig.
