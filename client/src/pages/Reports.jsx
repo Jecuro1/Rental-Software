@@ -73,8 +73,8 @@ export default function Reports() {
   return (
     <div className="page fill">
       {head}
-      {/* Karten scrollen unter dem stehenden Kopf – mit Fade am Schnittrand */}
-      <div className="rep-body scroll-fade">
+      {/* Karten scrollen unter dem stehenden Kopf – ohne Fade: eine Maske machte die Glaskarten am Rand durchsichtig */}
+      <div className="rep-body">
         <section className="kpi-strip surface">
           <div className="kpi"><span>Mietumsatz</span><b>{bigMoney(t.revenue)}</b><small>Verleihe mit Beginn im Zeitraum</small></div>
           <div className="kpi"><span>Verleihe</span><b>{t.rentals}</b><small>{period}</small></div>

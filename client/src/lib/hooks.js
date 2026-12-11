@@ -52,7 +52,9 @@ export function useHotkey(combo, fn, deps = []) {
       const key = parts.pop();
       const ctrl = parts.includes('ctrl');
       const alt = parts.includes('alt');
-      if ((e.ctrlKey || e.metaKey) === ctrl && e.altKey === alt && e.key.toLowerCase() === key) {
+      // Umschalt muss genau passen: Strg+Umschalt+B (Lesezeichenleiste) darf nicht Strg+B auslösen
+      const shift = parts.includes('shift');
+      if ((e.ctrlKey || e.metaKey) === ctrl && e.altKey === alt && e.shiftKey === shift && e.key.toLowerCase() === key) {
         e.preventDefault();
         fn(e);
       }

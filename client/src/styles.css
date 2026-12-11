@@ -426,7 +426,9 @@ input[type='number'] { -moz-appearance: textfield; }
    (scroll-getriebene Animation; Browser ohne Unterstützung zeigen schlicht keinen Fade).
    Die Fade-Höhe folgt in Pixeln dem verdeckten Rest: unten min(40px, noch verdeckt), oben min(32px, schon gescrollt) –
    3 px Überhang ergeben also 3 px Fade, die letzte Zeile wirkt nicht mehr „ausgegraut“.
-   Nicht für Bereiche mit schwebenden Feldern im Inneren – die Maske würde sie mit ausblenden. */
+   Nicht für Bereiche mit schwebenden Feldern im Inneren – die Maske würde sie mit ausblenden.
+   Nur INNERHALB einer deckenden Karte – nie auf einem Seiten-Scroller mit Glaskarten oder auf der Karte selbst:
+   die Maske machte sonst die Karte am Rand durchsichtig, der Hintergrund schimmerte durch. */
 @property --fade-t { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --fade-b { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes fade-top { from { --fade-t: 0px; } to { --fade-t: 32px; } }
@@ -440,6 +442,8 @@ input[type='number'] { -moz-appearance: textfield; }
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t), #000 calc(100% - var(--fade-b)), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-t), #000 calc(100% - var(--fade-b)), transparent);
 }
+/* Sicherung: eine Karte selbst wird nie maskiert (sonst wird ihr Glas durchsichtig) */
+:is(.card, .glass, .surface).scroll-fade { -webkit-mask-image: none; mask-image: none; }
 /* nur unten ausblenden – oben klebt ein Kopf (Personen im Verleih) */
 .scroll-fade.fade-b { animation: fade-bot linear both; animation-timeline: scroll(self); animation-range: calc(100% - 40px) 100%; }
 /* kurzer Fade unten (höchstens 16 px, z. B. Kasse des Verleihs): ein Eingabefeld am Rand wird nie fast ganz ausgegraut */
@@ -1322,7 +1326,9 @@ button.av-chip:disabled { cursor: default; }
 .stepper { display: flex; align-items: center; height: 52px; padding: 4px; border-radius: 15px; background: var(--track); }
 .stepper button { width: 40px; height: 44px; border-radius: 11px; display: grid; place-items: center; color: var(--text-2); transition: background var(--ease), box-shadow var(--ease); }
 .stepper button:hover:not(:disabled) { background: var(--surface); box-shadow: var(--shadow-sm); color: var(--text); }
-.stepper button:disabled { opacity: 0.35; }
+/* gesperrt: nie durchsichtig – Schrift --muted, Symbol --faint (liegt schon auf der --track-Fläche des Steppers) */
+.stepper button:disabled { color: var(--muted); cursor: not-allowed; }
+.stepper button:disabled svg { color: var(--faint); }
 .stepper > span { min-width: 72px; text-align: center; font-size: 15px; color: var(--text-2); white-space: nowrap; }
 .stepper > span b { font-size: 19px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; margin-right: 2px; }
 .period-btn {
@@ -1349,7 +1355,7 @@ button.av-chip:disabled { cursor: default; }
 .day-chips button:hover:not(:disabled):not(.active) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-2); }
 /* gewählt: zart getönt mit Ring wie .chip.active – volle Akzentfläche bleibt dem Haupt-Knopf vorbehalten */
 .day-chips button.active { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.day-chips button:disabled { opacity: 0.35; }
+.day-chips button:disabled { background: var(--track); color: var(--muted); box-shadow: none; cursor: not-allowed; }
 .pop-info { padding: 12px 10px 0; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
 
 .cart { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -1524,7 +1530,8 @@ button.av-chip:disabled { cursor: default; }
 .cat-opt em { flex: none; font-style: normal; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cat-opt:hover:not(:disabled) { background: var(--hover); }
 .cat-opt:hover:not(:disabled) .cat-ico { color: var(--accent-ink); }
-.cat-opt:disabled { opacity: 0.4; }
+.cat-opt:disabled { color: var(--muted); cursor: not-allowed; }
+.cat-opt:disabled .cat-ico, .cat-opt:disabled em { color: var(--faint); }
 
 /* Kasse rechts */
 .checkout { min-height: 0; display: flex; flex-direction: column; padding: 30px 30px 22px; }
@@ -2225,7 +2232,8 @@ p.set-note { margin-top: 16px; }
 .cust-drop .list-item { min-height: 56px; }
 
 /* Statistik: Kennzahlen als ruhige Leiste, darunter Karten – die Seite darf innen scrollen */
-.rep-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--gap); margin: 0 -8px; padding: 0 8px 12px; }
+/* Seiten-Scroller mit Glaskarten: kein Fade (siehe .scroll-fade); unten Luft, damit die letzte Karte samt Schatten ganz endet */
+.rep-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--gap); margin: 0 -8px; padding: 0 8px 22px; scroll-padding-bottom: 22px; }
 .kpi-strip { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 20px 4px; }
 .kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 22px; }
 .kpi + .kpi { box-shadow: inset 1px 0 var(--line); }
@@ -3533,7 +3541,9 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-co-line[data-tone='warn'] .dk-co-ico { background: var(--warn-soft); color: var(--warn); }
 .dk-co-line[data-tone='danger'] .dk-co-ico { background: var(--danger-soft); color: var(--danger); }
 .dk-co-line[data-tone='ok'] .dk-co-ico { background: var(--ok-soft); color: var(--ok); }
-.dk-co-line[data-off] .dk-co-tx, .dk-co-line[data-off] .dk-co-ico { opacity: 0.5; }
+/* abgewählte Zeile: nicht durchsichtig, sondern gedämpft (--muted / --track / --faint) */
+.dk-co-line[data-off] .dk-co-tx, .dk-co-line[data-off] .dk-co-tx b { color: var(--muted); }
+.dk-co-line[data-off] .dk-co-ico { background: var(--track); color: var(--faint); }
 .dk-co-line[data-chg] { box-shadow: inset 0 0 0 1.5px var(--warn); }
 .dk-co-tx > .dk-co-parts { white-space: normal; font-variant-numeric: tabular-nums; }
 .dk-co-warn { color: var(--warn); font-weight: 550; }
@@ -3542,8 +3552,11 @@ textarea.dk-in.dk-note[data-filled] { background: var(--dk-note-bg); box-shadow:
 .dk-co-cb { width: 18px; height: 18px; accent-color: var(--accent-fill); cursor: pointer; }
 .dk-co-seg { padding: 3px; border-radius: 10px; }
 .dk-co-seg button { height: 28px; padding: 0 10px; font-size: 13px; }
-.dk-co-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
-.pay-method:disabled { opacity: 0.45; cursor: not-allowed; }
+.dk-co-seg button:disabled { color: var(--muted); cursor: not-allowed; }
+.dk-co-seg button:disabled svg { color: var(--faint); }
+/* gesperrte Zahlart: Grund --track, Schrift --muted, Symbol --faint – keine Deckkraft */
+.pay-method:disabled, .dk-co-pay .pay-method:disabled, [data-theme='dark'] .dk-co-pay .pay-method:disabled { background: var(--track); color: var(--muted); box-shadow: none; cursor: not-allowed; }
+.pay-method:disabled svg, .dk-co-pay .pay-method:disabled svg { background: none; color: var(--faint); }
 .dk-co-log { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
 .dk-co-log li { padding: 8px 12px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-weight: 550; }
 .dk-co-log li[data-ok] { background: var(--ok-soft); color: var(--ok); }

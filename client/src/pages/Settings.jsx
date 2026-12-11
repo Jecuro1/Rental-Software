@@ -81,7 +81,7 @@ export default function SettingsPage() {
         <span className="title">Einstellungen <span className="mono">· {current?.label}</span></span>
       </div>
       <div className="settings-layout">
-        <nav className="settings-nav card scroll-fade" aria-label="Bereiche der Einstellungen">
+        <nav className="settings-nav card" aria-label="Bereiche der Einstellungen">
           {sections.map((s) => (
             <div key={s.group} className="col">
               <div className="nav-group">{s.group}</div>
