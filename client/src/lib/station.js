@@ -30,8 +30,8 @@ const writeJson = (key, v) => {
 
 /* ---------------- Arbeitsplatz-Profil (§8.2) ---------------- */
 
-export const ROLES = [['kasse', 'Kasse / Theke'], ['einstellplatz', 'Einstellplatz / Werkstatt']];
-export const START_VIEWS = [['/', 'Theke'], ['/rueckgabe', 'Rückgabe'], ['/reservierungen', 'Reservierungen'], ['/inventar', 'Artikel']];
+export const ROLES = [['kasse', 'Kasse / Verleih'], ['einstellplatz', 'Einstellplatz / Werkstatt']];
+export const START_VIEWS = [['/', 'Verleihmaske'], ['/rueckgabe', 'Rückgabe'], ['/reservierungen', 'Reservierungen'], ['/inventar', 'Artikel']];
 /** Töne: Fehler/Warnung an, sonst aus (Vorlage) */
 export const SOUNDS = [
   ['error', 'Fehler und Warnungen', 'Artikel nicht frei, Kunde nicht gefunden …'],

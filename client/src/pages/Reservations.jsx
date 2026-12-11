@@ -145,7 +145,7 @@ export default function Reservations() {
                         <span className={`c2-sub ${late ? 'amber' : ''}`}>{late ? `verspätet ${since(toDate(r.start_at), now)}` : `bis ${dayTime(r.end_at, now)}`}</span>
                       </td>
                       <td className="cl-flex">
-                        <Who name={customerName(r)} sub={[r.reservation_no, r.source, r.hotel].filter(Boolean).join(' · ')} />
+                        <Who name={customerName(r)} sub={[r.reservation_no, r.source === 'Theke' ? 'Laden' : r.source, r.hotel].filter(Boolean).join(' · ')} />
                       </td>
                       <td className="cl-flex" title={r.summary}>
                         <span className="c2-main">{r.summary || '–'}</span>
@@ -205,7 +205,7 @@ function ReservationCard({ r, now, active, onCustomer, onIssue, onEdit, onRental
         <dl className="rc-facts">
           <dt>Abholung</dt><dd className={late ? 'amber' : ''}>{dayTime(r.start_at, now)}{late && <small className="rc-late">verspätet {since(toDate(r.start_at), now)}</small>}</dd>
           <dt>Rückgabe</dt><dd>{dayTime(r.end_at, now)} <small>· {daysLabel(daysBetween(r.start_at, r.end_at))}</small></dd>
-          <dt>Quelle</dt><dd>{r.source || '–'}</dd>
+          <dt>Quelle</dt><dd>{(r.source === 'Theke' ? 'Laden' : r.source) || '–'}</dd>
           {r.notes && <><dt>Notiz</dt><dd className="amber">{r.notes}</dd></>}
         </dl>
         <div className="rc-sec">Positionen</div>
@@ -452,7 +452,7 @@ export function ReservationModal({ value, onClose, onSaved }) {
         <div className="field span4"><span className="field-label">Kunde</span><CustomerPicker value={r.customer} onChange={(c) => setR({ ...r, customer: c })} autoFocus /></div>
         <div className="field"><span className="field-label">Abholung</span><DateTimeField label="Abholung" value={r.start_at} onChange={(v) => setR({ ...r, start_at: v })} onBad={(b) => setBadDate((x) => ({ ...x, start: b }))} /></div>
         <div className="field"><span className="field-label">Rückgabe</span><DateTimeField label="Rückgabe" value={r.end_at} onChange={(v) => setR({ ...r, end_at: v })} onBad={(b) => setBadDate((x) => ({ ...x, end: b }))} /></div>
-        <Field label="Quelle"><Select value={r.source} onChange={(e) => setR({ ...r, source: e.target.value })} options={['Theke', 'Telefon', 'E-Mail', 'Hotel', 'Skischule', 'Online'].map((x) => [x, x])} /></Field>
+        <Field label="Quelle"><Select value={r.source === 'Theke' ? 'Laden' : r.source} onChange={(e) => setR({ ...r, source: e.target.value })} options={['Laden', 'Telefon', 'E-Mail', 'Hotel', 'Skischule', 'Online'].map((x) => [x, x])} /></Field>
         <div className="field"><span className="field-label">Dauer</span><div className="field-val">{dateBad || badPeriod ? '–' : daysLabel(daysBetween(r.start_at, r.end_at))}</div></div>
       </div>
       <div className="frm-sec mt">Positionen</div>

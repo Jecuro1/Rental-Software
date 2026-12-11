@@ -224,7 +224,7 @@ function Shell() {
       <MenuActionProvider commands={commands} go={go}>
         <div className="app">
           <header className="topbar no-print">
-            <NavLink to="/" state={HOME} className="brand" title="AlpinRent – Theke (F2)" aria-label="AlpinRent – Theke (F2)" onClick={guardLink('/')}>
+            <NavLink to="/" state={HOME} className="brand" title="AlpinRent – Verleihmaske (F2)" aria-label="AlpinRent – Verleihmaske (F2)" onClick={guardLink('/')}>
               <BrandMark />
               <b>AlpinRent</b>
             </NavLink>
@@ -238,7 +238,7 @@ function Shell() {
                   className="tb-draft"
                   aria-label={one ? `In Arbeit: ${one.name} – fortsetzen` : `In Arbeit: ${parked.length} Verleihe`}
                   onClick={() => go('/', { state: one ? { resume: one.id } : HOME })}
-                  title={one ? `Verleih in Arbeit: ${one.name} · ${one.items} Artikel${owedOne ? ` · ${owedOne}` : ''} – fortsetzen` : `${parked.length} Verleihe in Arbeit${owedN ? ` · bei ${owedN} ist Geld aus Rückgaben offen` : ''} – auf der Theke fortsetzen`}
+                  title={one ? `Verleih in Arbeit: ${one.name} · ${one.items} Artikel${owedOne ? ` · ${owedOne}` : ''} – fortsetzen` : `${parked.length} Verleihe in Arbeit${owedN ? ` · bei ${owedN} ist Geld aus Rückgaben offen` : ''} – in der Verleihmaske fortsetzen`}
                 >
                   <i /> <span className="tb-draft-l">In Arbeit</span> <b>{one ? one.name : `${parked.length} Verleihe`}</b>
                   {one && <span className="tb-draft-n">{one.items}</span>}

@@ -1,5 +1,5 @@
 /**
- * Leerzustand „Heute an der Theke“ (SPEC §9, DESIGN §2.16): statt des Rasters eine ruhige Liste role=list „Heute“ –
+ * Leerzustand „Heute im Verleih“ (SPEC §9, DESIGN §2.16): statt des Rasters eine ruhige Liste role=list „Heute“ –
  * In Arbeit (geparkte Entwürfe, „Fortsetzen“) → Abholungen („Ausgeben“) → Rückgaben (Überfällige zuerst, „Rücknehmen“).
  * Kopfleiste mit Filter und „Jetzt frei“ (Availability – aus der früheren Startseite CounterHome übernommen, DESIGN K12).
  * ↓ aus dem leeren Scanfeld springt auf die Knöpfe dieser Liste (intoRows/rowKeys aus TodayRow – Klasse td-act).
@@ -43,7 +43,7 @@ export default function TodayPanel({ onResume, onPickup, onReturn, onWithoutBarc
   return (
     <div className="dk-gridcard dk-card dk-today">
       <div className="dk-gbar">
-        <span className="dk-gbar-t">Heute an der Theke</span>
+        <span className="dk-gbar-t">Heute im Verleih</span>
         <span className="dk-gbar-m">{shortDay(now)}</span>
         <div className="dk-seg-s">
           <Segmented value={view} onChange={setFilter} items={[

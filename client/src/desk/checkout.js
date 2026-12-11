@@ -510,7 +510,7 @@ export function restReservationBody({ customerId, reservation, persons, contract
     start_at: reservation.start_at,
     end_at: reservation.end_at,
     status: 'confirmed',
-    source: 'Theke',
+    source: 'Laden',
     prepaid: 0,
     notes: `Rest aus ${reservation.reservation_no}${contractNo ? ` (abgeholt mit ${contractNo})` : ''}`,
     lines

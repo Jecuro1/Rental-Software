@@ -64,7 +64,7 @@ function DeskHelp({ on }) {
   const keys = pageKeyItems().sort((a, b) => PAGE_ORDER.indexOf(a.keys) - PAGE_ORDER.indexOf(b.keys));
   return (
     <>
-      <Sec title="Theke" sub="Verleih · Rückgabe · Kassieren" on={on}>
+      <Sec title="Verleihmaske" sub="Verleih · Rückgabe · Kassieren" on={on}>
         {keys.map((it) => (
           <K key={it.id} keys={keyParts(it.keys)}>{textOf(it.label)}{it.sub && typeof it.sub === 'string' ? ` – ${it.sub}` : ''}{HELP_EXTRA[it.id] || ''}</K>
         ))}
@@ -102,7 +102,7 @@ export default function HelpDialog({ open, onClose, here = null }) {
             <div className="hk-mods">
               {masks.map((m) => <span key={m.id}><Kbd>{m.keys}</Kbd> {m.label}</span>)}
             </div>
-            <p className="hk-note">Theke (F2) führt zum leeren Schirm – ein angefangener Verleih wird geparkt („In Arbeit“).</p>
+            <p className="hk-note">Verleihmaske (F2) führt zur leeren Maske – ein angefangener Verleih wird geparkt („In Arbeit“).</p>
             {other.map((m) => (
               <K key={m.id} keys={keyParts(m.keys)}>{m.id === 'suchen' ? 'Suche: Kunde, Verleih, Barcode oder Funktion' : m.label}</K>
             ))}

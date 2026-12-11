@@ -2335,7 +2335,7 @@ export default function Desk() {
 
   return (
     <div className="dk" data-state={idle ? 'idle' : 'open'}>
-      <h1 className="sr-only">Theke</h1>
+      <h1 className="sr-only">Verleihmaske</h1>
       <DeskToolbar items={toolItems} tools={tools} print={druckenFor(profile.role, profile.bon)} printActs={printActs} period={period} returnTime={fmtTime(end)} periodPop={periodPop} printPop={printPop} narrow={narrow} />
 
       <div className="dk-band">

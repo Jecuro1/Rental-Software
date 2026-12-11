@@ -78,7 +78,7 @@ export function CustomerFields({ c, set, autoFocus = true, part = 'all', onBadDa
       <Field label="Ausweis-Nr."><Input {...f('id_document')} /></Field>
       <Field label="Firma"><Input {...f('company')} /></Field>
       <Field label="Stammrabatt"><PercentInput value={c.discount_percent ?? ''} inputClassName={badPct(c.discount_percent) ? 'bad' : ''} aria-invalid={badPct(c.discount_percent) || undefined} onChange={(v) => set({ ...c, discount_percent: v })} /></Field>
-      <Field label="Notizen" className="cf-2"><textarea className="input" rows={1} placeholder="z. B. Hinweis für die Theke" {...f('notes')} /></Field>
+      <Field label="Notizen" className="cf-2"><textarea className="input" rows={1} placeholder="z. B. Hinweis für das Personal" {...f('notes')} /></Field>
       <div className="cf-checks">
         <label className="check"><input type="checkbox" checked={!!c.gdpr_consent} onChange={(e) => set({ ...c, gdpr_consent: e.target.checked ? 1 : 0 })} /> DSGVO-Einwilligung</label>
         <label className={`check check-danger ${c.blocked ? 'on' : ''}`}><input type="checkbox" checked={!!c.blocked} onChange={(e) => set({ ...c, blocked: e.target.checked ? 1 : 0 })} /> <span>gesperrt</span></label>

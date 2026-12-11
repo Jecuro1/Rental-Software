@@ -26,7 +26,7 @@ import CatIcon from '../components/CatIcon.jsx';
  */
 const SECTIONS = settingsSections();
 /** Teile der Ladeneinstellungen und ihr Wortlaut in der Rückfrage „Änderungen verwerfen?“ */
-const SHOP_PARTS = { company: 'an den Firmendaten', rules: 'an den Verleihregeln', desk: 'an Theke & Warnungen', texts: 'an den Texten', payments: 'an den Zahlungsarten' };
+const SHOP_PARTS = { company: 'an den Firmendaten', rules: 'an den Verleihregeln', desk: 'an Verleihmaske & Warnungen', texts: 'an den Texten', payments: 'an den Zahlungsarten' };
 /** ruhige Auswahl an Kategoriefarben (dieselben Töne wie die vorhandenen Kategorien) */
 const SWATCHES = ['#2563eb', '#3b82f6', '#06b6d4', '#14b8a6', '#10b981', '#22c55e', '#84cc16', '#eab308', '#f59e0b', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#8b5cf6', '#64748b'];
 
@@ -353,7 +353,7 @@ function Services() {
           {!data.length && <tr className="empty-row"><td colSpan={4}><EmptyState icon={Wrench} title="Noch keine Leistungen">Mit „Neue Leistung“ die erste anlegen</EmptyState></td></tr>}
         </tbody>
       </table>
-      <div className="card-body set-note">Die Kachel „Service ▸“ an der Theke zeigt diese Leistungen mit Preis. Buchen als Position kommt mit dem Werkstatt-Auftrag.</div>
+      <div className="card-body set-note">Die Kachel „Service ▸“ in der Verleihmaske zeigt diese Leistungen mit Preis. Buchen als Position kommt mit dem Werkstatt-Auftrag.</div>
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? `Leistung ${edit.name}` : 'Neue Leistung'} width={560}
         footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Abbrechen</Button><Button variant="primary" disabled={!edit?.name} onClick={save}>Speichern</Button></>}>
         {edit && (
@@ -429,7 +429,7 @@ function Company({ part, onDirty }) {
           <Field label="Rückgabe bis"><span className="unit-in"><Input {...f('return_hour', 'number')} /><i>Uhr</i></span></Field>
           <Field label="Kulanzzeit Rückgabe"><span className="unit-in"><Input {...f('grace_minutes', 'number')} /><i>Min.</i></span></Field>
           <Field label="Bruchschutz vom Mietpreis"><PercentInput {...pct('insurance_percent')} /></Field>
-          <Field label="Laufkunde (Kundennummer)" span={2} hint="Knopf „Laufkunde“ an der Theke: Verleih ohne Kundendaten auf dieses Konto – leer = aus">
+          <Field label="Laufkunde (Kundennummer)" span={2} hint="Knopf „Laufkunde“ in der Verleihmaske: Verleih ohne Kundendaten auf dieses Konto – leer = aus">
             <Input {...f('walkin_customer_no')} placeholder="K-…" aria-label="Laufkunde (Kundennummer)" />
           </Field>
         </div>
@@ -470,7 +470,7 @@ function Company({ part, onDirty }) {
   if (part === 'desk') {
     const req = opt(s, 'desk_required');
     return (
-      <Card title={<>Theke &amp; Warnungen <span className="head-sub muted">gilt für alle Arbeitsplätze</span></>} actions={acts}>
+      <Card title={<>Verleihmaske &amp; Warnungen <span className="head-sub muted">gilt für alle Arbeitsplätze</span></>} actions={acts}>
         <div className="set-sec first">
           <div className="set-h">Eingabe</div>
           <div className="set-checks">
@@ -889,7 +889,7 @@ function Users() {
             <Field label="Anzeigename"><Input autoFocus value={edit.display_name || ''} onChange={(e) => set({ display_name: e.target.value })} /></Field>
             <Field label="Benutzername"><Input value={edit.username || ''} disabled={!!edit.id} onChange={(e) => set({ username: e.target.value })} /></Field>
             <Field label={edit.id ? 'Neues Passwort (optional)' : 'Passwort'}><Input type="password" autoComplete="new-password" value={edit.password || ''} onChange={(e) => set({ password: e.target.value })} /></Field>
-            <Field label="Schnell-PIN (optional)" hint="für den Benutzerwechsel an der Theke"><Input type="password" inputMode="numeric" autoComplete="off" value={edit.pin || ''} onChange={(e) => set({ pin: e.target.value })} /></Field>
+            <Field label="Schnell-PIN (optional)" hint="für den schnellen Benutzerwechsel"><Input type="password" inputMode="numeric" autoComplete="off" value={edit.pin || ''} onChange={(e) => set({ pin: e.target.value })} /></Field>
             <Field label="Rolle"><Select value={edit.role} onChange={(e) => set({ role: e.target.value })} options={Object.entries(ROLE_LABEL)} /></Field>
             <Field label="Filiale"><Select value={edit.branch_id || ''} onChange={(e) => set({ branch_id: Number(e.target.value) })} options={(branches || []).map((b) => [b.id, b.name])} /></Field>
             <div className="field span2"><label className="check"><input type="checkbox" checked={!!edit.active} onChange={(e) => set({ active: e.target.checked ? 1 : 0 })} /> Benutzer ist aktiv und darf sich anmelden</label></div>

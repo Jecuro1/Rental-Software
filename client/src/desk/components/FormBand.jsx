@@ -464,7 +464,7 @@ function ContactGroup({ d, cust, band, reading, onEdit, onScanCode, backToScan, 
           <BandInput id="dk-idno" label="Ausweis-Nr." className={`grow ${idOdd ? 'is-hl' : ''}`} {...fld('id_document')} warn={idOdd ? 'Ausweis-Nr. fehlt' : null} placeholder={idOdd ? 'Ausweis-Nr. fehlt' : ''} />
         </Row>
         <Row label={<Lab l="Hinweis" s="Hinw." />} htmlFor="dk-notes" className="tall">
-          <BandInput id="dk-notes" label="Hinweis" multiline className="dk-note grow" {...fld('notes')} data-filled={notes.trim() ? '1' : undefined} title={notes.trim() || 'Hinweis zum Kunden (für die Theke sichtbar)'} />
+          <BandInput id="dk-notes" label="Hinweis" multiline className="dk-note grow" {...fld('notes')} data-filled={notes.trim() ? '1' : undefined} title={notes.trim() || 'Hinweis zum Kunden (in der Verleihmaske sichtbar)'} />
         </Row>
       </div>
     </section>

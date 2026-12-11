@@ -17,7 +17,7 @@
  */
 
 /** Rückfall-Grund für run-Einträge ohne Meldung der aktuellen Seite (§2) */
-export const THEKE_REASON = 'Auf der Theke (F2)';
+export const THEKE_REASON = 'Nur in der Verleihmaske (F2)';
 
 /** Liste „Drucken“ – identisch im Menü „Datei“ und (ab Schritt 5) im Werkzeug „Drucken ▾“ (§7.1) */
 export const DRUCKEN = [
@@ -157,8 +157,8 @@ export const MENUS = [
   {
     id: 'verleih', label: 'Verleih', mn: 'v', match: ['/', '/rueckgabe', '/vertraege'], groups: [
       {
-        group: 'An der Theke', col: 1, items: [
-          { id: 'theke', label: 'Theke', short: 'Theke', sub: 'neuer Vorgang', icon: 'ScanLine', to: '/', home: true, keys: 'F2', scope: 'global', help: true, start: true, words: 'verleih scannen heute start verleihmodus', kat: 'a' },
+        group: 'In der Verleihmaske', col: 1, items: [
+          { id: 'theke', label: 'Verleihmaske', short: 'Verleihmaske', sub: 'neuer Vorgang', icon: 'ScanLine', to: '/', home: true, keys: 'F2', scope: 'global', help: true, start: true, words: 'verleih scannen heute start verleihmodus', kat: 'a' },
           { id: 'person', label: 'Person hinzufügen', icon: 'UserPlus', run: 'theke.person', keys: 'F10', scope: 'page', words: 'gruppe mitglied gruppenmitglied familie', kat: 'a' },
           { id: 'ohneBarcode', label: 'Artikel ohne Barcode', icon: 'PackageSearch', run: 'theke.ohneBarcode', else: { to: '/', then: 'theke.ohneBarcode' }, keys: 'F11', scope: 'page', words: 'artikelsuche verleihartikelsuche ohne code', kat: 'a' },
           { id: 'stoecke', label: 'Stöcke …', icon: 'Ruler', run: 'theke.stoecke', words: 'stock stöcke länge', kat: 'a' },
@@ -194,7 +194,7 @@ export const MENUS = [
   {
     id: 'kunden', label: 'Kunden', mn: 'k', match: ['/kunden'], groups: [
       {
-        group: 'An der Theke', items: [
+        group: 'In der Verleihmaske', items: [
           { id: 'kundeSuchen', label: 'Kunde suchen', icon: 'UserSearch', run: 'kunde.suchen', else: { cmd: 'palette' }, words: 'kundensuche finden', kat: 'a' },
           { id: 'neuerKunde', label: 'Neuer Kunde', icon: 'UserPlus', run: 'kunde.neu', else: { cmd: 'newCustomer' }, start: true, words: 'kunde anlegen neu', kat: 'a' },
           { id: 'kundeSpeichern', label: 'Kunde speichern', icon: 'Save', run: 'kunde.speichern', keys: 'Strg+S', scope: 'page', words: 'speichern anlegen', kat: 'a' },
@@ -250,7 +250,7 @@ export const MENUS = [
   {
     id: 'kasse', label: 'Kasse', mn: 's', match: ['/kasse'], groups: [
       {
-        group: 'An der Theke', items: [
+        group: 'In der Verleihmaske', items: [
           { id: 'kassieren', label: 'Kassieren', icon: 'Wallet', run: 'theke.kassieren', keys: 'F9', scope: 'page', words: 'kassa zahlen bezahlen rechnung erstellen anzahlung', kat: 'a' },
           { id: 'rabatt', label: 'Rabatt …', sub: 'gesamt und je Umsatzart', icon: 'Percent', run: 'kasse.rabatt', words: 'rabatt nachlass prozent', kat: 'a' },
           { id: 'preis', label: 'Preis ändern', icon: 'PenLine', run: 'kasse.preis', words: 'manuelle preisvergabe preis handpreis', kat: 'a' },
@@ -290,7 +290,7 @@ export const MENUS = [
         group: 'Laden', col: 1, items: [
           SYS('firmendaten', 'Firmendaten', 'Name, Adresse, UID', 'Building2', 'company', 'admin', 'a', { words: 'firma mandant adresse' }),
           SYS('verleihregeln', 'Verleihregeln', 'Rückgabe, Bruchschutz', 'Settings2', 'rules', 'admin', 'a', { words: 'rückgabe bis kulanz bruchschutz mwst ust laufkunde' }),
-          SYS('theke-einstellungen', 'Theke & Warnungen', 'Pflichtfelder, Hinweise', 'SlidersHorizontal', 'desk', 'admin', 'a', { words: 'grundmaske verleihverhalten pflichtfelder warnung bruchschutz feststelltaste' }),
+          SYS('theke-einstellungen', 'Verleihmaske & Warnungen', 'Pflichtfelder, Hinweise', 'SlidersHorizontal', 'desk', 'admin', 'a', { words: 'grundmaske verleihverhalten pflichtfelder warnung bruchschutz feststelltaste' }),
           SYS('texte', 'Texte auf Ausdrucken', 'Bedingungen, Fußtext', 'ScrollText', 'texts', 'admin', 'a', { words: 'verleihbedingungen agb zusatztext formular fußtext bindung' }),
           SYS('zahlungsarten', 'Zahlungsarten', 'aktiv und Reihenfolge', 'Coins', 'payments', 'admin', 'a', { words: 'bar karte rechnung gutschein online kreditverkauf' })
         ]

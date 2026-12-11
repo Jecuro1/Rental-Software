@@ -219,7 +219,8 @@ test('Befehlssuche: Treffer nach Passung, Masken vor Aktionen, Gesperrte ans End
     assert.equal(first('rückgabe', isOn), 'rueckgabe');
     assert.equal(first('Rückgabe ', isOn), 'rueckgabe');
     assert.equal(first('kasse', isOn), 'kasse');
-    assert.equal(first('verleih', isOn), 'verleihe');
+    // „verleih“: Verleihmaske (Hauptschirm) zuerst, gleich danach die Liste der Verleihe
+    assert.deepEqual(rankItems('verleih', list, { ctx, isOn }).slice(0, 2).map((f) => f.item.id), ['theke', 'verleihe']);
     assert.equal(first('artikel', isOn), 'artikelliste');
     assert.equal(first('kunden', isOn), 'kundenliste');
   }

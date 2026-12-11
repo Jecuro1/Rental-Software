@@ -240,7 +240,7 @@ export default function Returns() {
       beep(300, 160);
       return toast.warn(
         a.status === 'available'
-          ? `${itemText(a)} (${a.barcode}) ist nicht verliehen – Verleih an der Theke (F2)`
+          ? `${itemText(a)} (${a.barcode}) ist nicht verliehen – Verleih in der Verleihmaske (F2)`
           : `${itemText(a)} (${a.barcode}) ist nicht verliehen · ${STATUS[a.status]?.[0] || a.status}`
       );
     }
