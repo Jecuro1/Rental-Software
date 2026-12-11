@@ -1701,6 +1701,10 @@ export default function Desk() {
         else if (D.renting || D.dirty) await D.reset(false);
         toIdle();
       });
+    } else if (st?.home) {
+      // leere Theke nach F2, Menü „Theke“ oder Marke (auch von einer anderen Seite her): Fokus ins Scanfeld, damit
+      // Einfügemarke, Fokusrahmen und Pfeil-/Enter-Bedienung gleich da sind – focusScan lässt offene Dialoge in Ruhe
+      focusScan();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.key]);
